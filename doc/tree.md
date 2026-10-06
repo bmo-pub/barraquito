@@ -1,6 +1,6 @@
-# `bq::tree` and `bq::boxed`
+# `bq::tree`
 
-`#include <bq/tree.hpp>`, `#include <bq/boxed.hpp>`
+`#include <bq/tree.hpp>`
 
 A **Tree** is a container adaptor: every node carries one **Payload** and a container of child
 trees (its **Children**). The container is chosen by the user and exposed as-is.
@@ -20,38 +20,29 @@ needs an alias such as `dict` above.
 
 ## Which containers work
 
-| Children | Inline | Through `bq::boxed` |
-|---|---|---|
-| `std::vector`, `std::list`, `std::forward_list` | yes (guaranteed) | yes |
-| `std::map`, `std::set`, unordered containers | yes (works on libstdc++, libc++) | yes |
-| Boost.Container (`vector`, `deque`, `map`, `flat_map`, …) | yes (documented by Boost) | yes |
-| `bq::ordered_multimap`, `bq::ordered_map` (see `ordered_multimap.md`) | yes (guaranteed) | yes |
-| `std::deque` | **no** on libc++ | yes |
-| Boost.MultiIndex, `std::array`, `small_vector`, `static_vector` | **no** | yes |
+| Children | Works |
+|---|---|
+| `std::vector`, `std::list`, `std::forward_list` | yes (guaranteed) |
+| `std::map`, `std::set`, unordered containers | yes (works on libstdc++, libc++) |
+| Boost.Container (`vector`, `deque`, `map`, `flat_map`, …) | yes (documented by Boost) |
+| `bq::ordered_multimap`, `bq::ordered_map` (see `ordered_multimap.md`) | yes (guaranteed) |
+| `std::deque` | **no** on libc++ |
+| Boost.MultiIndex, `std::array`, `small_vector`, `static_vector` | **no** |
 
-## Boxed children
+To use a container from the last two rows, write your own `Children` template that wraps it.
 
-`bq::boxed<Container, Allocator = std::allocator<void>>` keeps the children behind an owning
-pointer created on first non-const access. A leaf costs one pointer instead of a whole empty
-container, and containers that cannot hold an incomplete type become usable.
+## Children requirements
 
-```cpp
-template <class T> using kids = bq::boxed<std::vector<T>>;
-bq::tree<int, kids> root(1);
-root.children()->emplace_back(2);       // allocates the container now
-std::as_const(root).children()->size(); // never allocates; an unallocated box reads as empty
-```
+`Children<tree>` is instantiated while `tree` is still incomplete, so `Children` must:
 
-With a stateful allocator, name it explicitly as the second argument; it cannot be read from
-`Container` because the tree is still incomplete at that point:
-
-```cpp
-template <class T>
-using pmr_kids = bq::boxed<std::pmr::vector<T>, std::pmr::polymorphic_allocator<>>;
-```
-
-For fixed-size containers (`std::array`) an unallocated box reads as a default-constructed
-container, so the implied tree is infinite; only walk the parts you have created.
+- **Accept an incomplete element type.** Containers that need `sizeof(T)` in their class
+  definition (inline storage, block sizes) must be held indirectly, for example behind an owning
+  pointer.
+- **Optionally be allocator-aware.** The tree takes allocators only when
+  `std::uses_allocator_v<Children<tree>, Alloc>` is true, and forwards them through the
+  uses-allocator protocol.
+- **Preferably move without throwing.** The tree's move constructor is `noexcept` exactly when the
+  children's is (see below).
 
 ## Allocators
 
@@ -73,7 +64,7 @@ bq::tree<std::pmr::string, pvec> doc(&arena);   // every child and payload alloc
 ## Things to know
 
 - **Moves follow the container.** The move constructor is `noexcept` exactly when the
-  container's is. Only `std::vector` (and `bq::boxed`) guarantee it; with other children, a growing
+  container's is. Only `std::vector` guarantees it; with other children, a growing
   `std::vector<tree>` may copy whole subtrees instead of moving them. The test suite warns per
   toolchain (`--log_level=warning`). Measured:
 
@@ -81,7 +72,6 @@ bq::tree<std::pmr::string, pvec> doc(&arena);   // every child and payload alloc
   |---|---|---|---|
   | `std::vector`, `std::forward_list` | nothrow | nothrow | nothrow |
   | `std::list`, `std::map`, `std::unordered_map` | nothrow | nothrow | **may throw** |
-  | `bq::boxed<…>` | nothrow | nothrow | nothrow |
 - **Depth is limited by the stack.** Destruction, copy and `==` recurse once per level. Code that
   builds trees from untrusted input must limit depth.
 - **No ordering.** Trees support `==` and `!=` only.
