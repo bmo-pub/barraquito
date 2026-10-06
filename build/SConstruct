@@ -1,0 +1,89 @@
+import os
+
+TOOLCHAINS = ('gcc', 'clang', 'clang-libcxx', 'msvc')
+VARIANTS = ('debug', 'release')
+
+vars = Variables(None, ARGUMENTS)
+vars.Add(EnumVariable('toolchain', 'Compiler toolchain', 'msvc' if os.name == 'nt' else 'gcc',
+                      allowed_values=TOOLCHAINS))
+vars.Add(EnumVariable('variant', 'Build variant', 'debug', allowed_values=VARIANTS))
+vars.Add(BoolVariable('sanitize', 'Use AddressSanitizer and UBSan in debug builds', True))
+
+probe = Environment(variables=vars, tools=[])
+toolchain = probe['toolchain']
+variant = probe['variant']
+config = f'{toolchain}-{variant}'
+
+project = Dir('#/..')
+source_root = project.Dir('src/root')
+
+
+def find_boost():
+    bundled = project.Dir('dep/boost')
+    if os.path.isfile(os.path.join(bundled.abspath, 'boost', 'version.hpp')):
+        return bundled.abspath, 'dep/boost'
+    if os.environ.get('BOOST_ROOT'):
+        return os.environ['BOOST_ROOT'], 'BOOST_ROOT'
+    return None, 'system include path'
+
+
+boost_path, boost_origin = find_boost()
+print(f'barraquito: {config}, Boost from {boost_origin}' +
+      (f' ({boost_path})' if boost_path else ''))
+
+
+def gnu_environment(compiler, tools, libcxx=False):
+    env = Environment(variables=vars, tools=tools, CXX=compiler, LINK=compiler,
+                      ENV={'PATH': os.environ.get('PATH', '')})
+    env.Append(CXXFLAGS=['-std=c++23', '-Wall', '-Wextra', '-Wpedantic'],
+               CPPPATH=[source_root])
+    if boost_path:
+        env.Append(CXXFLAGS=['-isystem', boost_path])
+    if libcxx:
+        env.Append(CXXFLAGS=['-stdlib=libc++'], LINKFLAGS=['-stdlib=libc++'])
+    if variant == 'debug':
+        env.Append(CXXFLAGS=['-O0', '-g'])
+        if env['sanitize']:
+            sanitizers = '-fsanitize=address,undefined'
+            env.Append(CXXFLAGS=[sanitizers, '-fno-omit-frame-pointer'], LINKFLAGS=[sanitizers])
+    else:
+        env.Append(CXXFLAGS=['-O2'], CPPDEFINES=['NDEBUG'])
+    return env
+
+
+def msvc_environment():
+    env = Environment(variables=vars, tools=['msvc', 'mslink'])
+    env.Append(CXXFLAGS=['/std:c++latest', '/EHsc', '/permissive-', '/W4', '/Zc:__cplusplus',
+                         '/utf-8'],
+               CPPPATH=[source_root])
+    if boost_path:
+        env.Append(CXXFLAGS=[f'/external:I{boost_path}', '/external:W0'])
+    if variant == 'debug':
+        env.Append(CXXFLAGS=['/Od', '/Z7', '/MDd'], LINKFLAGS=['/DEBUG'])
+    else:
+        env.Append(CXXFLAGS=['/O2', '/MD'], CPPDEFINES=['NDEBUG'])
+    return env
+
+
+if toolchain == 'gcc':
+    env = gnu_environment('g++', ['g++', 'gnulink'])
+elif toolchain == 'clang':
+    env = gnu_environment('clang++', ['clangxx', 'gnulink'])
+elif toolchain == 'clang-libcxx':
+    env = gnu_environment('clang++', ['clangxx', 'gnulink'], libcxx=True)
+else:
+    env = msvc_environment()
+
+Help(vars.GenerateHelpText(env))
+
+objects = Dir(f'#/{config}/obj')
+VariantDir(objects, project.Dir('src'), duplicate=False)
+
+test_sources = [objects.File(f'test/{name}.cpp') for name in ('main', 'tree', 'boxed')]
+test_binary = project.Dir(f'bin/{config}/test').File('barraquito_test' + env['PROGSUFFIX'])
+test_program = env.Program(test_binary, test_sources)
+
+run_tests = env.Alias('test', test_program, f'"{test_program[0].abspath}"')
+AlwaysBuild(run_tests)
+
+Default(test_program)
