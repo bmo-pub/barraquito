@@ -52,11 +52,9 @@ as `bq::tree` children:
 
 ```cpp
 struct node { bq::ordered_multimap<std::string, node> children; };
-
-template <class T> using forest = bq::ordered_multimap<std::string, T>;
-bq::tree<int, forest> root(1);
-root.children().emplace_back("a", 2);
 ```
+
+For a `bq::tree` with `ordered_multimap` children, use `bq::assoc_tree` (see `assoc_tree.md`).
 
 ## Stability
 

@@ -79,7 +79,7 @@ Help(vars.GenerateHelpText(env))
 objects = Dir(f'#/{config}/obj')
 VariantDir(objects, project.Dir('src'), duplicate=False)
 
-test_sources = [objects.File(f'test/{name}.cpp') for name in ('main', 'tree', 'ordered_multimap')]
+test_sources = [objects.File(f'test/{name}.cpp') for name in ('main', 'tree', 'ordered_multimap', 'assoc_tree')]
 test_binary = project.Dir(f'bin/{config}/test').File('barraquito_test' + env['PROGSUFFIX'])
 test_program = env.Program(test_binary, test_sources)
 

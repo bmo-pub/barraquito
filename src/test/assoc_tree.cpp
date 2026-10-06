@@ -1,0 +1,167 @@
+#include <bq/assoc_tree.hpp>
+
+#include "support.hpp"
+
+#include <boost/test/unit_test.hpp>
+
+#include <memory>
+#include <memory_resource>
+#include <ranges>
+#include <string>
+#include <type_traits>
+#include <utility>
+
+namespace {
+
+using config_tree = bq::assoc_tree<int, std::string>;
+using pmr_config_tree = bq::pmr::assoc_tree<std::pmr::string, std::pmr::string>;
+
+static_assert(std::is_same_v<config_tree::children_type,
+                             bq::ordered_multimap<std::string, config_tree>>);
+static_assert(std::is_same_v<bq::assoc_forest<int, std::string>, config_tree::children_type>);
+static_assert(std::is_same_v<bq::pmr::assoc_forest<std::pmr::string, std::pmr::string>,
+                             pmr_config_tree::children_type>);
+static_assert(std::is_same_v<pmr_config_tree::children_type::allocator_type,
+                             std::pmr::polymorphic_allocator<
+                                 std::pair<std::pmr::string const, pmr_config_tree>>>);
+
+struct length_hash {
+    std::size_t operator()(std::string const& key) const noexcept { return key.size(); }
+};
+
+using tuned_tree = bq::assoc_tree<int, std::string, length_hash, std::equal_to<std::string>,
+                                  std::allocator<void>, 4>;
+static_assert(std::is_same_v<tuned_tree::children_type,
+                             bq::ordered_multimap<std::string, tuned_tree, length_hash,
+                                                  std::equal_to<std::string>,
+                                                  std::allocator<std::pair<std::string const,
+                                                                           tuned_tree>>,
+                                                  4>>);
+static_assert(std::is_same_v<bq::pmr::assoc_tree<int, std::string, length_hash,
+                                                 std::equal_to<std::string>, 4>,
+                             bq::assoc_tree<int, std::string, length_hash, std::equal_to<std::string>,
+                                            std::pmr::polymorphic_allocator<>, 4>>);
+
+static_assert(std::is_nothrow_move_constructible_v<config_tree>);
+static_assert(std::is_nothrow_move_constructible_v<pmr_config_tree>);
+static_assert(std::uses_allocator_v<pmr_config_tree, std::pmr::polymorphic_allocator<>>);
+static_assert(!std::uses_allocator_v<config_tree, std::pmr::polymorphic_allocator<>>);
+
+config_tree make_sample() {
+    config_tree root(1);
+    auto& server = root.children().emplace_back("server", 2).second;
+    server.children().emplace_back("port", 3);
+    root.children().emplace_back("item", 4);
+    root.children().emplace_back("item", 5);
+    return root;
+}
+
+} // namespace
+
+BOOST_AUTO_TEST_SUITE(assoc_tree)
+
+BOOST_AUTO_TEST_CASE(children_are_reached_by_key_and_by_position) {
+    auto const root = make_sample();
+    BOOST_TEST(root.children().size() == 3u);
+    BOOST_TEST(root.children()[0].first == "server");
+    BOOST_TEST(root.children().find("server")->second.children().at(0).second.payload() == 3);
+    BOOST_TEST((root.children().find("missing") == root.children().end()));
+}
+
+BOOST_AUTO_TEST_CASE(children_may_share_a_key) {
+    auto const root = make_sample();
+    BOOST_TEST(root.children().count("item") == 2u);
+    int sum = 0;
+    for (auto const& [key, child] : root.children().equal_range("item")) {
+        sum += child.payload();
+    }
+    BOOST_TEST(sum == 9);
+    BOOST_TEST(root.children()[1].second.payload() == 4);
+    BOOST_TEST(root.children()[2].second.payload() == 5);
+}
+
+BOOST_AUTO_TEST_CASE(copy_is_deep) {
+    auto const original = make_sample();
+    auto copy = original;
+    BOOST_TEST((copy == original));
+
+    copy.children().find("server")->second.children()[0].second.payload() = 42;
+    BOOST_TEST((copy != original));
+}
+
+BOOST_AUTO_TEST_CASE(lookup_works_past_the_index_threshold) {
+    tuned_tree root;
+    for (int i = 0; i < 10; ++i) {
+        root.children().emplace_back(std::string(static_cast<std::size_t>(i), 'k'), i);
+    }
+    for (int i = 0; i < 10; ++i) {
+        auto const found = root.children().find(std::string(static_cast<std::size_t>(i), 'k'));
+        BOOST_REQUIRE((found != root.children().end()));
+        BOOST_TEST(found->second.payload() == i);
+    }
+}
+
+BOOST_AUTO_TEST_SUITE_END()
+
+BOOST_AUTO_TEST_SUITE(assoc_tree_allocator)
+
+BOOST_AUTO_TEST_CASE(memory_resource_reaches_keys_payloads_and_nested_entries) {
+    bq::test::counting_resource arena;
+    pmr_config_tree root(bq::test::long_text('r').c_str(), &arena);
+    auto& child = root.children()
+                      .emplace_back(bq::test::long_text('k').c_str(),
+                                    bq::test::long_text('v').c_str())
+                      .second;
+    auto& grandchild = child.children()
+                           .emplace_back(bq::test::long_text('x').c_str(),
+                                         bq::test::long_text('y').c_str())
+                           .second;
+
+    BOOST_TEST(root.get_allocator().resource() == &arena);
+    BOOST_TEST(root.payload().get_allocator().resource() == &arena);
+    BOOST_TEST(root.children()[0].first.get_allocator().resource() == &arena);
+    BOOST_TEST(child.get_allocator().resource() == &arena);
+    BOOST_TEST(child.payload().get_allocator().resource() == &arena);
+    BOOST_TEST(child.children()[0].first.get_allocator().resource() == &arena);
+    BOOST_TEST(grandchild.get_allocator().resource() == &arena);
+    BOOST_TEST(grandchild.payload().get_allocator().resource() == &arena);
+}
+
+BOOST_AUTO_TEST_CASE(allocator_extended_copy_uses_given_resource) {
+    bq::test::counting_resource arena;
+    bq::test::counting_resource other;
+    pmr_config_tree root(&arena);
+    root.children().emplace_back(bq::test::long_text('k').c_str(),
+                                 bq::test::long_text('v').c_str());
+
+    pmr_config_tree copy(root, &other);
+    BOOST_TEST((copy == root));
+    BOOST_TEST(copy.get_allocator().resource() == &other);
+    BOOST_TEST(copy.children()[0].first.get_allocator().resource() == &other);
+    BOOST_TEST(copy.children()[0].second.payload().get_allocator().resource() == &other);
+}
+
+BOOST_AUTO_TEST_CASE(plain_copy_uses_default_resource) {
+    bq::test::counting_resource arena;
+    pmr_config_tree root(&arena);
+    root.children().emplace_back("k", "v");
+
+    auto copy = root;
+    BOOST_TEST((copy == root));
+    BOOST_TEST(copy.get_allocator().resource() == std::pmr::get_default_resource());
+}
+
+BOOST_AUTO_TEST_CASE(arena_is_released_when_tree_is_destroyed) {
+    bq::test::counting_resource arena;
+    {
+        pmr_config_tree root(&arena);
+        root.children()
+            .emplace_back(bq::test::long_text('k').c_str(), bq::test::long_text('v').c_str())
+            .second.children()
+            .emplace_back(bq::test::long_text('x').c_str(), bq::test::long_text('y').c_str());
+        BOOST_TEST(arena.live > 0u);
+    }
+    BOOST_TEST(arena.live == 0u);
+}
+
+BOOST_AUTO_TEST_SUITE_END()
