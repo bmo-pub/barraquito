@@ -25,6 +25,7 @@ needs an alias such as `dict` above.
 | `std::vector`, `std::list`, `std::forward_list` | yes (guaranteed) | yes |
 | `std::map`, `std::set`, unordered containers | yes (works on libstdc++, libc++) | yes |
 | Boost.Container (`vector`, `deque`, `map`, `flat_map`, …) | yes (documented by Boost) | yes |
+| `bq::ordered_multimap`, `bq::ordered_map` (see `ordered_multimap.md`) | yes (guaranteed) | yes |
 | `std::deque` | **no** on libc++ | yes |
 | Boost.MultiIndex, `std::array`, `small_vector`, `static_vector` | **no** | yes |
 
