@@ -28,9 +28,11 @@ Allocator = std::allocator<std::pair<const Key, Mapped>>, std::size_t IndexThres
   `emplace_back(key, args…)`, `push_back`, `pop_back`, `erase(pos)`, `erase(first, last)`,
   `reserve`, `capacity`, `shrink_to_fit`, `clear`.
 - **By key**: `find` returns a positional iterator (or `end()`); `equal_range` returns a
-  `std::ranges::subrange` of forward `key_iterator`s; `count`, `contains`, `erase(key)` returning the
-  number erased, `rekey(pos, key)`. With transparent `Hash` and `KeyEqual` these accept any key type
-  the functors accept (for example `std::string_view` for `std::string` keys).
+  `std::ranges::subrange` of forward `key_iterator`s, which convert explicitly to positional
+  iterators (`iterator(key_it)`, O(1); `key_it` must not be the end of the range); `count`,
+  `contains`, `erase(key)` returning the number erased, `rekey(pos, key)`. With transparent
+  `Hash` and `KeyEqual` these accept any key type the functors accept (for example
+  `std::string_view` for `std::string` keys).
 - **Common**: `swap`, `==` (compares the sequences in order), `get_allocator`, `hash_function`,
   `key_eq`.
 

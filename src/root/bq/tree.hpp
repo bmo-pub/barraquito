@@ -1,6 +1,7 @@
 #pragma once
 
 #include <bq/detail/config.hpp>
+#include <bq/path.hpp>
 
 #include <concepts>
 #include <memory>
@@ -9,6 +10,14 @@
 #include <vector>
 
 namespace bq {
+
+namespace detail {
+
+template <class P, class Tree>
+concept path_for_tree =
+    path_for<P, std::remove_reference_t<decltype(std::declval<Tree&>().children())>>;
+
+} // namespace detail
 
 template <class Payload, template <class> class Children = std::vector>
     requires std::is_object_v<Payload>
@@ -69,6 +78,28 @@ public:
     [[nodiscard]] auto&& children(this Self&& self) noexcept {
         return std::forward_like<Self>(self.children_);
     }
+
+    template <class Self, detail::path_for_tree<Self> Path>
+    [[nodiscard]] auto&& resolve(this Self&& self, Path const& p) {
+        auto const found = detail::resolve(self, detail::as_path(p));
+        if (!found) {
+            throw path_error(found.error());
+        }
+        return std::forward_like<Self>(**found);
+    }
+
+    template <class Self, detail::path_for_tree<Self> Path>
+    [[nodiscard]] std::remove_reference_t<Self>*
+    resolve(this Self&& self, Path const& p,
+            std::type_identity_t<std::remove_reference_t<Self>>* fallback) {
+        return detail::resolve(self, detail::as_path(p)).value_or(fallback);
+    }
+
+    template <class Self, detail::path_for_tree<Self> Path>
+        requires(!std::is_lvalue_reference_v<Self>)
+    std::remove_reference_t<Self>*
+    resolve(this Self&&, Path const&,
+            std::type_identity_t<std::remove_reference_t<Self>>*) = delete;
 
     [[nodiscard]] auto get_allocator() const
         requires requires(children_type const& children) { children.get_allocator(); }

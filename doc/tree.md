@@ -2,7 +2,7 @@
 
 `#include <bq/tree.hpp>`
 
-A **Tree** is a container adaptor: every node carries one **Payload** and a container of child
+A **Tree** is a container adaptor: it carries a single **Payload** and a container of child
 trees (its **Children**). The container is chosen by the user and exposed as-is.
 
 ```cpp
@@ -17,6 +17,12 @@ config.children()["server"].children().try_emplace("port", "8080");
 `Children` is any template taking the child type. Templates whose remaining parameters have
 defaults (`std::vector`, `std::list`, `std::forward_list`) can be passed directly; anything else
 needs an alias such as `dict` above.
+
+Follow a **Path** to a **Descendant** with `resolve` (see `path.md`):
+
+```cpp
+config.resolve(bq::any("server") / bq::any("port")).payload();
+```
 
 ## Which containers work
 
@@ -65,8 +71,8 @@ bq::tree<std::pmr::string, pvec> doc(&arena);   // every child and payload alloc
 
 - **Moves follow the container.** The move constructor is `noexcept` exactly when the
   container's is. Only `std::vector` guarantees it; with other children, a growing
-  `std::vector<tree>` may copy whole subtrees instead of moving them. The test suite warns per
-  toolchain (`--log_level=warning`). Measured:
+  `std::vector<tree>` may copy each Tree with all its Descendants instead of moving it. The test
+  suite warns per toolchain (`--log_level=warning`). Measured:
 
   | Children | libstdc++ | libc++ | MSVC |
   |---|---|---|---|

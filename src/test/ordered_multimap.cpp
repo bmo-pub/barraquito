@@ -300,6 +300,29 @@ BOOST_AUTO_TEST_CASE(lookup_agrees_below_and_above_threshold) {
     }
 }
 
+BOOST_AUTO_TEST_CASE(key_iterators_convert_explicitly_to_positional_iterators) {
+    using map_type = small_multimap<4>;
+    static_assert(std::is_constructible_v<map_type::iterator, map_type::key_iterator>);
+    static_assert(std::is_constructible_v<map_type::const_iterator, map_type::const_key_iterator>);
+    static_assert(!std::is_convertible_v<map_type::key_iterator, map_type::iterator>);
+    static_assert(!std::is_constructible_v<map_type::iterator, map_type::const_key_iterator>);
+
+    map_type map;
+    for (int size = 1; size <= 10; ++size) {
+        map.emplace(map.begin() + size / 2, size % 3 == 0 ? "x" : "y", size);
+        auto const& const_map = map;
+        for (auto it = map.equal_range("x").begin(); it != map.equal_range("x").end(); ++it) {
+            map_type::iterator const position(it);
+            BOOST_TEST(&*position == &*it);
+            BOOST_TEST(&map[static_cast<std::size_t>(position - map.begin())] == &*it);
+        }
+        for (auto it = const_map.equal_range("y").begin(); it != const_map.equal_range("y").end();
+             ++it) {
+            BOOST_TEST(&*map_type::const_iterator(it) == &*it);
+        }
+    }
+}
+
 BOOST_AUTO_TEST_CASE(index_is_built_from_the_first_insert_when_threshold_is_zero) {
     small_multimap<0> map;
     map.emplace_back("a", 1);

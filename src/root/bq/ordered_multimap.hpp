@@ -138,6 +138,9 @@ private:
 
 public:
     template <bool Const>
+    class basic_key_iterator;
+
+    template <bool Const>
     class basic_iterator {
         friend table;
         template <bool>
@@ -160,6 +163,11 @@ public:
         template <bool OtherConst>
             requires(Const && !OtherConst)
         basic_iterator(basic_iterator<OtherConst> other) noexcept : node_(other.node_) {}
+
+        template <bool OtherConst>
+            requires(Const || !OtherConst)
+        explicit basic_iterator(basic_key_iterator<OtherConst> match) noexcept
+            : node_(match.node_) {}
 
         reference operator*() const noexcept { return as_node(node_)->value; }
 
@@ -214,6 +222,8 @@ public:
         friend table;
         template <bool>
         friend class basic_key_iterator;
+        template <bool>
+        friend class basic_iterator;
 
         table const* table_ = nullptr;
         node* node_ = nullptr;
