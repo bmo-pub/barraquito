@@ -147,6 +147,29 @@ struct throwing_hash {
     }
 };
 
+template <class Functor>
+struct throwing_assignment : Functor {
+    static inline bool fail = false;
+
+    throwing_assignment() = default;
+    throwing_assignment(throwing_assignment const&) = default;
+
+    throwing_assignment& operator=(throwing_assignment const&) {
+        if (fail) {
+            throw std::runtime_error("assignment");
+        }
+        return *this;
+    }
+};
+
+using throwing_hash_assignment = throwing_assignment<std::hash<std::string>>;
+using throwing_key_eq_assignment = throwing_assignment<std::equal_to<std::string>>;
+
+template <class Hash, class KeyEqual>
+using assignment_multimap =
+    bq::ordered_multimap<std::string, int, Hash, KeyEqual,
+                         std::allocator<std::pair<std::string const, int>>, 4>;
+
 using throwing_hash_multimap =
     bq::ordered_multimap<std::string, int, throwing_hash, std::equal_to<std::string>,
                          std::allocator<std::pair<std::string const, int>>, 4>;
@@ -529,6 +552,34 @@ BOOST_AUTO_TEST_CASE(swap_exchanges_contents) {
     BOOST_TEST(empty.size() == 3u);
 }
 
+BOOST_AUTO_TEST_CASE(positional_iterators_survive_move_and_swap_with_and_without_index) {
+    for (int const size : {3, 12}) {
+        small_multimap<4> map;
+        for (int i = 0; i < size; ++i) {
+            map.emplace_back("k" + std::to_string(i % 3), i);
+        }
+        auto const matches = static_cast<std::ptrdiff_t>(map.count("k1"));
+        small_multimap<4>::iterator const kept(map.equal_range("k1").begin());
+        auto const* element = &*kept;
+        auto const index = kept - map.begin();
+
+        small_multimap<4> moved(std::move(map));
+        BOOST_TEST(&*kept == element);
+        BOOST_TEST(std::ranges::distance(moved.equal_range("k1")) == matches);
+
+        small_multimap<4> assigned;
+        assigned = std::move(moved);
+        BOOST_TEST(&*kept == element);
+        BOOST_TEST(std::ranges::distance(assigned.equal_range("k1")) == matches);
+
+        small_multimap<4> swapped;
+        swap(swapped, assigned);
+        BOOST_TEST(&*kept == element);
+        BOOST_TEST((kept - swapped.begin() == index));
+        BOOST_TEST(std::ranges::distance(swapped.equal_range("k1")) == matches);
+    }
+}
+
 BOOST_AUTO_TEST_CASE(capacity_management) {
     multimap map;
     map.reserve(10);
@@ -575,6 +626,58 @@ BOOST_AUTO_TEST_CASE(memory_resource_reaches_keys_and_values) {
     stolen = std::move(moved_across);
     BOOST_TEST(stolen.get_allocator().resource() == &arena);
     BOOST_TEST(stolen.front().second.get_allocator().resource() == &arena);
+}
+
+BOOST_AUTO_TEST_CASE(copy_assignment_keeps_destination_resource) {
+    bq::test::counting_resource arena;
+    bq::test::counting_resource other;
+    pmr_multimap source(&arena);
+    source.emplace_back(bq::test::long_text('k'), bq::test::long_text('v'));
+
+    pmr_multimap destination(&other);
+    destination.emplace_back(bq::test::long_text('x'), bq::test::long_text('y'));
+    destination = source;
+    BOOST_TEST((destination == source));
+    BOOST_TEST(destination.get_allocator().resource() == &other);
+    BOOST_TEST(destination.front().first.get_allocator().resource() == &other);
+    BOOST_TEST(destination.front().second.get_allocator().resource() == &other);
+}
+
+BOOST_AUTO_TEST_CASE(move_with_unequal_resource_moves_elements_into_new_nodes) {
+    bq::test::counting_resource arena;
+    bq::test::counting_resource other;
+    auto const fill = [](pmr_multimap& map) {
+        for (int i = 0; i < 10; ++i) {
+            map.emplace_back(bq::test::long_text('k'), bq::test::long_text('v'));
+        }
+    };
+    auto const check_moved = [&](pmr_multimap const& target, void const* old_first) {
+        BOOST_TEST(target.size() == 10u);
+        BOOST_TEST(static_cast<void const*>(&target[0]) != old_first);
+        BOOST_TEST(target.get_allocator().resource() == &other);
+        BOOST_TEST(target.front().first.get_allocator().resource() == &other);
+        BOOST_TEST(target.front().second.get_allocator().resource() == &other);
+        BOOST_TEST(target.count(std::pmr::string(bq::test::long_text('k'))) == 10u);
+    };
+    auto const check_source_usable = [](pmr_multimap& source) {
+        source.emplace_back("again", "value");
+        BOOST_TEST(source.find(std::pmr::string("again"))->second == "value");
+    };
+
+    pmr_multimap source(&arena);
+    fill(source);
+    void const* first = &source[0];
+    pmr_multimap constructed(std::move(source), &other);
+    check_moved(constructed, first);
+    check_source_usable(source);
+
+    pmr_multimap assigned_from(&arena);
+    fill(assigned_from);
+    first = &assigned_from[0];
+    pmr_multimap assigned(&other);
+    assigned = std::move(assigned_from);
+    check_moved(assigned, first);
+    check_source_usable(assigned_from);
 }
 
 BOOST_AUTO_TEST_CASE(memory_is_released) {
@@ -645,6 +748,46 @@ BOOST_AUTO_TEST_CASE(throwing_hash_or_value_leaves_container_unchanged) {
     map.emplace_back("a", 1);
     BOOST_CHECK_THROW(map.emplace_back("b", -1), std::runtime_error);
     BOOST_TEST(map.size() == 1u);
+}
+
+template <class Map, class Functor>
+void check_failed_functor_assignment_empties_destination() {
+    for (int size : {2, 10}) {
+        Map source;
+        for (int i = 0; i < size; ++i) {
+            source.emplace_back(std::to_string(i), i);
+        }
+        auto const before = contents(source);
+
+        Map destination;
+        destination.emplace_back("old", 0);
+        Functor::fail = true;
+        BOOST_CHECK_THROW(destination = source, std::runtime_error);
+        Functor::fail = false;
+        BOOST_TEST(destination.empty());
+        BOOST_TEST((contents(source) == before));
+        destination.emplace_back("new", 1);
+        BOOST_TEST(destination.find("new")->second == 1);
+
+        Map moved_into;
+        moved_into.emplace_back("old", 0);
+        Functor::fail = true;
+        BOOST_CHECK_THROW(moved_into = std::move(source), std::runtime_error);
+        Functor::fail = false;
+        BOOST_TEST(moved_into.empty());
+        BOOST_TEST((contents(source) == before));
+        moved_into.emplace_back("new", 1);
+        BOOST_TEST(moved_into.find("new")->second == 1);
+    }
+}
+
+BOOST_AUTO_TEST_CASE(failed_functor_assignment_leaves_destination_empty) {
+    check_failed_functor_assignment_empties_destination<
+        assignment_multimap<throwing_hash_assignment, std::equal_to<std::string>>,
+        throwing_hash_assignment>();
+    check_failed_functor_assignment_empties_destination<
+        assignment_multimap<std::hash<std::string>, throwing_key_eq_assignment>,
+        throwing_key_eq_assignment>();
 }
 
 BOOST_AUTO_TEST_CASE(serves_as_tree_children) {

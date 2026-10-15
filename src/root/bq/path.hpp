@@ -1,9 +1,13 @@
 #pragma once
 
+#include <bq/detail/config.hpp>
+
+#include <concepts>
 #include <cstddef>
 #include <expected>
 #include <functional>
 #include <iterator>
+#include <optional>
 #include <ranges>
 #include <stdexcept>
 #include <string>
@@ -13,7 +17,7 @@
 
 namespace bq {
 
-enum class path_reason { missing, ambiguous, out_of_range };
+enum class path_reason { missing, ambiguous, out_of_range, exists };
 
 namespace detail {
 
@@ -38,7 +42,7 @@ public:
 
 private:
     static std::string message(detail::path_failure failure) {
-        constexpr char const* names[] = {"missing", "ambiguous", "out_of_range"};
+        constexpr char const* names[] = {"missing", "ambiguous", "out_of_range", "exists"};
         return std::string("bq::path_error: ") + names[static_cast<int>(failure.reason)] +
                " Segment at depth " + std::to_string(failure.depth);
     }
@@ -94,12 +98,111 @@ constexpr auto matching_entries(Children& children, Key const& key)
     return matches;
 }
 
+enum class children_end { front, back };
+
+template <class Children>
+concept map_like = requires {
+    typename Children::key_type;
+    typename Children::mapped_type;
+};
+
+template <class Children>
+concept sequence_ordered =
+    (map_like<Children> &&
+     requires(Children& children, typename Children::key_type&& key,
+              typename Children::mapped_type&& tree) {
+         children.emplace_back(std::move(key), std::move(tree));
+     }) ||
+    (!map_like<Children> &&
+     requires(Children& children, std::ranges::range_value_t<Children>&& tree) {
+         children.emplace_back(std::move(tree));
+     });
+
+template <class Children>
+concept hinted_order =
+    map_like<Children> && requires(Children& children, typename Children::key_type&& key,
+                                   typename Children::mapped_type&& tree) {
+        children.emplace_hint(children.end(), std::move(key), std::move(tree));
+    };
+
+template <class Children>
+concept unique_keys =
+    map_like<Children> &&
+    (requires(Children& children, typename Children::value_type&& entry) {
+        {
+            children.insert(std::move(entry))
+        } -> std::same_as<std::pair<std::ranges::iterator_t<Children>, bool>>;
+    } || requires(Children& children, typename Children::key_type&& key,
+                  typename Children::mapped_type&& tree) {
+        {
+            children.emplace_back(std::move(key), std::move(tree))
+        } -> std::same_as<std::pair<std::ranges::iterator_t<Children>, bool>>;
+    });
+
+struct no_key {};
+
+template <class Children, class Key>
+concept entry_key_for =
+    map_like<Children> &&
+    (std::same_as<Key, no_key> || std::constructible_from<typename Children::key_type, Key const&>);
+
+template <class Children, class Key, children_end End>
+concept insertable =
+    (End == children_end::back && !std::same_as<Key, no_key> && hinted_order<Children> &&
+     entry_key_for<Children, Key>) ||
+    (sequence_ordered<Children> &&
+     (map_like<Children> ? entry_key_for<Children, Key> : std::same_as<Key, no_key>));
+
+template <class Children, class Key>
+constexpr decltype(auto) entry_key(Key const& key) {
+    if constexpr (std::same_as<Key, no_key>) {
+        return typename Children::key_type{};
+    } else {
+        return key;
+    }
+}
+
+template <children_end End, class Children, class Key, class Tree>
+constexpr std::ranges::iterator_t<Children> insert_entry(Children& children, Key const& key,
+                                                         Tree&& tree) {
+    auto const position =
+        End == children_end::back ? std::ranges::end(children) : std::ranges::begin(children);
+    if constexpr (!map_like<Children>) {
+        return children.emplace(position, std::forward<Tree>(tree));
+    } else if constexpr (sequence_ordered<Children>) {
+        auto inserted =
+            children.emplace(position, entry_key<Children>(key), std::forward<Tree>(tree));
+        if constexpr (requires { inserted.second; }) {
+            return inserted.first;
+        } else {
+            return inserted;
+        }
+    } else {
+        return children.emplace_hint(position, entry_key<Children>(key), std::forward<Tree>(tree));
+    }
+}
+
+template <class Key>
+class appending_key_segment {
+public:
+    constexpr explicit appending_key_segment(Key key) : key_(std::move(key)) {}
+
+    template <insertable<std::unwrap_reference_t<Key>, children_end::back> Children, class Tree>
+    constexpr auto insert(Children& children, Tree&& tree) const {
+        return insert_entry<children_end::back>(children, lookup_key(key_),
+                                                std::forward<Tree>(tree));
+    }
+
+protected:
+    Key key_;
+};
+
 } // namespace detail
 
 template <class Key>
-class any_segment {
+class any_segment : public detail::appending_key_segment<Key> {
 public:
-    constexpr explicit any_segment(Key key) : key_(std::move(key)) {}
+    using detail::appending_key_segment<Key>::appending_key_segment;
 
     template <class Children>
         requires requires(Children& children, Key const& key) {
@@ -107,15 +210,12 @@ public:
         }
     constexpr auto select(Children& children) const
         -> std::expected<std::ranges::iterator_t<Children>, path_reason> {
-        auto const found = children.find(detail::lookup_key(key_));
+        auto const found = children.find(detail::lookup_key(this->key_));
         if (found == std::ranges::end(children)) {
             return std::unexpected(path_reason::missing);
         }
         return found;
     }
-
-private:
-    Key key_;
 };
 
 template <class Key>
@@ -124,15 +224,15 @@ template <class Key>
 }
 
 template <class Key>
-class single_segment {
+class single_segment : public detail::appending_key_segment<Key> {
 public:
-    constexpr explicit single_segment(Key key) : key_(std::move(key)) {}
+    using detail::appending_key_segment<Key>::appending_key_segment;
 
     template <detail::equal_range_lookup<Key> Children>
     constexpr auto select(Children& children) const
         -> std::expected<std::ranges::iterator_t<Children>, path_reason> {
         using iterator = std::ranges::iterator_t<Children>;
-        return detail::matching_entries(children, key_)
+        return detail::matching_entries(children, this->key_)
             .and_then([](auto matches) -> std::expected<iterator, path_reason> {
                 auto [first, last] = matches;
                 if (std::next(first) != last) {
@@ -141,9 +241,6 @@ public:
                 return iterator(first);
             });
     }
-
-private:
-    Key key_;
 };
 
 template <class Key>
@@ -250,6 +347,63 @@ template <class Key>
     return nth_key_segment<std::decay_t<Key>>(std::forward<Key>(key), index);
 }
 
+namespace detail {
+
+template <class Key, children_end End>
+class creating_segment {
+public:
+    constexpr creating_segment()
+        requires std::same_as<Key, no_key>
+    = default;
+
+    constexpr explicit creating_segment(Key key) : key_(std::move(key)) {}
+
+    template <insertable<std::unwrap_reference_t<Key>, End> Children>
+    constexpr std::expected<void, path_reason> check_creation(Children& children) const {
+        if constexpr (unique_keys<Children>) {
+            if (children.find(entry_key<Children>(lookup_key(key_))) !=
+                std::ranges::end(children)) {
+                return std::unexpected(path_reason::exists);
+            }
+        }
+        return {};
+    }
+
+    template <insertable<std::unwrap_reference_t<Key>, End> Children, class Tree>
+    constexpr auto insert(Children& children, Tree&& tree) const {
+        return insert_entry<End>(children, lookup_key(key_), std::forward<Tree>(tree));
+    }
+
+private:
+    BQ_NO_UNIQUE_ADDRESS Key key_{};
+};
+
+} // namespace detail
+
+template <class Key = detail::no_key>
+using append_segment = detail::creating_segment<Key, detail::children_end::back>;
+
+template <class Key = detail::no_key>
+using prepend_segment = detail::creating_segment<Key, detail::children_end::front>;
+
+[[nodiscard]] constexpr append_segment<> append() noexcept {
+    return {};
+}
+
+template <class Key>
+[[nodiscard]] constexpr append_segment<std::decay_t<Key>> append(Key&& key) {
+    return append_segment<std::decay_t<Key>>(std::forward<Key>(key));
+}
+
+[[nodiscard]] constexpr prepend_segment<> prepend() noexcept {
+    return {};
+}
+
+template <class Key>
+[[nodiscard]] constexpr prepend_segment<std::decay_t<Key>> prepend(Key&& key) {
+    return prepend_segment<std::decay_t<Key>>(std::forward<Key>(key));
+}
+
 template <class... Segments>
     requires(sizeof...(Segments) > 0)
 class path {
@@ -280,6 +434,24 @@ inline constexpr bool is_segment<nth_key_segment<Key>> = true;
 
 template <>
 inline constexpr bool is_segment<nth_segment> = true;
+
+template <class Key, children_end End>
+inline constexpr bool is_segment<creating_segment<Key, End>> = true;
+
+template <class T>
+inline constexpr bool is_creating_segment = false;
+
+template <class Key, children_end End>
+inline constexpr bool is_creating_segment<creating_segment<Key, End>> = true;
+
+template <class T>
+inline constexpr bool creates_on_miss = false;
+
+template <class Key>
+inline constexpr bool creates_on_miss<any_segment<Key>> = true;
+
+template <class Key>
+inline constexpr bool creates_on_miss<single_segment<Key>> = true;
 
 template <class T>
 concept segment = is_segment<T>;
@@ -334,6 +506,43 @@ concept path_for =
     path_like<P> &&
     selects_all_in<std::remove_cvref_t<decltype(as_path(std::declval<P const&>()))>, Children>;
 
+template <class Segment, class Children>
+concept creates_in =
+    requires(Segment const& segment, Children& children) { segment.check_creation(children); };
+
+template <class Children>
+struct child_tree {
+    using type = std::ranges::range_value_t<Children>;
+};
+
+template <map_like Children>
+struct child_tree<Children> {
+    using type = Children::mapped_type;
+};
+
+template <class Segment, class Children>
+concept inserts_in = requires(Segment const& segment, Children& children,
+                              typename child_tree<Children>::type&& tree) {
+    segment.insert(children, std::move(tree));
+};
+
+template <class Segment, class Children>
+concept subscripts_in =
+    creates_in<Segment, Children> ||
+    (selects_in<Segment, Children> && (!creates_on_miss<Segment> || inserts_in<Segment, Children>));
+
+template <class Path, class Children>
+inline constexpr bool subscripts_all_in = false;
+
+template <class... Segments, class Children>
+inline constexpr bool subscripts_all_in<path<Segments...>, Children> =
+    (subscripts_in<Segments, Children> && ...);
+
+template <class P, class Children>
+concept creating_path_for =
+    path_like<P> &&
+    subscripts_all_in<std::remove_cvref_t<decltype(as_path(std::declval<P const&>()))>, Children>;
+
 template <class Tree, class Iterator>
 constexpr Tree& entry_tree(Iterator it) noexcept {
     if constexpr (requires { (*it).second; }) {
@@ -343,12 +552,13 @@ constexpr Tree& entry_tree(Iterator it) noexcept {
     }
 }
 
-template <class Tree, class... Segments>
-constexpr std::expected<Tree*, path_failure> resolve(Tree& root, path<Segments...> const& p) {
+template <std::size_t Count, class Tree, class... Segments>
+constexpr std::expected<Tree*, path_failure> resolve_prefix(Tree& root,
+                                                            path<Segments...> const& p) {
     Tree* current = &root;
     path_failure failure{};
     bool const found = [&]<std::size_t... Depth>(std::index_sequence<Depth...>) {
-        auto resolve_segment = [&](std::size_t depth, auto const& segment) {
+        [[maybe_unused]] auto resolve_segment = [&](std::size_t depth, auto const& segment) {
             auto const selected = segment.select(current->children());
             if (!selected) {
                 failure = {depth, selected.error()};
@@ -358,11 +568,100 @@ constexpr std::expected<Tree*, path_failure> resolve(Tree& root, path<Segments..
             return true;
         };
         return (resolve_segment(Depth, std::get<Depth>(p.segments())) && ...);
-    }(std::index_sequence_for<Segments...>{});
+    }(std::make_index_sequence<Count>{});
     if (!found) {
         return std::unexpected(failure);
     }
     return current;
+}
+
+template <class Tree, class... Segments>
+constexpr std::expected<Tree*, path_failure> resolve(Tree& root, path<Segments...> const& p) {
+    return resolve_prefix<sizeof...(Segments)>(root, p);
+}
+
+template <class Tree, class... Segments>
+constexpr bool erase(Tree& root, path<Segments...> const& p) {
+    constexpr auto last = sizeof...(Segments) - 1;
+    auto const parent = resolve_prefix<last>(root, p);
+    if (!parent) {
+        return false;
+    }
+    auto& children = (*parent)->children();
+    auto const selected = std::get<last>(p.segments()).select(children);
+    if (!selected) {
+        return false;
+    }
+    children.erase(*selected);
+    return true;
+}
+
+template <class Tree>
+constexpr Tree detached_child(Tree& parent) {
+    if constexpr (requires { Tree(parent.get_allocator()); }) {
+        return Tree(parent.get_allocator());
+    } else {
+        return Tree();
+    }
+}
+
+template <std::size_t Depth, class Segment, class Children>
+constexpr auto select_existing_or_new(Segment const& segment, Children& children)
+    -> std::optional<std::ranges::iterator_t<Children>> {
+    if constexpr (is_creating_segment<Segment>) {
+        if (auto const checked = segment.check_creation(children); !checked) {
+            throw path_error(Depth, checked.error());
+        }
+        return std::nullopt;
+    } else {
+        auto const selected = segment.select(children);
+        if (selected) {
+            return *selected;
+        }
+        if (selected.error() == path_reason::missing && inserts_in<Segment, Children>) {
+            return std::nullopt;
+        }
+        throw path_error(Depth, selected.error());
+    }
+}
+
+template <std::size_t Depth, class Tree, class... Segments>
+constexpr void build_chain(Tree& current, path<Segments...> const& p) {
+    if constexpr (Depth < sizeof...(Segments)) {
+        auto const& segment = std::get<Depth>(p.segments());
+        auto& children = current.children();
+        select_existing_or_new<Depth>(segment, children);
+        if constexpr (inserts_in<std::remove_cvref_t<decltype(segment)>,
+                                 std::remove_reference_t<decltype(children)>>) {
+            build_chain<Depth + 1>(
+                entry_tree<Tree>(segment.insert(children, detached_child(current))), p);
+        }
+    }
+}
+
+template <std::size_t Depth = 0, class Tree, class... Segments>
+constexpr Tree* resolve_or_create(Tree& current, path<Segments...> const& p) {
+    if constexpr (Depth == sizeof...(Segments)) {
+        return &current;
+    } else {
+        auto const& segment = std::get<Depth>(p.segments());
+        auto& children = current.children();
+        auto const located = select_existing_or_new<Depth>(segment, children);
+        if constexpr (inserts_in<std::remove_cvref_t<decltype(segment)>,
+                                 std::remove_reference_t<decltype(children)>>) {
+            if (!located) {
+                auto chain = detached_child(current);
+                build_chain<Depth + 1>(chain, p);
+                Tree* reached = &entry_tree<Tree>(segment.insert(children, std::move(chain)));
+                // Children may relocate elements on move, so pointers into the chain are stale.
+                for (std::size_t level = Depth + 1; level < sizeof...(Segments); ++level) {
+                    reached = &entry_tree<Tree>(std::ranges::begin(reached->children()));
+                }
+                return reached;
+            }
+        }
+        return resolve_or_create<Depth + 1>(entry_tree<Tree>(*located), p);
+    }
 }
 
 } // namespace detail

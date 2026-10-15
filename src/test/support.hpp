@@ -1,7 +1,11 @@
 #pragma once
 
+#include <bq/assoc_tree.hpp>
+#include <bq/tree.hpp>
+
 #include <cstddef>
 #include <iterator>
+#include <map>
 #include <memory_resource>
 #include <string>
 
@@ -48,6 +52,38 @@ auto& add_child(Children& children, Args&&... args) {
 template <class Children>
 std::size_t count(Children const& children) {
     return static_cast<std::size_t>(std::distance(children.begin(), children.end()));
+}
+
+using list_tree = bq::tree<int>;
+
+inline list_tree make_list_sample() {
+    return list_tree(0, {list_tree(1), list_tree(2, {list_tree(21), list_tree(22)}), list_tree(3)});
+}
+
+template <class T>
+using string_map = std::map<std::string, T>;
+
+using map_tree = bq::tree<int, string_map>;
+
+inline map_tree make_map_sample() {
+    map_tree root(0);
+    auto& net = root.children()["net"];
+    net.payload() = 1;
+    net.children()["timeout"].payload() = 30;
+    root.children()["log"].payload() = 2;
+    return root;
+}
+
+using config_tree = bq::assoc_tree<int, std::string>;
+
+template <class Resolve>
+bool fails_with(Resolve resolve, std::size_t depth, bq::path_reason reason) {
+    try {
+        resolve();
+    } catch (bq::path_error const& error) {
+        return error.depth() == depth && error.reason() == reason;
+    }
+    return false;
 }
 
 } // namespace bq::test

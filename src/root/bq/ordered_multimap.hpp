@@ -321,15 +321,16 @@ public:
     table(table&& other) noexcept(std::is_nothrow_copy_constructible_v<Hash> &&
                                   std::is_nothrow_copy_constructible_v<KeyEqual>)
         : hash_(other.hash_), key_eq_(other.key_eq_), allocator_(std::move(other.allocator_)) {
-        steal(other);
+        take_storage_from(other);
     }
 
     table(table&& other, std::type_identity_t<allocator_type> const& alloc)
         : hash_(other.hash_), key_eq_(other.key_eq_), allocator_(alloc) {
         if (allocator_ == other.allocator_) {
-            steal(other);
+            take_storage_from(other);
         } else {
             append_all(std::move(other));
+            other.clear();
         }
     }
 
@@ -337,14 +338,9 @@ public:
         if (this == &other) {
             return *this;
         }
-        allocator_type alloc = allocator_;
-        if constexpr (alloc_traits::propagate_on_container_copy_assignment::value) {
-            alloc = other.allocator_;
-        }
-        table copy(other, alloc);
-        release();
-        allocator_ = std::move(alloc);
-        take(copy);
+        using propagate = alloc_traits::propagate_on_container_copy_assignment;
+        table copy(other, propagate::value ? other.allocator_ : allocator_);
+        replace_with<propagate>(copy);
         return *this;
     }
 
@@ -356,15 +352,10 @@ public:
             return *this;
         }
         if (can_take_nodes_from(other)) {
-            release();
-            if constexpr (alloc_traits::propagate_on_container_move_assignment::value) {
-                allocator_ = std::move(other.allocator_);
-            }
-            take(other);
+            replace_with<typename alloc_traits::propagate_on_container_move_assignment>(other);
         } else {
             table moved(std::move(other), allocator_);
-            release();
-            take(moved);
+            replace_with<std::false_type>(moved);
         }
         return *this;
     }
@@ -710,17 +701,22 @@ private:
         }
     }
 
-    void steal(table& other) noexcept {
+    void take_storage_from(table& other) noexcept {
         positions_ = std::exchange(other.positions_, nullptr);
         header_.position = std::exchange(other.header_.position, nullptr);
         index_ = std::exchange(other.index_, nullptr);
         attach_header();
     }
 
-    void take(table& other) noexcept {
+    template <class PropagateAllocator>
+    void replace_with(table& other) {
+        release();
+        if constexpr (PropagateAllocator::value) {
+            allocator_ = std::move(other.allocator_);
+        }
         hash_ = other.hash_;
         key_eq_ = other.key_eq_;
-        steal(other);
+        take_storage_from(other);
     }
 
     static void renumber(slot* first, slot* last) noexcept {

@@ -44,6 +44,14 @@ static_assert(!valid_payload<int&>);
 
 static_assert(std::is_nothrow_move_constructible_v<bq::tree<int>>);
 
+struct throwing_move {
+    throwing_move() = default;
+    throwing_move(throwing_move const&) = default;
+    throwing_move(throwing_move&&) noexcept(false) {}
+};
+
+static_assert(!std::is_nothrow_move_constructible_v<bq::tree<throwing_move, std::vector>>);
+
 using int_tree = bq::tree<int>;
 static_assert(std::is_same_v<decltype(std::declval<int_tree&>().payload()), int&>);
 static_assert(std::is_same_v<decltype(std::declval<int_tree const&>().payload()), int const&>);

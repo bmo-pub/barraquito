@@ -141,6 +141,42 @@ BOOST_AUTO_TEST_CASE(allocator_extended_copy_uses_given_resource) {
     BOOST_TEST(copy.children()[0].second.payload().get_allocator().resource() == &other);
 }
 
+BOOST_AUTO_TEST_CASE(copy_assignment_keeps_destination_resource) {
+    bq::test::counting_resource arena;
+    bq::test::counting_resource other;
+    pmr_config_tree source(&arena);
+    source.children()
+        .emplace_back(bq::test::long_text('k').c_str(), bq::test::long_text('v').c_str())
+        .second.children()
+        .emplace_back(bq::test::long_text('x').c_str(), bq::test::long_text('y').c_str());
+
+    pmr_config_tree destination(&other);
+    destination = source;
+    BOOST_TEST((destination == source));
+    BOOST_TEST(destination.get_allocator().resource() == &other);
+    auto const& child = destination.children()[0];
+    BOOST_TEST(child.first.get_allocator().resource() == &other);
+    BOOST_TEST(child.second.payload().get_allocator().resource() == &other);
+    auto const& grandchild = child.second.children()[0];
+    BOOST_TEST(grandchild.first.get_allocator().resource() == &other);
+    BOOST_TEST(grandchild.second.payload().get_allocator().resource() == &other);
+}
+
+BOOST_AUTO_TEST_CASE(path_copy_assignment_keeps_destination_resource) {
+    bq::test::counting_resource arena;
+    bq::test::counting_resource other;
+    pmr_config_tree source(bq::test::long_text('p').c_str(), &arena);
+    source.children().emplace_back(bq::test::long_text('k').c_str(),
+                                   bq::test::long_text('v').c_str());
+
+    pmr_config_tree destination(&other);
+    auto& replaced = destination[bq::single(bq::test::long_text('n').c_str())] = source;
+    BOOST_TEST((replaced == source));
+    BOOST_TEST(replaced.payload().get_allocator().resource() == &other);
+    BOOST_TEST(replaced.children()[0].first.get_allocator().resource() == &other);
+    BOOST_TEST(replaced.children()[0].second.payload().get_allocator().resource() == &other);
+}
+
 BOOST_AUTO_TEST_CASE(plain_copy_uses_default_resource) {
     bq::test::counting_resource arena;
     pmr_config_tree root(&arena);

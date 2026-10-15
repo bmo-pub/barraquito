@@ -65,6 +65,14 @@ erasing, `rekey`, `reserve` and moving the container do not move elements. Only 
 may change on insert, erase, `reserve`, `shrink_to_fit`, swap and move. `rekey` keeps the element at
 the same address.
 
+A move with an unequal allocator that does not propagate (an allocator-extended move, or move
+assignment) moves each element into a new node instead: iterators and references into the source
+are invalidated, and the source is left valid but unspecified.
+
+Key iterators are a lookup result, not a position: a range returned by `equal_range` is valid only
+until the container is next modified, moved or swapped. To keep an element across such a change,
+convert its key iterator to a positional iterator first.
+
 ## Lookup cost and the index
 
 Each element stores the hash of its key. Up to `IndexThreshold` elements, lookup is a linear scan
@@ -87,14 +95,20 @@ Allocator-aware like the standard containers: allocator-extended copy and move c
 `std::pmr` arenas reach every key and value. As with standard containers, a plain copy of a pmr
 container uses the default resource. Allocators with fancy pointers are not supported.
 
+Swapping containers whose allocators compare unequal and do not propagate on swap is undefined
+behaviour, as for standard containers.
+
 ## Exception guarantees
 
 - **Strong**: single-element `emplace`, `insert`, `emplace_back`, `push_back`, `try_emplace`;
   `rekey`; an insert that builds the index (on failure the element is not inserted and no index
-  exists).
+  exists); copy assignment, except as below.
 - **Never throws**: `erase` by position or range, `pop_back`, `clear`, `swap`, and move with equal
-  or propagating allocators. `erase(key)` can throw only from hashing its argument, before any
-  change.
+  or propagating allocators when copying `Hash` and `KeyEqual` does not throw. `erase(key)` can
+  throw only from hashing its argument, before any change.
 - **Basic**: range `insert` (elements inserted before the failure stay, in place).
+- If assigning `Hash` or `KeyEqual` throws during copy or move assignment, the destination is left
+  empty.
 - `Hash` and `KeyEqual` must not throw during erase or rehash; rehashing uses the stored hashes.
+- `swap` requires that swapping `Hash` and `KeyEqual` does not throw.
 - `rekey` requires a `Key` with a non-throwing move constructor.

@@ -13,9 +13,14 @@ namespace bq {
 
 namespace detail {
 
+template <class Tree>
+using children_of = std::remove_reference_t<decltype(std::declval<Tree&>().children())>;
+
 template <class P, class Tree>
-concept path_for_tree =
-    path_for<P, std::remove_reference_t<decltype(std::declval<Tree&>().children())>>;
+concept path_for_tree = path_for<P, children_of<Tree>>;
+
+template <class P, class Tree>
+concept creating_path_for_tree = creating_path_for<P, children_of<Tree>>;
 
 } // namespace detail
 
@@ -80,7 +85,7 @@ public:
     }
 
     template <class Self, detail::path_for_tree<Self> Path>
-    [[nodiscard]] auto&& resolve(this Self&& self, Path const& p) {
+    [[nodiscard]] auto&& at(this Self&& self, Path const& p) {
         auto const found = detail::resolve(self, detail::as_path(p));
         if (!found) {
             throw path_error(found.error());
@@ -90,16 +95,29 @@ public:
 
     template <class Self, detail::path_for_tree<Self> Path>
     [[nodiscard]] std::remove_reference_t<Self>*
-    resolve(this Self&& self, Path const& p,
-            std::type_identity_t<std::remove_reference_t<Self>>* fallback) {
+    find(this Self&& self, Path const& p,
+         std::type_identity_t<std::remove_reference_t<Self>>* fallback = nullptr) {
         return detail::resolve(self, detail::as_path(p)).value_or(fallback);
+    }
+
+    template <class Self, detail::creating_path_for_tree<Self> Path>
+        requires(!std::is_const_v<std::remove_reference_t<Self>> &&
+                 std::default_initializable<Payload>)
+    auto&& operator[](this Self&& self, Path const& p) {
+        return std::forward_like<Self>(*detail::resolve_or_create(self, detail::as_path(p)));
+    }
+
+    template <class Self, detail::path_for_tree<Self> Path>
+        requires(!std::is_const_v<std::remove_reference_t<Self>>)
+    bool erase(this Self&& self, Path const& p) {
+        return detail::erase(self, detail::as_path(p));
     }
 
     template <class Self, detail::path_for_tree<Self> Path>
         requires(!std::is_lvalue_reference_v<Self>)
     std::remove_reference_t<Self>*
-    resolve(this Self&&, Path const&,
-            std::type_identity_t<std::remove_reference_t<Self>>*) = delete;
+    find(this Self&&, Path const&,
+         std::type_identity_t<std::remove_reference_t<Self>>* = nullptr) = delete;
 
     [[nodiscard]] auto get_allocator() const
         requires requires(children_type const& children) { children.get_allocator(); }

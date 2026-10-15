@@ -18,10 +18,13 @@ config.children()["server"].children().try_emplace("port", "8080");
 defaults (`std::vector`, `std::list`, `std::forward_list`) can be passed directly; anything else
 needs an alias such as `dict` above.
 
-Follow a **Path** to a **Descendant** with `resolve` (see `path.md`):
+Resolve, create and erase a **Descendant** at a **Path** with `at`, `find`, `[]` and `erase`
+(see `path.md`):
 
 ```cpp
-config.resolve(bq::any("server") / bq::any("port")).payload();
+config.at(bq::any("server") / bq::any("port")).payload();   // throws bq::path_error on a miss
+config[bq::any("server") / bq::any("host")].payload() = "localhost";   // creates on a miss
+config.erase(bq::any("server") / bq::any("port"));
 ```
 
 ## Which containers work
@@ -47,8 +50,8 @@ To use a container from the last two rows, write your own `Children` template th
 - **Optionally be allocator-aware.** The tree takes allocators only when
   `std::uses_allocator_v<Children<tree>, Alloc>` is true, and forwards them through the
   uses-allocator protocol.
-- **Preferably move without throwing.** The tree's move constructor is `noexcept` exactly when the
-  children's is (see below).
+- **Preferably move without throwing.** The tree's move constructor is `noexcept` exactly when both
+  the Payload's and the children's are (see below).
 
 ## Allocators
 
@@ -69,10 +72,11 @@ bq::tree<std::pmr::string, pvec> doc(&arena);   // every child and payload alloc
 
 ## Things to know
 
-- **Moves follow the container.** The move constructor is `noexcept` exactly when the
-  container's is. Only `std::vector` guarantees it; with other children, a growing
-  `std::vector<tree>` may copy each Tree with all its Descendants instead of moving it. The test
-  suite warns per toolchain (`--log_level=warning`). Measured:
+- **Moves follow the Payload and the container.** The move constructor is `noexcept` exactly when
+  both the Payload's and the container's are. Among containers, only `std::vector` guarantees it;
+  otherwise a growing `std::vector<tree>` may copy each Tree with all its Descendants instead of
+  moving it. The test suite warns per toolchain (`--log_level=warning`). Measured with an `int`
+  Payload:
 
   | Children | libstdc++ | libc++ | MSVC |
   |---|---|---|---|
