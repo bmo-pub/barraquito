@@ -6,22 +6,30 @@
 #include <boost/container/flat_map.hpp>
 #include <boost/test/unit_test.hpp>
 
+#include <array>
 #include <cstddef>
 #include <functional>
+#include <iterator>
 #include <limits>
 #include <memory>
+#include <ostream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 #include <tuple>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 namespace {
 
 using bq::test::config_tree;
+using bq::test::copies_during;
+using bq::test::counted_key;
+using bq::test::counted_tree;
 using bq::test::fails_with;
 using bq::test::list_tree;
+using bq::test::make_counted_sample;
 using bq::test::make_list_sample;
 using bq::test::make_map_sample;
 using bq::test::map_tree;
@@ -82,6 +90,15 @@ static_assert(
     std::is_same_v<decltype((bq::nth(0) / bq::nth(1)) / (bq::nth(2) / bq::nth(3))),
                    bq::path<bq::nth_segment, bq::nth_segment, bq::nth_segment, bq::nth_segment>>);
 
+static_assert(std::is_same_v<decltype(bq::path{bq::nth(0), bq::single("a")}),
+                             bq::path<bq::nth_segment, bq::single_segment<char const*>>>);
+
+constexpr auto constant_path = bq::path{bq::nth(0), bq::nth(1)};
+static_assert([] {
+    std::array children{1, 2};
+    return std::get<1>(constant_path.segments()).select(children) == std::next(children.begin());
+}());
+
 template <class Lhs, class Rhs>
 concept divisible = requires(Lhs const& lhs, Rhs const& rhs) { lhs / rhs; };
 
@@ -123,6 +140,9 @@ static_assert(!resolvable<map_tree, bq::nth_key_segment<char const*>>);
 static_assert(
     resolvable<config_tree const, bq::path<bq::nth_segment, bq::nth_key_segment<char const*>>>);
 static_assert(!resolvable<list_tree, int>);
+static_assert(!resolvable<list_tree, std::tuple<bq::nth_segment>>);
+static_assert(
+    !resolvable<config_tree, std::tuple<bq::any_segment<char const*>, bq::nth_segment>>);
 static_assert(resolvable<flat_tree const, bq::nth_key_segment<char const*>>);
 
 template <class... Segments>
@@ -132,6 +152,24 @@ static_assert(nameable_path<bq::nth_segment>);
 static_assert(!nameable_path<>);
 
 static_assert(std::is_base_of_v<std::out_of_range, bq::path_error>);
+
+struct transfers {
+    int copies;
+    int moves;
+
+    friend bool operator==(transfers const&, transfers const&) = default;
+};
+
+std::ostream& operator<<(std::ostream& out, transfers const& counted) {
+    return out << counted.copies << " copies, " << counted.moves << " moves";
+}
+
+transfers transfers_during(auto action) {
+    counted_key::copies = 0;
+    counted_key::moves = 0;
+    action();
+    return {counted_key::copies, counted_key::moves};
+}
 
 } // namespace
 
@@ -297,6 +335,51 @@ BOOST_AUTO_TEST_CASE(keys_may_be_passed_by_reference) {
     BOOST_TEST(root.at(bq::any(std::cref(net)) / bq::single(std::cref(timeout))).payload() == 30);
     BOOST_TEST(root.at(bq::nth(std::cref(item), -3)).payload() == 10);
     BOOST_TEST(make_map_sample().at(bq::single(std::cref(net))).payload() == 1);
+}
+
+BOOST_AUTO_TEST_CASE(resolving_with_a_single_segment_copies_no_key) {
+    auto root = make_counted_sample();
+    auto const segment = bq::any(counted_key(1));
+    counted_tree* found = nullptr;
+    BOOST_TEST(copies_during([&] { found = root.find(segment); }) == 0);
+    BOOST_TEST(found == &root.children()[0].second);
+    BOOST_TEST(copies_during([&] { (void)root.at(bq::single(counted_key(2))); }) == 0);
+}
+
+BOOST_AUTO_TEST_CASE(resolving_with_a_one_segment_path_costs_the_same_as_its_segment) {
+    auto root = make_counted_sample();
+    auto const p = bq::path(bq::single(counted_key(2)));
+    BOOST_TEST(copies_during([&] { (void)root.find(p); }) == 0);
+    BOOST_TEST(copies_during([&] { (void)root.at(p); }) == 0);
+}
+
+BOOST_AUTO_TEST_CASE(composition_copies_keys_of_lvalue_operands_only) {
+    auto const a = bq::any(counted_key(1));
+    auto b = bq::any(counted_key(2));
+    auto const ab = a / bq::any(counted_key(2));
+    auto cd = bq::any(counted_key(3)) / bq::any(counted_key(4));
+    BOOST_TEST(copies_during([&] { (void)(a / b); }) == 2);
+    BOOST_TEST(copies_during([&] { (void)(a / std::move(b)); }) == 1);
+    BOOST_TEST(copies_during([&] { (void)(ab / ab); }) == 4);
+    BOOST_TEST(copies_during([&] { (void)(ab / std::move(cd)); }) == 2);
+    BOOST_TEST(copies_during([&] { (void)(a / ab); }) == 3);
+}
+
+BOOST_AUTO_TEST_CASE(composition_copies_no_key_from_movable_rvalues) {
+    auto ab = bq::any(counted_key(1)) / bq::any(counted_key(2));
+    auto c = bq::single(counted_key(3));
+    BOOST_TEST(copies_during([&] {
+                   (void)(bq::any(counted_key(1)) / bq::single(counted_key(2)) /
+                          bq::any(counted_key(3)) / bq::nth(0));
+               }) == 0);
+    BOOST_TEST(copies_during([&] { (void)(std::move(ab) / std::move(c)); }) == 0);
+}
+
+BOOST_AUTO_TEST_CASE(direct_construction_transfers_each_key_once) {
+    auto const a = bq::any(counted_key(1));
+    auto b = bq::single(counted_key(2));
+    BOOST_TEST(transfers_during([&] { (void)bq::path{a, std::move(b), bq::nth(0)}; }) ==
+               (transfers{1, 1}));
 }
 
 BOOST_AUTO_TEST_SUITE_END()

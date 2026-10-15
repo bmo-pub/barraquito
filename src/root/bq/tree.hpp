@@ -86,7 +86,7 @@ public:
 
     template <class Self, detail::path_for_tree<Self> Path>
     [[nodiscard]] auto&& at(this Self&& self, Path const& p) {
-        auto const found = detail::resolve(self, detail::as_path(p));
+        auto const found = detail::resolve(self, detail::segments_of(p));
         if (!found) {
             throw path_error(found.error());
         }
@@ -97,20 +97,20 @@ public:
     [[nodiscard]] std::remove_reference_t<Self>*
     find(this Self&& self, Path const& p,
          std::type_identity_t<std::remove_reference_t<Self>>* fallback = nullptr) {
-        return detail::resolve(self, detail::as_path(p)).value_or(fallback);
+        return detail::resolve(self, detail::segments_of(p)).value_or(fallback);
     }
 
     template <class Self, detail::creating_path_for_tree<Self> Path>
         requires(!std::is_const_v<std::remove_reference_t<Self>> &&
                  std::default_initializable<Payload>)
     auto&& operator[](this Self&& self, Path const& p) {
-        return std::forward_like<Self>(*detail::resolve_or_create(self, detail::as_path(p)));
+        return std::forward_like<Self>(*detail::resolve_or_create(self, detail::segments_of(p)));
     }
 
     template <class Self, detail::path_for_tree<Self> Path>
         requires(!std::is_const_v<std::remove_reference_t<Self>>)
     bool erase(this Self&& self, Path const& p) {
-        return detail::erase(self, detail::as_path(p));
+        return detail::erase(self, detail::segments_of(p));
     }
 
     template <class Self, detail::path_for_tree<Self> Path>

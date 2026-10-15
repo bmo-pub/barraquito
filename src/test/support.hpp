@@ -76,6 +76,44 @@ inline map_tree make_map_sample() {
 
 using config_tree = bq::assoc_tree<int, std::string>;
 
+struct counted_key {
+    int value;
+    static inline int copies = 0;
+    static inline int moves = 0;
+
+    counted_key(int v) : value(v) {}
+
+    counted_key(counted_key const& other) : value(other.value) { ++copies; }
+
+    counted_key(counted_key&& other) noexcept : value(other.value) { ++moves; }
+
+    counted_key& operator=(counted_key const&) = default;
+    counted_key& operator=(counted_key&&) = default;
+
+    friend bool operator==(counted_key const&, counted_key const&) = default;
+};
+
+struct counted_hash {
+    std::size_t operator()(counted_key const& key) const noexcept {
+        return static_cast<std::size_t>(key.value);
+    }
+};
+
+using counted_tree = bq::assoc_tree<int, counted_key, counted_hash>;
+
+inline counted_tree make_counted_sample() {
+    counted_tree root(0);
+    root.children().emplace_back(counted_key(1), counted_tree(7));
+    root.children().emplace_back(counted_key(2), counted_tree(8));
+    return root;
+}
+
+int copies_during(auto action) {
+    counted_key::copies = 0;
+    action();
+    return counted_key::copies;
+}
+
 template <class Resolve>
 bool fails_with(Resolve resolve, std::size_t depth, bq::path_reason reason) {
     try {

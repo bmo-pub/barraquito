@@ -408,15 +408,25 @@ template <class... Segments>
     requires(sizeof...(Segments) > 0)
 class path {
 public:
-    constexpr explicit path(Segments... segments) : segments_(std::move(segments)...) {}
+    template <class... Args>
+        requires(sizeof...(Args) == sizeof...(Segments) &&
+                 (std::constructible_from<Segments, Args> && ...))
+    constexpr explicit path(Args&&... segments) : segments_(std::forward<Args>(segments)...) {}
 
-    [[nodiscard]] constexpr std::tuple<Segments...> const& segments() const noexcept {
+    [[nodiscard]] constexpr std::tuple<Segments...> const& segments() const& noexcept {
         return segments_;
+    }
+
+    [[nodiscard]] constexpr std::tuple<Segments...>&& segments() && noexcept {
+        return std::move(segments_);
     }
 
 private:
     std::tuple<Segments...> segments_;
 };
+
+template <class... Segments>
+path(Segments...) -> path<Segments...>;
 
 namespace detail {
 
@@ -466,26 +476,46 @@ template <class T>
 concept path_like = segment<T> || is_path<T>;
 
 template <class P>
-constexpr auto const& as_path(P const& p) noexcept {
-    return p;
+constexpr auto const& segments_of(P const& p) noexcept {
+    return p.segments();
 }
 
 template <segment S>
-constexpr path<S> as_path(S const& s) {
-    return path<S>(s);
+constexpr std::tuple<S const&> segments_of(S const& s) noexcept {
+    return std::tie(s);
+}
+
+template <class P>
+constexpr auto forward_segments(P&& p) noexcept {
+    if constexpr (segment<std::remove_cvref_t<P>>) {
+        return std::forward_as_tuple(std::forward<P>(p));
+    } else {
+        return std::apply(
+            [](auto&&... segments) {
+                return std::forward_as_tuple(std::forward<decltype(segments)>(segments)...);
+            },
+            std::forward<P>(p).segments());
+    }
 }
 
 template <class... Segments>
-constexpr path<Segments...> make_path(std::tuple<Segments...> segments) {
-    return std::make_from_tuple<path<Segments...>>(std::move(segments));
+constexpr auto make_path(std::tuple<Segments...>&& segments) {
+    return std::apply(
+        [](auto&&... segments) {
+            return path<std::remove_cvref_t<decltype(segments)>...>(
+                std::forward<decltype(segments)>(segments)...);
+        },
+        std::move(segments));
 }
 
 } // namespace detail
 
-template <detail::path_like Lhs, detail::path_like Rhs>
-[[nodiscard]] constexpr auto operator/(Lhs const& lhs, Rhs const& rhs) {
-    return detail::make_path(
-        std::tuple_cat(detail::as_path(lhs).segments(), detail::as_path(rhs).segments()));
+template <class Lhs, class Rhs>
+    requires detail::path_like<std::remove_cvref_t<Lhs>> &&
+             detail::path_like<std::remove_cvref_t<Rhs>>
+[[nodiscard]] constexpr auto operator/(Lhs&& lhs, Rhs&& rhs) {
+    return detail::make_path(std::tuple_cat(detail::forward_segments(std::forward<Lhs>(lhs)),
+                                            detail::forward_segments(std::forward<Rhs>(rhs))));
 }
 
 namespace detail {
@@ -494,17 +524,17 @@ template <class Segment, class Children>
 concept selects_in =
     requires(Segment const& segment, Children& children) { segment.select(children); };
 
-template <class Path, class Children>
+template <class Segments, class Children>
 inline constexpr bool selects_all_in = false;
 
 template <class... Segments, class Children>
-inline constexpr bool selects_all_in<path<Segments...>, Children> =
-    (selects_in<Segments, Children> && ...);
+inline constexpr bool selects_all_in<std::tuple<Segments...>, Children> =
+    (selects_in<std::remove_cvref_t<Segments>, Children> && ...);
 
 template <class P, class Children>
 concept path_for =
     path_like<P> &&
-    selects_all_in<std::remove_cvref_t<decltype(as_path(std::declval<P const&>()))>, Children>;
+    selects_all_in<std::remove_cvref_t<decltype(segments_of(std::declval<P const&>()))>, Children>;
 
 template <class Segment, class Children>
 concept creates_in =
@@ -531,17 +561,17 @@ concept subscripts_in =
     creates_in<Segment, Children> ||
     (selects_in<Segment, Children> && (!creates_on_miss<Segment> || inserts_in<Segment, Children>));
 
-template <class Path, class Children>
+template <class Segments, class Children>
 inline constexpr bool subscripts_all_in = false;
 
 template <class... Segments, class Children>
-inline constexpr bool subscripts_all_in<path<Segments...>, Children> =
-    (subscripts_in<Segments, Children> && ...);
+inline constexpr bool subscripts_all_in<std::tuple<Segments...>, Children> =
+    (subscripts_in<std::remove_cvref_t<Segments>, Children> && ...);
 
 template <class P, class Children>
 concept creating_path_for =
     path_like<P> &&
-    subscripts_all_in<std::remove_cvref_t<decltype(as_path(std::declval<P const&>()))>, Children>;
+    subscripts_all_in<std::remove_cvref_t<decltype(segments_of(std::declval<P const&>()))>, Children>;
 
 template <class Tree, class Iterator>
 constexpr Tree& entry_tree(Iterator it) noexcept {
@@ -554,7 +584,7 @@ constexpr Tree& entry_tree(Iterator it) noexcept {
 
 template <std::size_t Count, class Tree, class... Segments>
 constexpr std::expected<Tree*, path_failure> resolve_prefix(Tree& root,
-                                                            path<Segments...> const& p) {
+                                                            std::tuple<Segments...> const& p) {
     Tree* current = &root;
     path_failure failure{};
     bool const found = [&]<std::size_t... Depth>(std::index_sequence<Depth...>) {
@@ -567,7 +597,7 @@ constexpr std::expected<Tree*, path_failure> resolve_prefix(Tree& root,
             current = &entry_tree<Tree>(*selected);
             return true;
         };
-        return (resolve_segment(Depth, std::get<Depth>(p.segments())) && ...);
+        return (resolve_segment(Depth, std::get<Depth>(p)) && ...);
     }(std::make_index_sequence<Count>{});
     if (!found) {
         return std::unexpected(failure);
@@ -576,19 +606,20 @@ constexpr std::expected<Tree*, path_failure> resolve_prefix(Tree& root,
 }
 
 template <class Tree, class... Segments>
-constexpr std::expected<Tree*, path_failure> resolve(Tree& root, path<Segments...> const& p) {
+constexpr std::expected<Tree*, path_failure> resolve(Tree& root,
+                                                     std::tuple<Segments...> const& p) {
     return resolve_prefix<sizeof...(Segments)>(root, p);
 }
 
 template <class Tree, class... Segments>
-constexpr bool erase(Tree& root, path<Segments...> const& p) {
+constexpr bool erase(Tree& root, std::tuple<Segments...> const& p) {
     constexpr auto last = sizeof...(Segments) - 1;
     auto const parent = resolve_prefix<last>(root, p);
     if (!parent) {
         return false;
     }
     auto& children = (*parent)->children();
-    auto const selected = std::get<last>(p.segments()).select(children);
+    auto const selected = std::get<last>(p).select(children);
     if (!selected) {
         return false;
     }
@@ -626,9 +657,9 @@ constexpr auto select_existing_or_new(Segment const& segment, Children& children
 }
 
 template <std::size_t Depth, class Tree, class... Segments>
-constexpr void build_chain(Tree& current, path<Segments...> const& p) {
+constexpr void build_chain(Tree& current, std::tuple<Segments...> const& p) {
     if constexpr (Depth < sizeof...(Segments)) {
-        auto const& segment = std::get<Depth>(p.segments());
+        auto const& segment = std::get<Depth>(p);
         auto& children = current.children();
         select_existing_or_new<Depth>(segment, children);
         if constexpr (inserts_in<std::remove_cvref_t<decltype(segment)>,
@@ -640,11 +671,11 @@ constexpr void build_chain(Tree& current, path<Segments...> const& p) {
 }
 
 template <std::size_t Depth = 0, class Tree, class... Segments>
-constexpr Tree* resolve_or_create(Tree& current, path<Segments...> const& p) {
+constexpr Tree* resolve_or_create(Tree& current, std::tuple<Segments...> const& p) {
     if constexpr (Depth == sizeof...(Segments)) {
         return &current;
     } else {
-        auto const& segment = std::get<Depth>(p.segments());
+        auto const& segment = std::get<Depth>(p);
         auto& children = current.children();
         auto const located = select_existing_or_new<Depth>(segment, children);
         if constexpr (inserts_in<std::remove_cvref_t<decltype(segment)>,

@@ -23,8 +23,11 @@
 namespace {
 
 using bq::test::config_tree;
+using bq::test::copies_during;
+using bq::test::counted_key;
 using bq::test::fails_with;
 using bq::test::list_tree;
+using bq::test::make_counted_sample;
 using bq::test::make_list_sample;
 using bq::test::make_map_sample;
 using bq::test::map_tree;
@@ -173,6 +176,10 @@ static_assert(!erasable<config_tree&, bq::append_segment<char const*>>);
 static_assert(!erasable<config_tree&, bq::path<bq::prepend_segment<>, bq::nth_segment>>);
 static_assert(!erasable<list_tree&, bq::append_segment<>>);
 static_assert(!erasable<map_tree&, bq::nth_segment>);
+static_assert(!erasable<list_tree&, std::tuple<bq::nth_segment>>);
+static_assert(!subscriptable<list_tree&, std::tuple<bq::nth_segment>>);
+static_assert(
+    !modifiable<config_tree, std::tuple<bq::any_segment<char const*>, bq::append_segment<>>>);
 
 static_assert(resolvable<transparent_map_tree, bq::any_segment<label>>);
 static_assert(resolvable<transparent_map_tree, bq::single_segment<label>>);
@@ -486,6 +493,24 @@ BOOST_AUTO_TEST_CASE(erase_returns_false_on_a_miss_at_any_depth) {
     auto expected = make_config_sample();
     add_entry(expected.at(bq::any("net")), "timeout", 31);
     BOOST_TEST((root == expected));
+}
+
+BOOST_AUTO_TEST_CASE(modifying_existing_entries_with_a_single_segment_copies_no_key) {
+    auto root = make_counted_sample();
+    auto const segment = bq::single(counted_key(2));
+    BOOST_TEST(copies_during([&] { root[segment].payload() = 9; }) == 0);
+    BOOST_TEST(root.at(segment).payload() == 9);
+    BOOST_TEST(copies_during([&] { BOOST_TEST(root.erase(segment)); }) == 0);
+    BOOST_TEST(root.find(segment) == nullptr);
+}
+
+BOOST_AUTO_TEST_CASE(modifying_with_a_one_segment_path_costs_the_same_as_its_segment) {
+    auto root = make_counted_sample();
+    auto const p = bq::path(bq::single(counted_key(2)));
+    BOOST_TEST(copies_during([&] { root[p].payload() = 9; }) == 0);
+    BOOST_TEST(root.at(p).payload() == 9);
+    BOOST_TEST(copies_during([&] { BOOST_TEST(root.erase(p)); }) == 0);
+    BOOST_TEST(root.find(p) == nullptr);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

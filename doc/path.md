@@ -35,8 +35,9 @@ config.erase(bq::nth("item", 0));                          // false on a miss
 Children such as `std::flat_multimap`): then the Entries with the key are adjacent in sequence
 order.
 
-- Keys are stored by value (decayed). Pass `std::string_view` or `std::ref` to avoid copies. Lookup
-  is heterogeneous when the Children support it.
+- Keys are stored by value (decayed). Pass `std::string_view` or `std::ref` to borrow a key instead
+  of copying it; the borrowed key must outlive the Segment. Lookup is heterogeneous when the
+  Children support it.
 - The iterators of `equal_range` must be explicitly convertible to the Children's iterator
   (`std::map` and `bq::ordered_multimap` satisfy this).
 - An Entry maps to its Tree as `.second` for pair elements, or directly for plain Children.
@@ -48,8 +49,11 @@ order.
 
 ## Paths
 
-- Build Paths with `operator/`: `bq::single("a") / bq::any("b") / bq::nth(2)`. One Segment alone is
-  a Path. `operator/` is defined only for `bq` Segments and Paths.
+- Build Paths with `operator/`: `bq::single("a") / bq::any("b") / bq::nth(2)`, or directly:
+  `bq::path{bq::single("a"), bq::any("b"), bq::nth(2)}`. One Segment alone is a Path. `operator/`
+  is defined only for `bq` Segments and Paths.
+- A Path owns its Segments. `operator/` and `bq::path{...}` copy lvalue operands and move rvalue
+  operands, so a named Path or Segment stays usable and independent of the result.
 - A Path has at least one Segment: `bq::path<>` does not compile.
 - Paths and Segments are `constexpr` and can be named constants.
 - The Path type is `bq::path<Segments...>`; its length is fixed at compile time.
@@ -131,6 +135,14 @@ It holds no keys, because keys may not be printable.
 - `nth(k, i)` on sorted Children: one `equal_range`, then O(1).
 - `nth(k, i)` on other Children: for `i` of 0 and -1, one pass over the duplicates. Other `i`: a
   scan from the front (or the back for negative `i`) that stops at the match.
-- `at`, `find` and `erase` allocate nothing, except the message of a thrown `bq::path_error`.
-- `t[p]` costs the resolution, plus the construction of each missing Tree and one insertion. On
-  unique-key Children, `append(k)` and `prepend(k)` add one `find`.
+- `at`, `find`, `erase` and `t[p]` copy no Segment or key: one Segment and a Path cost the same.
+  The path handling allocates nothing, except the message of a thrown `bq::path_error`. The
+  Children's own lookup can still convert a key or allocate (for example, a `char const*` key
+  looked up in `std::string` Children without heterogeneous lookup builds a `std::string`).
+- `t[p]` costs the resolution, plus the construction of each missing Tree and one insertion. Each
+  created Entry copies (or converts) its key into the Children, also when `p` is a temporary; the
+  Path keeps its keys. On unique-key Children, `append(k)` and `prepend(k)` add one `find`.
+- Construction: `bq::path{...}` copies each lvalue Segment once and moves each rvalue Segment once.
+  `a / b` does the same for the Segments of `a` and `b`; in a chain `a / b / c`, the Segments of
+  each intermediate Path are moved again into the next one. Segment factories (`bq::any(k)`, …)
+  copy an lvalue key and move an rvalue key.
