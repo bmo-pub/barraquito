@@ -60,8 +60,8 @@ using wide_text = bq::locator_segment<std::wstring_view>;
 template <class T>
 using unique_forest = bq::ordered_map<std::string, T>;
 
-using wide_tree = bq::assoc_tree<int, std::wstring>;
-using pmr_tree = bq::pmr::assoc_tree<int, std::pmr::string>;
+using wide_tree = bq::assoc_tree<std::wstring, int>;
+using pmr_tree = bq::pmr::assoc_tree<std::pmr::string, int>;
 
 template <class Tree, class Path>
 concept resolvable = requires(Tree& tree, Path const& p) {
@@ -90,7 +90,7 @@ static_assert(!resolvable<bq::test::list_tree, text> && !modifiable<bq::test::li
 static_assert(!resolvable<bq::test::map_tree, text> && !erasable<bq::test::map_tree, text>);
 static_assert(!resolvable<bq::tree<int, unique_forest>, text>);
 static_assert(!resolvable<bq::assoc_tree<int, int>, text>);
-static_assert(!resolvable<bq::assoc_tree<int, std::string_view>, text>);
+static_assert(!resolvable<bq::assoc_tree<std::string_view, int>, text>);
 static_assert(!resolvable<bq::test::list_tree, bq::path<bq::nth_segment, text>>);
 static_assert(!modifiable<config_tree const, text> && !erasable<config_tree const, text>);
 static_assert(!temporary_findable<config_tree, text>);
@@ -121,7 +121,7 @@ static_assert(!locatable<bq::single_segment<std::string_view>>);
 template <class CharT>
 void check_character_type(std::basic_string_view<CharT> path, std::basic_string<CharT> first,
                           std::basic_string<CharT> second) {
-    using tree = bq::assoc_tree<int, std::basic_string<CharT>>;
+    using tree = bq::assoc_tree<std::basic_string<CharT>, int>;
     tree root(0);
     auto& parent = root.children().emplace_back(first, 1).second;
     parent.children().emplace_back(second, 2);
@@ -403,7 +403,7 @@ BOOST_AUTO_TEST_CASE(every_character_type_keeps_non_syntax_code_units) {
     check_character_type<char16_t>(u"\U0001F600ab/\U0001F600#1", u"\U0001F600ab",
                                    u"\U0001F600");
     check_character_type<char32_t>(U"\U0001F600ab/k\u0301#1", U"\U0001F600ab", U"k\u0301");
-    bq::assoc_tree<int, std::u32string> wide;
+    bq::assoc_tree<std::u32string, int> wide;
     BOOST_TEST(syntax_error_at([&] { (void)wide.find(bq::locator(U"\u00E9~9")); }, 1));
 }
 

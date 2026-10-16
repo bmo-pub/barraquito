@@ -131,7 +131,7 @@ struct throwing_move_assignment {
 };
 
 using fragile_trees =
-    std::tuple<bq::assoc_tree<fragile, std::string>, bq::tree<fragile, string_ordered_map>,
+    std::tuple<bq::assoc_tree<std::string, fragile>, bq::tree<fragile, string_ordered_map>,
                bq::tree<fragile, bq::test::string_map>, bq::tree<fragile, string_hash_map>>;
 
 template <class Tree, class Path>
@@ -341,7 +341,7 @@ BOOST_AUTO_TEST_CASE(nth_below_a_created_entry_fails_and_creates_nothing) {
 
 BOOST_AUTO_TEST_CASE(a_created_tree_uses_the_parent_allocator) {
     std::pmr::unsynchronized_pool_resource arena;
-    bq::pmr::assoc_tree<int, std::string> root(&arena);
+    bq::pmr::assoc_tree<std::string, int> root(&arena);
     auto& b = root[bq::any("a") / bq::any("b")];
     BOOST_TEST(b.get_allocator().resource() == &arena);
     BOOST_TEST(root.at(bq::any("a")).get_allocator().resource() == &arena);
@@ -462,7 +462,7 @@ BOOST_AUTO_TEST_CASE(a_throwing_payload_leaves_a_list_tree_unchanged) {
 }
 
 BOOST_AUTO_TEST_CASE(prepend_into_node_based_children_does_not_move_existing_entries) {
-    bq::assoc_tree<throwing_move_assignment, std::string> root;
+    bq::assoc_tree<std::string, throwing_move_assignment> root;
     auto& first = root.children().emplace_back("a", throwing_move_assignment(1)).second;
     auto& second = root.children().emplace_back("b", throwing_move_assignment(2)).second;
 

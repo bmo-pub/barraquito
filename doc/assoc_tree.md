@@ -11,7 +11,7 @@ to the tree.
 `ordered_multimap.md`), so the full interface of both applies.
 
 ```cpp
-bq::assoc_tree<int, std::string> root(1);
+bq::assoc_tree<std::string, int> root(1);
 auto& server = root.children().emplace_back("server", 2).second;
 server.children().emplace_back("port", 8080);
 root.children().emplace_back("item", 3);
@@ -25,11 +25,11 @@ root.children().count("item");                  // 2
 ## Template parameters
 
 ```cpp
-bq::assoc_tree<Payload, Key, Hash = std::hash<Key>, KeyEqual = std::equal_to<Key>,
+bq::assoc_tree<Key, Payload, Hash = std::hash<Key>, KeyEqual = std::equal_to<Key>,
                Allocator = std::allocator<void>, std::size_t IndexThreshold = 16>
 bq::assoc_forest<…same parameters…>    // = assoc_tree<…>::children_type
 
-bq::pmr::assoc_tree<Payload, Key, Hash = std::hash<Key>, KeyEqual = std::equal_to<Key>,
+bq::pmr::assoc_tree<Key, Payload, Hash = std::hash<Key>, KeyEqual = std::equal_to<Key>,
                     std::size_t IndexThreshold = 16>
 bq::pmr::assoc_forest<…same parameters…>
 ```
@@ -38,7 +38,7 @@ bq::pmr::assoc_forest<…same parameters…>
 - `Allocator` may have any value type; it is rebound to the entry type.
 - `IndexThreshold` is passed to the `ordered_multimap`.
 - `bq::assoc_forest` names the children container, for use in signatures:
-  `void load(bq::assoc_forest<int, std::string>& children);`.
+  `void load(bq::assoc_forest<std::string, int>& children);`.
 
 For unique keys, use `bq::tree` with your own alias over `bq::ordered_map`.
 

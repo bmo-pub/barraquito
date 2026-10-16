@@ -13,12 +13,12 @@
 
 namespace {
 
-using config_tree = bq::assoc_tree<int, std::string>;
+using config_tree = bq::assoc_tree<std::string, int>;
 using pmr_config_tree = bq::pmr::assoc_tree<std::pmr::string, std::pmr::string>;
 
 static_assert(std::is_same_v<config_tree::children_type,
                              bq::ordered_multimap<std::string, config_tree>>);
-static_assert(std::is_same_v<bq::assoc_forest<int, std::string>, config_tree::children_type>);
+static_assert(std::is_same_v<bq::assoc_forest<std::string, int>, config_tree::children_type>);
 static_assert(std::is_same_v<bq::pmr::assoc_forest<std::pmr::string, std::pmr::string>,
                              pmr_config_tree::children_type>);
 static_assert(std::is_same_v<pmr_config_tree::children_type::allocator_type,
@@ -29,7 +29,7 @@ struct length_hash {
     std::size_t operator()(std::string const& key) const noexcept { return key.size(); }
 };
 
-using tuned_tree = bq::assoc_tree<int, std::string, length_hash, std::equal_to<std::string>,
+using tuned_tree = bq::assoc_tree<std::string, int, length_hash, std::equal_to<std::string>,
                                   std::allocator<void>, 4>;
 static_assert(std::is_same_v<tuned_tree::children_type,
                              bq::ordered_multimap<std::string, tuned_tree, length_hash,
@@ -37,9 +37,9 @@ static_assert(std::is_same_v<tuned_tree::children_type,
                                                   std::allocator<std::pair<std::string const,
                                                                            tuned_tree>>,
                                                   4>>);
-static_assert(std::is_same_v<bq::pmr::assoc_tree<int, std::string, length_hash,
+static_assert(std::is_same_v<bq::pmr::assoc_tree<std::string, int, length_hash,
                                                  std::equal_to<std::string>, 4>,
-                             bq::assoc_tree<int, std::string, length_hash, std::equal_to<std::string>,
+                             bq::assoc_tree<std::string, int, length_hash, std::equal_to<std::string>,
                                             std::pmr::polymorphic_allocator<>, 4>>);
 
 static_assert(std::is_nothrow_move_constructible_v<config_tree>);

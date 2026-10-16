@@ -49,7 +49,7 @@ flat_tree make_flat_sample() {
     return root;
 }
 
-using indexed_config_tree = bq::assoc_tree<int, std::string, std::hash<std::string>,
+using indexed_config_tree = bq::assoc_tree<std::string, int, std::hash<std::string>,
                                            std::equal_to<std::string>, std::allocator<void>, 2>;
 using config_trees = std::tuple<config_tree, indexed_config_tree>;
 
@@ -75,7 +75,7 @@ struct string_hash {
     }
 };
 
-using transparent_tree = bq::assoc_tree<int, std::string, string_hash, std::equal_to<>>;
+using transparent_tree = bq::assoc_tree<std::string, int, string_hash, std::equal_to<>>;
 
 static_assert(std::is_same_v<decltype(bq::single("a")), bq::single_segment<std::string_view>>);
 static_assert(std::is_same_v<decltype(bq::any(L"a")), bq::any_segment<std::wstring_view>>);

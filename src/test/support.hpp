@@ -74,7 +74,7 @@ inline map_tree make_map_sample() {
     return root;
 }
 
-using config_tree = bq::assoc_tree<int, std::string>;
+using config_tree = bq::assoc_tree<std::string, int>;
 
 struct counted_key {
     int value;
@@ -99,7 +99,7 @@ struct counted_hash {
     }
 };
 
-using counted_tree = bq::assoc_tree<int, counted_key, counted_hash>;
+using counted_tree = bq::assoc_tree<counted_key, int, counted_hash>;
 
 inline counted_tree make_counted_sample() {
     counted_tree root(0);

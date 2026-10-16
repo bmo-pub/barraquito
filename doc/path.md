@@ -11,7 +11,7 @@ the Descendant, or to a miss.
 using namespace std::string_view_literals;
 static constexpr auto timeout = bq::single("net"sv) / bq::single("timeout"sv);
 
-bq::assoc_tree<int, std::string, string_hash, std::equal_to<>> config = load();
+bq::assoc_tree<std::string, int, string_hash, std::equal_to<>> config = load();
 int& seconds = config.at(timeout).payload();               // throws bq::path_error on a miss
 auto* item = config.find(bq::nth("item", -1));             // nullptr on a miss
 config[bq::single("net"sv) / bq::single("retries"sv)].payload() = 3;  // creates on a miss
@@ -188,8 +188,7 @@ independent (the type is `bq::locator_segment<Text>`; `text()` returns the text)
 reaches them and allocates nothing for unescaped keys: a key is a view into the text. A component
 with escapes builds one decoded string. Children without heterogeneous lookup convert each view to
 their `key_type`, which can allocate. Depths are computed only when reporting a failure.
-Reusing a Locator parses its text again on each use. See
-`.scratch/runtime-locators/benchmarks.md` for measurements.
+Reusing a Locator parses its text again on each use.
 
 ## `bq::path_error`
 
