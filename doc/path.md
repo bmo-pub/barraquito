@@ -127,8 +127,6 @@ with a key, use `children().erase(k)`. It does not compile on a const tree.
 
 ## Locators: Segments from text
 
-`#include <bq/locator.hpp>`
-
 `bq::locator(text)` makes a Locator: a Segment written as text and interpreted when it is used. It
 can be used alone or anywhere in `/` composition with Segments, Paths and other Locators, and it
 leads to one destination:

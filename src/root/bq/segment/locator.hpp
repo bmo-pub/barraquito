@@ -1,8 +1,11 @@
 #pragma once
 
-#include <bq/detail/config.hpp>
+#include <bq/detail/segment_base.hpp>
+#include <bq/detail/segment_key.hpp>
 #include <bq/ordered_multimap.hpp>
-#include <bq/path.hpp>
+#include <bq/segment/any.hpp>
+#include <bq/segment/nth.hpp>
+#include <bq/segment/single.hpp>
 
 #include <algorithm>
 #include <cstddef>
@@ -168,7 +171,7 @@ constexpr decltype(auto) visit_locator_component(std::basic_string_view<CharT> t
 
 template <class Text>
     requires detail::locator_text<Text>
-class locator_segment {
+class locator_segment : public detail::segment_base {
 public:
     using char_type = Text::value_type;
     using view_type = std::basic_string_view<char_type>;
@@ -178,9 +181,9 @@ public:
     [[nodiscard]] constexpr view_type text() const noexcept { return view_type(text_); }
 
 private:
-    friend struct detail::locator_access;
+    friend struct detail::segment_access;
 
-    template <class Children>
+    template <class, class Children>
     static constexpr bool resolves_in =
         detail::locator_forest<std::remove_cv_t<Children>, char_type>;
 
@@ -215,12 +218,6 @@ private:
 };
 
 namespace detail {
-
-template <class Text>
-inline constexpr bool is_segment<locator_segment<Text>> = true;
-
-template <class Text>
-inline constexpr bool is_locator<locator_segment<Text>> = true;
 
 template <class Text>
 concept locator_input = locator_text<segment_key_t<Text>>;

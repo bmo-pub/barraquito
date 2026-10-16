@@ -1,6 +1,6 @@
 #include <bq/assoc_tree.hpp>
-#include <bq/locator.hpp>
 #include <bq/ordered_multimap.hpp>
+#include <bq/segment/locator.hpp>
 #include <bq/tree.hpp>
 
 #include "support.hpp"
