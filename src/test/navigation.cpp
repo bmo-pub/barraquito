@@ -77,13 +77,31 @@ struct string_hash {
 
 using transparent_tree = bq::assoc_tree<int, std::string, string_hash, std::equal_to<>>;
 
-static_assert(std::is_same_v<decltype(bq::single("a")), bq::single_segment<char const*>>);
+static_assert(std::is_same_v<decltype(bq::single("a")), bq::single_segment<std::string_view>>);
+static_assert(std::is_same_v<decltype(bq::any(L"a")), bq::any_segment<std::wstring_view>>);
+static_assert(std::is_same_v<decltype(bq::nth(u8"a", 0)), bq::nth_key_segment<std::u8string_view>>);
+static_assert(std::is_same_v<decltype(bq::append(u"a")), bq::append_segment<std::u16string_view>>);
+static_assert(std::is_same_v<decltype(bq::prepend(U"a")), bq::prepend_segment<std::u32string_view>>);
+static_assert(std::is_same_v<decltype(bq::single(std::declval<char*>())),
+                             bq::single_segment<std::string_view>>);
+static_assert(std::is_same_v<decltype(bq::single(std::declval<wchar_t const* const&>())),
+                             bq::single_segment<std::wstring_view>>);
+static_assert(std::is_same_v<decltype(bq::single(std::declval<char (&)[4]>())),
+                             bq::single_segment<std::string_view>>);
+static_assert(std::is_same_v<decltype(bq::single(std::string_view("a"))),
+                             bq::single_segment<std::string_view>>);
+static_assert(std::is_same_v<decltype(bq::single(std::declval<std::string&>())),
+                             bq::single_segment<std::string>>);
+static_assert(std::is_same_v<decltype(bq::single(std::declval<signed char const*>())),
+                             bq::single_segment<signed char const*>>);
+static_assert(std::is_same_v<decltype(bq::single(std::declval<int (&)[2]>())),
+                             bq::single_segment<int*>>);
 static_assert(std::is_same_v<decltype(bq::any(std::string("a"))), bq::any_segment<std::string>>);
 static_assert(std::is_same_v<decltype(bq::nth(std::cref(std::declval<std::string const&>()), 1)),
                              bq::nth_key_segment<std::reference_wrapper<std::string const>>>);
 static_assert(std::is_same_v<decltype(bq::nth(0) / bq::single("a") / bq::nth("b", 1)),
-                             bq::path<bq::nth_segment, bq::single_segment<char const*>,
-                                      bq::nth_key_segment<char const*>>>);
+                             bq::path<bq::nth_segment, bq::single_segment<std::string_view>,
+                                      bq::nth_key_segment<std::string_view>>>);
 static_assert(std::is_same_v<decltype(bq::nth(0) / (bq::nth(1) / bq::nth(2))),
                              bq::path<bq::nth_segment, bq::nth_segment, bq::nth_segment>>);
 static_assert(
@@ -91,7 +109,7 @@ static_assert(
                    bq::path<bq::nth_segment, bq::nth_segment, bq::nth_segment, bq::nth_segment>>);
 
 static_assert(std::is_same_v<decltype(bq::path{bq::nth(0), bq::single("a")}),
-                             bq::path<bq::nth_segment, bq::single_segment<char const*>>>);
+                             bq::path<bq::nth_segment, bq::single_segment<std::string_view>>>);
 
 constexpr auto constant_path = bq::path{bq::nth(0), bq::nth(1)};
 static_assert([] {
@@ -144,6 +162,14 @@ static_assert(!resolvable<list_tree, std::tuple<bq::nth_segment>>);
 static_assert(
     !resolvable<config_tree, std::tuple<bq::any_segment<char const*>, bq::nth_segment>>);
 static_assert(resolvable<flat_tree const, bq::nth_key_segment<char const*>>);
+static_assert(resolvable<map_tree const, bq::path<bq::any_segment<std::string_view>,
+                                                  bq::single_segment<std::string_view>>>);
+static_assert(resolvable<config_tree const, bq::path<bq::any_segment<std::string_view>,
+                                                     bq::single_segment<std::string_view>,
+                                                     bq::nth_key_segment<std::string_view>>>);
+static_assert(resolvable<flat_tree const, bq::path<bq::any_segment<std::string_view>,
+                                                   bq::single_segment<std::string_view>,
+                                                   bq::nth_key_segment<std::string_view>>>);
 
 template <class... Segments>
 concept nameable_path = requires { typename bq::path<Segments...>; };
@@ -380,6 +406,27 @@ BOOST_AUTO_TEST_CASE(direct_construction_transfers_each_key_once) {
     auto b = bq::single(counted_key(2));
     BOOST_TEST(transfers_during([&] { (void)bq::path{a, std::move(b), bq::nth(0)}; }) ==
                (transfers{1, 1}));
+}
+
+BOOST_AUTO_TEST_CASE(character_arrays_are_borrowed_up_to_their_first_null) {
+    auto root = make_config_sample();
+    char key[8] = {'n', 'e', 't', '\0', 'x'};
+    auto const segment = bq::single(key);
+    BOOST_TEST(&root.at(segment) == &root.at(bq::single(std::string("net"))));
+    key[0] = 'l';
+    key[1] = 'o';
+    key[2] = 'g';
+    BOOST_TEST(root.at(segment).payload() == 2);
+}
+
+BOOST_AUTO_TEST_CASE(view_keys_resolve_in_children_without_heterogeneous_lookup) {
+    auto config = make_config_sample();
+    BOOST_TEST(config.at(bq::single("net") / bq::any("timeout")).payload() == 30);
+    BOOST_TEST(config.at(bq::nth("item", -1)).payload() == 12);
+    auto map = make_map_sample();
+    BOOST_TEST(map.at(bq::single("net") / bq::single("timeout")).payload() == 30);
+    auto flat = make_flat_sample();
+    BOOST_TEST(flat.at(bq::nth("item", 1)).payload() == 11);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

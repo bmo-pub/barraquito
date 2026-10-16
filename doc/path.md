@@ -3,8 +3,9 @@
 `#include <bq/tree.hpp>` (or `<bq/path.hpp>` for Paths alone)
 
 A **Path** is a sequence of **Segments** that leads from a **Tree** to one of its
-**Descendants**. Each Segment selects one **Entry** among a Tree's **Children**. To resolve a
-Path is to follow it to the Descendant, or to a miss.
+**Descendants**. Each Segment leads to one **Entry**: a typed Segment selects it among a Tree's
+**Children**, and a **Locator** can lead several levels down. To resolve a Path is to follow it to
+the Descendant, or to a miss.
 
 ```cpp
 using namespace std::string_view_literals;
@@ -35,9 +36,18 @@ config.erase(bq::nth("item", 0));                          // false on a miss
 Children such as `std::flat_multimap`): then the Entries with the key are adjacent in sequence
 order.
 
-- Keys are stored by value (decayed). Pass `std::string_view` or `std::ref` to borrow a key instead
-  of copying it; the borrowed key must outlive the Segment. Lookup is heterogeneous when the
-  Children support it.
+- Keys are stored by value (decayed), except character text: a character array or a raw pointer to
+  `char`, `wchar_t`, `char8_t`, `char16_t` or `char32_t` becomes a borrowed
+  `std::basic_string_view` (`bq::single("a")` is a `bq::single_segment<std::string_view>`). An array
+  is measured up to its first null within its bound; a pointer must point to a null-terminated
+  string and is measured once. The storage must outlive the Segment and stay unchanged. Pass
+  `std::string_view` or `std::ref` to borrow other keys; a `std::string` is copied or moved.
+- Lookup is heterogeneous when the Children support it (a transparent `key_compare`, or a
+  transparent `hasher` and `key_equal`). Otherwise a string view or string key of another type is
+  converted to the Children's `key_type` once per lookup, as a `char const*` key was before. A
+  transparent comparator that accepts `char const*` but not `std::string_view` needs an explicit
+  `std::string` key. Such Children do not constrain their lookup members, so a literal key fails to
+  compile inside the Children rather than being rejected by the operation's constraints.
 - The iterators of `equal_range` must be explicitly convertible to the Children's iterator
   (`std::map` and `bq::ordered_multimap` satisfy this).
 - An Entry maps to its Tree as `.second` for pair elements, or directly for plain Children.
@@ -115,10 +125,78 @@ with a key, use `children().erase(k)`. It does not compile on a const tree.
 - `t[q] = t.at(p)` is undefined behaviour with `std::vector` Children: creating along `q` can
   reallocate and leave the reference from `at(p)` dangling.
 
+## Locators: Segments from text
+
+`#include <bq/locator.hpp>`
+
+`bq::locator(text)` makes a Locator: a Segment written as text and interpreted when it is used. It
+can be used alone or anywhere in `/` composition with Segments, Paths and other Locators, and it
+leads to one destination:
+
+```cpp
+config[bq::single("net"sv) / bq::locator("timeout/seconds#1"sv) / bq::single("value"sv)];
+auto* port = config.find(bq::locator(user_input));     // nullptr on a miss
+config[bq::locator("net/servers") / bq::append("server") / bq::locator("port")].payload() = 80;
+config.erase(bq::locator("item#-1"));
+```
+
+The text is split at every `/`; each component leads one level down, like its typed Segment:
+
+| Component  | Typed Segment    |
+|------------|------------------|
+| `key`      | `single(key)`    |
+| `key#`     | `any(key)`       |
+| `key#i`    | `nth(key, i)`    |
+| `$i`       | `nth(i)`         |
+| empty      | `single("")`     |
+| `#`, `#i`  | `any("")`, `nth("", i)` |
+
+- Leading, trailing and adjacent `/` give empty components. Empty text is one empty component; it
+  never denotes the Tree itself.
+- Indices are `-`? followed by ASCII digits, in the range of `std::ptrdiff_t`. Leading zeros and
+  `-0` are accepted; `+`, spaces, separators, trailing characters and overflow are not.
+- In keys, write `~`, `/`, `$` and `#` as `~0`, `~1`, `~2` and `~3`. Operators are recognized
+  before keys are decoded, and decoding is done once: `~01` is the key `~1`, `~20` is the key `$0`.
+  An unescaped `$` is valid only at the start of a component. Unknown or truncated escapes,
+  repeated `#`, and `$` without an index are syntax errors.
+- There is no text for `append` and `prepend`; compose the typed Segments.
+- Text can be `char`, `wchar_t`, `char8_t`, `char16_t` or `char32_t`. Other code units are kept as
+  they are: no transcoding, no Unicode normalization. Null code units in an explicit view or string
+  are key content.
+
+**Scope.** Locators work only with `bq::assoc_tree` (and `bq::pmr::assoc_tree`) whose key is a
+`std::basic_string` of the text's character type. Other Trees, other keys and a different
+character type do not compile. Typed Segments keep their broader support.
+
+**Ownership.** `bq::locator(s)` copies an lvalue `std::basic_string` and moves an rvalue one. An
+explicit `std::basic_string_view`, a character array or a pointer is borrowed: the text must outlive
+the Locator and must not change while it is used. A Locator is a value: copies and moves are
+independent (the type is `bq::locator_segment<Text>`; `text()` returns the text).
+
+**Failures.**
+
+- A syntax error throws `bq::locator_syntax_error` (derived from `std::invalid_argument`) from
+  every operation, including `find` and `erase`. `offset()` is the code-unit offset of the error in
+  the text of that Locator.
+- Validation is deferred: a Locator checks a component only when resolution reaches it. A miss
+  earlier in the Path can therefore leave malformed later text unexamined.
+- Other failures are those of the equivalent typed Path: `path_error`, `nullptr` or the fallback,
+  or `false`. `depth()` counts levels as in that typed Path: a Locator counts one level per
+  component.
+- `t[p]` keeps its strong guarantee: Entries created for the missing part are attached only when
+  the rest of the Path, including later Locators and typed Segments, has succeeded.
+
+**Cost.** Constructing a Locator only stores the text. Resolution parses the components as it
+reaches them and allocates nothing for unescaped keys: a key is a view into the text. A component
+with escapes builds one decoded string. Children without heterogeneous lookup convert each view to
+their `key_type`, which can allocate. Depths are computed only when reporting a failure.
+Reusing a Locator parses its text again on each use. See
+`.scratch/runtime-locators/benchmarks.md` for measurements.
+
 ## `bq::path_error`
 
-Derived from `std::out_of_range`. `depth()` is the number of Segments resolved before the failure
-(0 when the first Segment fails). `reason()` is a `bq::path_reason`:
+Derived from `std::out_of_range`. `depth()` is the number of levels resolved before the failure
+(0 when the first level fails); each typed Segment is one level. `reason()` is a `bq::path_reason`:
 
 - `missing`: no Entry has the key.
 - `ambiguous`: `single` found two or more Entries.

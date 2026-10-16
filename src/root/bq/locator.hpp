@@ -1,0 +1,236 @@
+#pragma once
+
+#include <bq/detail/config.hpp>
+#include <bq/ordered_multimap.hpp>
+#include <bq/path.hpp>
+
+#include <algorithm>
+#include <cstddef>
+#include <expected>
+#include <limits>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <type_traits>
+#include <utility>
+
+namespace bq {
+
+class locator_syntax_error : public std::invalid_argument {
+public:
+    explicit locator_syntax_error(std::size_t offset)
+        : std::invalid_argument("bq::locator_syntax_error: invalid locator text at offset " +
+                                std::to_string(offset)),
+          offset_(offset) {}
+
+    [[nodiscard]] std::size_t offset() const noexcept { return offset_; }
+
+private:
+    std::size_t offset_;
+};
+
+namespace detail {
+
+template <class CharT>
+constexpr std::ptrdiff_t locator_index(std::basic_string_view<CharT> digits, std::size_t offset) {
+    using magnitude = std::make_unsigned_t<std::ptrdiff_t>;
+    constexpr auto max = static_cast<magnitude>(std::numeric_limits<std::ptrdiff_t>::max());
+    bool const negative = !digits.empty() && digits.front() == CharT('-');
+    std::size_t position = negative ? 1 : 0;
+    if (position == digits.size()) {
+        throw locator_syntax_error(offset + position);
+    }
+    magnitude const limit = negative ? max + 1 : max;
+    magnitude value = 0;
+    for (; position < digits.size(); ++position) {
+        auto const c = digits[position];
+        if (c < CharT('0') || c > CharT('9')) {
+            throw locator_syntax_error(offset + position);
+        }
+        auto const digit = static_cast<magnitude>(c - CharT('0'));
+        if (value > (limit - digit) / 10) {
+            throw locator_syntax_error(offset + position);
+        }
+        value = value * 10 + digit;
+    }
+    if (negative && value != 0) {
+        return -static_cast<std::ptrdiff_t>(value - 1) - 1;
+    }
+    return static_cast<std::ptrdiff_t>(value);
+}
+
+template <class CharT>
+constexpr CharT decoded_escape(CharT code, std::size_t offset) {
+    switch (code) {
+    case CharT('0'):
+        return CharT('~');
+    case CharT('1'):
+        return CharT('/');
+    case CharT('2'):
+        return CharT('$');
+    case CharT('3'):
+        return CharT('#');
+    default:
+        throw locator_syntax_error(offset);
+    }
+}
+
+template <class CharT>
+constexpr std::basic_string<CharT> decoded_key(std::basic_string_view<CharT> key,
+                                               std::size_t offset) {
+    std::basic_string<CharT> decoded;
+    decoded.reserve(key.size());
+    for (std::size_t position = 0; position < key.size(); ++position) {
+        if (key[position] != CharT('~')) {
+            decoded.push_back(key[position]);
+        } else if (position + 1 == key.size()) {
+            throw locator_syntax_error(offset + position);
+        } else {
+            decoded.push_back(decoded_escape(key[position + 1], offset + position));
+            ++position;
+        }
+    }
+    return decoded;
+}
+
+template <class CharT, class Select>
+constexpr decltype(auto) with_locator_key(std::basic_string_view<CharT> key, std::size_t offset,
+                                          Select&& select) {
+    bool escaped = false;
+    for (std::size_t position = 0; position < key.size(); ++position) {
+        if (key[position] == CharT('$')) {
+            throw locator_syntax_error(offset + position);
+        }
+        escaped = escaped || key[position] == CharT('~');
+    }
+    if (escaped) {
+        return std::forward<Select>(select)(decoded_key(key, offset));
+    }
+    return std::forward<Select>(select)(key);
+}
+
+template <class Text>
+inline constexpr bool locator_text = false;
+
+template <character CharT>
+inline constexpr bool locator_text<std::basic_string_view<CharT>> = true;
+
+template <character CharT, class Allocator>
+inline constexpr bool locator_text<std::basic_string<CharT, std::char_traits<CharT>, Allocator>> =
+    true;
+
+template <class Key, class CharT>
+inline constexpr bool string_key_of = false;
+
+template <class CharT, class Allocator>
+inline constexpr bool string_key_of<std::basic_string<CharT, std::char_traits<CharT>, Allocator>,
+                                    CharT> = true;
+
+template <class Children, class CharT>
+inline constexpr bool locator_forest = false;
+
+template <class Key, class Mapped, class Hash, class KeyEqual, class Allocator,
+          std::size_t IndexThreshold, class CharT>
+inline constexpr bool locator_forest<
+    ordered::table<Key, Mapped, Hash, KeyEqual, Allocator, IndexThreshold, false>, CharT> =
+    string_key_of<Key, CharT>;
+
+template <class CharT, class Visitor>
+constexpr decltype(auto) visit_locator_component(std::basic_string_view<CharT> text,
+                                                 std::size_t offset, Visitor&& visitor) {
+    auto const end = text.find(CharT('/'), offset);
+    auto const component = text.substr(offset, end == text.npos ? text.npos : end - offset);
+    if (!component.empty() && component.front() == CharT('$')) {
+        return std::forward<Visitor>(visitor)(nth(locator_index(component.substr(1), offset + 1)),
+                                              end);
+    }
+    auto const selector = component.find(CharT('#'));
+    auto const key = component.substr(0, selector);
+    if (selector == component.npos) {
+        return with_locator_key(key, offset, [&](auto&& k) -> decltype(auto) {
+            return std::forward<Visitor>(visitor)(single(std::forward<decltype(k)>(k)), end);
+        });
+    }
+    auto const index = component.substr(selector + 1);
+    if (index.empty()) {
+        return with_locator_key(key, offset, [&](auto&& k) -> decltype(auto) {
+            return std::forward<Visitor>(visitor)(any(std::forward<decltype(k)>(k)), end);
+        });
+    }
+    return with_locator_key(key, offset, [&](auto&& k) -> decltype(auto) {
+        return std::forward<Visitor>(visitor)(
+            nth(std::forward<decltype(k)>(k), locator_index(index, offset + selector + 1)), end);
+    });
+}
+
+} // namespace detail
+
+template <class Text>
+    requires detail::locator_text<Text>
+class locator_segment {
+public:
+    using char_type = Text::value_type;
+    using view_type = std::basic_string_view<char_type>;
+
+    constexpr explicit locator_segment(Text text) : text_(std::move(text)) {}
+
+    [[nodiscard]] constexpr view_type text() const noexcept { return view_type(text_); }
+
+private:
+    friend struct detail::locator_access;
+
+    template <class Children>
+    static constexpr bool resolves_in =
+        detail::locator_forest<std::remove_cv_t<Children>, char_type>;
+
+    template <class Visit>
+    constexpr bool for_each_component(std::size_t offset, Visit&& visit) const {
+        for (;;) {
+            auto const next = detail::visit_locator_component(
+                text(), offset,
+                [&](auto const& segment, std::size_t end) -> std::optional<std::size_t> {
+                    auto const following = end == view_type::npos ? end : end + 1;
+                    if (!visit(segment, offset, following)) {
+                        return std::nullopt;
+                    }
+                    return following;
+                });
+            if (!next) {
+                return false;
+            }
+            if (*next == view_type::npos) {
+                return true;
+            }
+            offset = *next;
+        }
+    }
+
+    constexpr std::size_t depth_at(std::size_t offset) const {
+        return static_cast<std::size_t>(
+            std::ranges::count(text().substr(0, offset), char_type('/')));
+    }
+
+    Text text_;
+};
+
+namespace detail {
+
+template <class Text>
+inline constexpr bool is_segment<locator_segment<Text>> = true;
+
+template <class Text>
+inline constexpr bool is_locator<locator_segment<Text>> = true;
+
+template <class Text>
+concept locator_input = locator_text<segment_key_t<Text>>;
+
+} // namespace detail
+
+template <detail::locator_input Text>
+[[nodiscard]] constexpr auto locator(Text&& text) {
+    return locator_segment<detail::segment_key_t<Text>>(
+        detail::make_segment_key(std::forward<Text>(text)));
+}
+
+} // namespace bq

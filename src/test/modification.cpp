@@ -86,6 +86,19 @@ using transparent_string_map = std::map<std::string, T, std::less<>>;
 
 using transparent_map_tree = bq::tree<int, transparent_string_map>;
 
+struct pointer_only_less {
+    using is_transparent = void;
+
+    bool operator()(std::string const& lhs, std::string const& rhs) const { return lhs < rhs; }
+    bool operator()(std::string const& lhs, char const* rhs) const { return lhs < rhs; }
+    bool operator()(char const* lhs, std::string const& rhs) const { return lhs < rhs; }
+};
+
+template <class T>
+using pointer_only_map = std::map<std::string, T, pointer_only_less>;
+
+using pointer_only_tree = bq::tree<int, pointer_only_map>;
+
 struct no_default {
     explicit no_default(int) {}
 };
@@ -142,12 +155,12 @@ static_assert(!subscriptable<map_tree const&, bq::any_segment<char const*>>);
 static_assert(!subscriptable<list_tree&, int>);
 static_assert(!subscriptable<bq::tree<no_default>&, bq::nth_segment>);
 
-static_assert(std::is_same_v<decltype(bq::append("a")), bq::append_segment<char const*>>);
+static_assert(std::is_same_v<decltype(bq::append("a")), bq::append_segment<std::string_view>>);
 static_assert(
     std::is_same_v<decltype(bq::prepend(std::string("a"))), bq::prepend_segment<std::string>>);
 static_assert(std::is_same_v<
               decltype(bq::any("a") / bq::append() / bq::prepend()),
-              bq::path<bq::any_segment<char const*>, bq::append_segment<>, bq::prepend_segment<>>>);
+              bq::path<bq::any_segment<std::string_view>, bq::append_segment<>, bq::prepend_segment<>>>);
 
 static_assert(modifiable<config_tree, bq::append_segment<char const*>>);
 static_assert(modifiable<config_tree, bq::prepend_segment<char const*>>);
@@ -188,6 +201,19 @@ static_assert(!modifiable<transparent_map_tree, bq::single_segment<label>>);
 static_assert(!modifiable<transparent_map_tree,
                           bq::path<bq::any_segment<char const*>, bq::single_segment<label>>>);
 static_assert(modifiable<transparent_map_tree, bq::any_segment<char const*>>);
+
+static_assert(modifiable<config_tree, bq::path<bq::single_segment<std::string_view>,
+                                               bq::any_segment<std::string_view>,
+                                               bq::append_segment<std::string_view>,
+                                               bq::prepend_segment<std::string_view>>>);
+static_assert(modifiable<map_tree, bq::path<bq::single_segment<std::string_view>,
+                                            bq::append_segment<std::string_view>>>);
+static_assert(modifiable<hash_map_tree, bq::any_segment<std::string_view>>);
+static_assert(erasable<map_tree&, bq::single_segment<std::string_view>>);
+static_assert(resolvable<pointer_only_tree, bq::single_segment<char const*>>);
+static_assert(modifiable<pointer_only_tree, bq::path<bq::single_segment<std::string>,
+                                                     bq::append_segment<std::string>>>);
+static_assert(erasable<pointer_only_tree&, bq::single_segment<std::string>>);
 
 static_assert(!resolvable<config_tree, bq::append_segment<char const*>>);
 static_assert(!resolvable<config_tree, bq::prepend_segment<char const*>>);
@@ -408,7 +434,7 @@ BOOST_AUTO_TEST_CASE(keyless_append_on_map_like_children_uses_a_value_initialise
 
 BOOST_AUTO_TEST_CASE(a_path_error_names_the_exists_reason) {
     BOOST_TEST(std::string(bq::path_error(2, bq::path_reason::exists).what()) ==
-               "bq::path_error: exists Segment at depth 2");
+               "bq::path_error: exists at depth 2");
 }
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(a_throwing_payload_leaves_the_tree_unchanged, Tree, fragile_trees) {
@@ -511,6 +537,17 @@ BOOST_AUTO_TEST_CASE(modifying_with_a_one_segment_path_costs_the_same_as_its_seg
     BOOST_TEST(root.at(p).payload() == 9);
     BOOST_TEST(copies_during([&] { BOOST_TEST(root.erase(p)); }) == 0);
     BOOST_TEST(root.find(p) == nullptr);
+}
+
+BOOST_AUTO_TEST_CASE(owning_string_keys_work_where_a_comparator_rejects_views) {
+    pointer_only_tree root(0);
+    root[bq::single(std::string("net")) / bq::append(std::string("port"))].payload() = 80;
+    BOOST_TEST(root.at(bq::single(std::string("net")) / bq::single(std::string("port"))).payload() ==
+               80);
+    char const* const pointer = "net";
+    BOOST_TEST(root.find(bq::single_segment<char const*>(pointer)) != nullptr);
+    BOOST_TEST(root.erase(bq::single(std::string("net"))));
+    BOOST_TEST(root.children().empty());
 }
 
 BOOST_AUTO_TEST_SUITE_END()
