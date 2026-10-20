@@ -3,7 +3,7 @@
 #include <bq/detail/children.hpp>
 #include <bq/detail/segment_base.hpp>
 #include <bq/detail/segment_key.hpp>
-#include <bq/path/error.hpp>
+#include <bq/resolution_error.hpp>
 
 #include <cstddef>
 #include <expected>
@@ -20,7 +20,7 @@ public:
     template <std::ranges::random_access_range Children>
         requires std::ranges::sized_range<Children>
     constexpr auto select(Children& children) const
-        -> std::expected<std::ranges::iterator_t<Children>, path_reason> {
+        -> std::expected<std::ranges::iterator_t<Children>, resolution_errc> {
         return detail::nth_position(std::ranges::begin(children), std::ranges::ssize(children),
                                     index_);
     }
@@ -43,7 +43,7 @@ public:
         requires detail::contiguous_equal_range<Children, Key> ||
                  (detail::equal_range_lookup<Children, Key> && detail::key_eq_lookup<Children, Key>)
     constexpr auto select(Children& children) const
-        -> std::expected<std::ranges::iterator_t<Children>, path_reason> {
+        -> std::expected<std::ranges::iterator_t<Children>, resolution_errc> {
         if constexpr (detail::contiguous_equal_range<Children, Key>) {
             return detail::matching_entries(children, key_).and_then([this](auto matches) {
                 auto [first, last] = matches;
@@ -57,7 +57,7 @@ public:
 private:
     template <class Children>
     constexpr auto scan_for_match(Children& children) const
-        -> std::expected<std::ranges::iterator_t<Children>, path_reason> {
+        -> std::expected<std::ranges::iterator_t<Children>, resolution_errc> {
         if (index_ == 0 || index_ == -1) {
             return first_or_last_match(children);
         }
@@ -77,7 +77,7 @@ private:
 
     template <class Children>
     constexpr auto first_or_last_match(Children& children) const
-        -> std::expected<std::ranges::iterator_t<Children>, path_reason> {
+        -> std::expected<std::ranges::iterator_t<Children>, resolution_errc> {
         using iterator = std::ranges::iterator_t<Children>;
         return detail::matching_entries(children, key_).transform([this](auto matches) {
             auto [first, last] = matches;
@@ -93,7 +93,7 @@ private:
     }
 
     template <class Iterator, class Matches>
-    static constexpr std::expected<Iterator, path_reason>
+    static constexpr std::expected<Iterator, resolution_errc>
     nth_match(Iterator first, Iterator last, std::ptrdiff_t match_index, Matches const& matches) {
         std::ptrdiff_t seen = 0;
         for (; first != last; ++first) {
@@ -101,7 +101,7 @@ private:
                 return first;
             }
         }
-        return std::unexpected(seen == 0 ? path_reason::missing : path_reason::out_of_range);
+        return std::unexpected(seen == 0 ? resolution_errc::missing : resolution_errc::out_of_range);
     }
 
     Key key_;

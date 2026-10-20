@@ -1,7 +1,7 @@
 #pragma once
 
 #include <bq/detail/config.hpp>
-#include <bq/path.hpp>
+#include <bq/detail/resolve.hpp>
 
 #include <concepts>
 #include <memory>
@@ -88,7 +88,7 @@ public:
     [[nodiscard]] auto&& at(this Self&& self, Path const& p) {
         auto const found = detail::resolve(self, detail::segments_of(p));
         if (!found) {
-            throw path_error(found.error());
+            throw resolution_error(found.error());
         }
         return std::forward_like<Self>(**found);
     }

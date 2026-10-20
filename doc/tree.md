@@ -22,7 +22,7 @@ Resolve, create and erase a **Descendant** at a **Path** with `at`, `find`, `[]`
 (see `path.md`):
 
 ```cpp
-config.at(bq::any("server") / bq::any("port")).payload();   // throws bq::path_error on a miss
+config.at(bq::any("server") / bq::any("port")).payload();   // throws bq::resolution_error on a miss
 config[bq::any("server") / bq::any("host")].payload() = "localhost";   // creates on a miss
 config.erase(bq::any("server") / bq::any("port"));
 ```

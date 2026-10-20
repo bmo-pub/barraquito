@@ -177,7 +177,7 @@ concept nameable_path = requires { typename bq::path<Segments...>; };
 static_assert(nameable_path<bq::nth_segment>);
 static_assert(!nameable_path<>);
 
-static_assert(std::is_base_of_v<std::out_of_range, bq::path_error>);
+static_assert(std::is_base_of_v<std::out_of_range, bq::resolution_error>);
 
 struct transfers {
     int copies;
@@ -215,12 +215,12 @@ BOOST_AUTO_TEST_CASE(a_path_resolves_one_segment_per_level) {
 
 BOOST_AUTO_TEST_CASE(an_index_outside_the_children_throws_out_of_range_at_its_depth) {
     auto root = make_list_sample();
-    BOOST_TEST(fails_with([&] { (void)root.at(bq::nth(3)); }, 0, bq::path_reason::out_of_range));
-    BOOST_TEST(fails_with([&] { (void)root.at(bq::nth(-4)); }, 0, bq::path_reason::out_of_range));
+    BOOST_TEST(fails_with([&] { (void)root.at(bq::nth(3)); }, 0, bq::resolution_errc::out_of_range));
+    BOOST_TEST(fails_with([&] { (void)root.at(bq::nth(-4)); }, 0, bq::resolution_errc::out_of_range));
     BOOST_TEST(fails_with([&] { (void)root.at(bq::nth(1) / bq::nth(2)); }, 1,
-                          bq::path_reason::out_of_range));
+                          bq::resolution_errc::out_of_range));
     BOOST_TEST(fails_with([&] { (void)root.at(bq::nth(0) / bq::nth(0)); }, 1,
-                          bq::path_reason::out_of_range));
+                          bq::resolution_errc::out_of_range));
 }
 
 BOOST_AUTO_TEST_CASE(find_returns_a_null_pointer_on_a_miss_by_default) {
@@ -263,8 +263,8 @@ BOOST_AUTO_TEST_CASE(any_resolves_a_child_by_key) {
     auto root = make_map_sample();
     BOOST_TEST(root.at(bq::any("net") / bq::any("timeout")).payload() == 30);
     BOOST_TEST(fails_with([&] { (void)root.at(bq::any("net") / bq::any("port")); }, 1,
-                          bq::path_reason::missing));
-    BOOST_TEST(fails_with([&] { (void)root.at(bq::any("dns")); }, 0, bq::path_reason::missing));
+                          bq::resolution_errc::missing));
+    BOOST_TEST(fails_with([&] { (void)root.at(bq::any("dns")); }, 0, bq::resolution_errc::missing));
 }
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(any_resolves_one_of_several_duplicates, Tree, config_trees) {
@@ -280,16 +280,16 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(single_resolves_the_only_entry_with_a_key, Tree, c
     BOOST_TEST(&root.at(bq::single("log")) == &root.children()[2].second);
     BOOST_TEST(root.at(bq::single("net") / bq::single("timeout")).payload() == 30);
     BOOST_TEST(
-        fails_with([&] { (void)root.at(bq::single("item")); }, 0, bq::path_reason::ambiguous));
+        fails_with([&] { (void)root.at(bq::single("item")); }, 0, bq::resolution_errc::ambiguous));
     BOOST_TEST(fails_with([&] { (void)root.at(bq::single("net") / bq::single("port")); }, 1,
-                          bq::path_reason::missing));
+                          bq::resolution_errc::missing));
     BOOST_TEST(std::as_const(root).find(bq::single("item"), nullptr) == nullptr);
 }
 
 BOOST_AUTO_TEST_CASE(single_works_on_unique_key_children) {
     auto root = make_map_sample();
     BOOST_TEST(root.at(bq::single("net") / bq::single("timeout")).payload() == 30);
-    BOOST_TEST(fails_with([&] { (void)root.at(bq::single("dns")); }, 0, bq::path_reason::missing));
+    BOOST_TEST(fails_with([&] { (void)root.at(bq::single("dns")); }, 0, bq::resolution_errc::missing));
 }
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(nth_with_a_key_counts_duplicates_in_sequence_order, Tree,
@@ -311,19 +311,19 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(nth_with_a_key_reports_missing_keys_and_bad_indice
     auto const root = make_config_sample<Tree>();
     for (std::ptrdiff_t const index : {0, -1, 1, -2}) {
         BOOST_TEST(
-            fails_with([&] { (void)root.at(bq::nth("dns", index)); }, 0, bq::path_reason::missing));
+            fails_with([&] { (void)root.at(bq::nth("dns", index)); }, 0, bq::resolution_errc::missing));
     }
     BOOST_TEST(
-        fails_with([&] { (void)root.at(bq::nth("item", 3)); }, 0, bq::path_reason::out_of_range));
+        fails_with([&] { (void)root.at(bq::nth("item", 3)); }, 0, bq::resolution_errc::out_of_range));
     BOOST_TEST(
-        fails_with([&] { (void)root.at(bq::nth("item", -4)); }, 0, bq::path_reason::out_of_range));
+        fails_with([&] { (void)root.at(bq::nth("item", -4)); }, 0, bq::resolution_errc::out_of_range));
     auto const lowest = std::numeric_limits<std::ptrdiff_t>::min();
     BOOST_TEST(fails_with([&] { (void)root.at(bq::nth("item", lowest)); }, 0,
-                          bq::path_reason::out_of_range));
+                          bq::resolution_errc::out_of_range));
     BOOST_TEST(
-        fails_with([&] { (void)root.at(bq::nth("dns", lowest)); }, 0, bq::path_reason::missing));
+        fails_with([&] { (void)root.at(bq::nth("dns", lowest)); }, 0, bq::resolution_errc::missing));
     BOOST_TEST(fails_with([&] { (void)root.at(bq::nth("net", 0) / bq::nth("timeout", 1)); }, 1,
-                          bq::path_reason::out_of_range));
+                          bq::resolution_errc::out_of_range));
 }
 
 BOOST_AUTO_TEST_CASE(nth_with_a_key_indexes_into_sorted_duplicates) {
@@ -337,9 +337,9 @@ BOOST_AUTO_TEST_CASE(nth_with_a_key_indexes_into_sorted_duplicates) {
     auto const lowest = std::numeric_limits<std::ptrdiff_t>::min();
     for (std::ptrdiff_t const index : {std::ptrdiff_t{3}, std::ptrdiff_t{-4}, lowest}) {
         BOOST_TEST(fails_with([&] { (void)root.at(bq::nth("item", index)); }, 0,
-                              bq::path_reason::out_of_range));
+                              bq::resolution_errc::out_of_range));
     }
-    BOOST_TEST(fails_with([&] { (void)root.at(bq::nth("dns", 0)); }, 0, bq::path_reason::missing));
+    BOOST_TEST(fails_with([&] { (void)root.at(bq::nth("dns", 0)); }, 0, bq::resolution_errc::missing));
 }
 
 BOOST_AUTO_TEST_CASE(a_named_constant_path_resolves_with_heterogeneous_keys) {

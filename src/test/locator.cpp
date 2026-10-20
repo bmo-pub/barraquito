@@ -178,9 +178,9 @@ BOOST_AUTO_TEST_CASE(malformed_components_throw_a_syntax_error_at_their_offset) 
 BOOST_AUTO_TEST_CASE(indices_cover_the_signed_range_and_reject_overflow) {
     auto root = make_config_sample();
     auto const at = [&](std::string_view text) { return [&root, text] { (void)root.at(bq::locator(text)); }; };
-    BOOST_TEST(fails_with(at("$9223372036854775807"), 0, bq::path_reason::out_of_range));
-    BOOST_TEST(fails_with(at("$-9223372036854775808"), 0, bq::path_reason::out_of_range));
-    BOOST_TEST(fails_with(at("item#-9223372036854775808"), 0, bq::path_reason::out_of_range));
+    BOOST_TEST(fails_with(at("$9223372036854775807"), 0, bq::resolution_errc::out_of_range));
+    BOOST_TEST(fails_with(at("$-9223372036854775808"), 0, bq::resolution_errc::out_of_range));
+    BOOST_TEST(fails_with(at("item#-9223372036854775808"), 0, bq::resolution_errc::out_of_range));
     BOOST_TEST(syntax_error_at(at("$9223372036854775808"), 19));
     BOOST_TEST(syntax_error_at(at("$-9223372036854775809"), 20));
     BOOST_TEST(syntax_error_at(at("$99999999999999999999x"), 19));
@@ -219,10 +219,10 @@ BOOST_AUTO_TEST_CASE(empty_components_select_empty_keys_and_never_the_tree_itsel
     BOOST_TEST(root.at(bq::locator("net/#-2")).payload() == 5);
     BOOST_TEST(&root.at(bq::locator("net/#")) == &root.at(bq::single("net") / bq::any("")));
     BOOST_TEST(fails_with([&] { (void)root.at(bq::locator("net/")); }, 1,
-                          bq::path_reason::ambiguous));
+                          bq::resolution_errc::ambiguous));
     BOOST_TEST(fails_with([&] { (void)root.at(bq::locator("net//")); }, 1,
-                          bq::path_reason::ambiguous));
-    BOOST_TEST(fails_with([&] { (void)net.at(bq::locator("")); }, 0, bq::path_reason::ambiguous));
+                          bq::resolution_errc::ambiguous));
+    BOOST_TEST(fails_with([&] { (void)net.at(bq::locator("")); }, 0, bq::resolution_errc::ambiguous));
 }
 
 BOOST_AUTO_TEST_CASE(locators_compose_with_typed_segments_paths_and_other_locators) {
@@ -238,18 +238,18 @@ BOOST_AUTO_TEST_CASE(locators_compose_with_typed_segments_paths_and_other_locato
 
 BOOST_AUTO_TEST_CASE(failure_depth_counts_segments_as_in_the_equivalent_typed_path) {
     auto root = make_chain_sample();
-    auto const fails = [&](auto const& p, std::size_t depth, bq::path_reason reason) {
+    auto const fails = [&](auto const& p, std::size_t depth, bq::resolution_errc reason) {
         return fails_with([&] { (void)root.at(p); }, depth, reason);
     };
-    BOOST_TEST(fails(bq::locator("a/x/y"), 1, bq::path_reason::missing));
+    BOOST_TEST(fails(bq::locator("a/x/y"), 1, bq::resolution_errc::missing));
     BOOST_TEST(fails(bq::single("a") / bq::locator("b/x/y") / bq::single("z"), 2,
-                     bq::path_reason::missing));
-    BOOST_TEST(fails(bq::locator("a/b") / bq::locator("c/q"), 3, bq::path_reason::missing));
+                     bq::resolution_errc::missing));
+    BOOST_TEST(fails(bq::locator("a/b") / bq::locator("c/q"), 3, bq::resolution_errc::missing));
     BOOST_TEST(fails(bq::locator("a/b") / bq::single("c") / bq::single("d") / bq::nth(0), 4,
-                     bq::path_reason::out_of_range));
+                     bq::resolution_errc::out_of_range));
     BOOST_TEST(fails(bq::locator("a") / bq::locator("a~1b") / bq::locator("") / bq::single("x"), 3,
-                     bq::path_reason::missing));
-    BOOST_TEST(fails(bq::locator("a/a~1b/x"), 2, bq::path_reason::missing));
+                     bq::resolution_errc::missing));
+    BOOST_TEST(fails(bq::locator("a/a~1b/x"), 2, bq::resolution_errc::missing));
 }
 
 BOOST_AUTO_TEST_CASE(find_returns_null_or_the_fallback_but_throws_on_syntax_errors) {
@@ -342,12 +342,12 @@ BOOST_AUTO_TEST_CASE(typed_creating_segments_compose_with_locators) {
 BOOST_AUTO_TEST_CASE(indexed_components_never_create_and_report_their_depth) {
     auto root = make_chain_sample();
     auto const original = root;
-    BOOST_TEST(fails_with([&] { root[bq::locator("a/b/z/q#0")]; }, 3, bq::path_reason::missing));
+    BOOST_TEST(fails_with([&] { root[bq::locator("a/b/z/q#0")]; }, 3, bq::resolution_errc::missing));
     BOOST_TEST(fails_with([&] { root[bq::locator("a/z") / bq::locator("y/$0")]; }, 3,
-                          bq::path_reason::out_of_range));
-    BOOST_TEST(fails_with([&] { root[bq::locator("a/b/$1")]; }, 2, bq::path_reason::out_of_range));
+                          bq::resolution_errc::out_of_range));
+    BOOST_TEST(fails_with([&] { root[bq::locator("a/b/$1")]; }, 2, bq::resolution_errc::out_of_range));
     BOOST_TEST(fails_with([&] { root[bq::locator("a/b/c#2/x")]; }, 2,
-                          bq::path_reason::out_of_range));
+                          bq::resolution_errc::out_of_range));
     BOOST_TEST((root == original));
 }
 
@@ -359,10 +359,10 @@ BOOST_AUTO_TEST_CASE(failing_suffixes_leave_the_tree_unchanged) {
     BOOST_TEST(syntax_error_at([&] { root[bq::locator("n/x/$")]; }, 5));
     BOOST_TEST(syntax_error_at([&] { root[bq::locator("a/n") / bq::locator("m/k~9")]; }, 3));
     BOOST_TEST(fails_with([&] { root[bq::locator("a/n/m") / bq::nth(0)]; }, 3,
-                          bq::path_reason::out_of_range));
+                          bq::resolution_errc::out_of_range));
     BOOST_TEST(fails_with([&] { root[bq::single("n") / bq::locator("m/k#1")]; }, 2,
-                          bq::path_reason::missing));
-    BOOST_TEST(fails_with([&] { root[bq::locator("dup/x")]; }, 0, bq::path_reason::ambiguous));
+                          bq::resolution_errc::missing));
+    BOOST_TEST(fails_with([&] { root[bq::locator("dup/x")]; }, 0, bq::resolution_errc::ambiguous));
     BOOST_TEST((root == original));
 }
 
@@ -370,11 +370,11 @@ BOOST_AUTO_TEST_CASE(failing_locators_after_typed_creating_segments_leave_the_tr
     auto root = make_chain_sample();
     auto const original = root;
     BOOST_TEST(fails_with([&] { root[bq::locator("a/n") / bq::append("y") / bq::locator("z/$0")]; },
-                          4, bq::path_reason::out_of_range));
+                          4, bq::resolution_errc::out_of_range));
     BOOST_TEST(syntax_error_at(
         [&] { root[bq::locator("a/b") / bq::prepend("y") / bq::locator("z/k~9")]; }, 3));
     BOOST_TEST(fails_with([&] { root[bq::single("n") / bq::append() / bq::locator("x#1")]; }, 2,
-                          bq::path_reason::missing));
+                          bq::resolution_errc::missing));
     BOOST_TEST((root == original));
 }
 
@@ -391,7 +391,7 @@ BOOST_AUTO_TEST_CASE(creation_stops_at_an_indexed_miss_before_later_malformed_te
     auto root = make_chain_sample();
     auto const original = root;
     BOOST_TEST(fails_with([&] { root[bq::locator("a/b/$5/k~9")]; }, 2,
-                          bq::path_reason::out_of_range));
+                          bq::resolution_errc::out_of_range));
     BOOST_TEST(syntax_error_at([&] { root[bq::locator("a/b/$0/k~9")]; }, 8));
     BOOST_TEST((root == original));
 }

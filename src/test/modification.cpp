@@ -244,9 +244,9 @@ BOOST_AUTO_TEST_CASE(subscript_follows_the_value_category_of_the_tree) {
 
 BOOST_AUTO_TEST_CASE(subscript_never_creates_for_nth) {
     auto root = make_list_sample();
-    BOOST_TEST(fails_with([&] { root[bq::nth(3)]; }, 0, bq::path_reason::out_of_range));
+    BOOST_TEST(fails_with([&] { root[bq::nth(3)]; }, 0, bq::resolution_errc::out_of_range));
     BOOST_TEST(
-        fails_with([&] { root[bq::nth(1) / bq::nth(-3)]; }, 1, bq::path_reason::out_of_range));
+        fails_with([&] { root[bq::nth(1) / bq::nth(-3)]; }, 1, bq::resolution_errc::out_of_range));
     BOOST_TEST((root == make_list_sample()));
 }
 
@@ -256,14 +256,14 @@ BOOST_AUTO_TEST_CASE(nth_selects_in_children_with_0_1_and_several_entries) {
     BOOST_TEST(&root[bq::nth(0) / bq::nth(0)] == &root.children()[0].children()[0]);
     BOOST_TEST(&root[bq::nth(0) / bq::nth(-1)] == &root.children()[0].children()[0]);
     BOOST_TEST(
-        fails_with([&] { root[bq::nth(0) / bq::nth(1)]; }, 1, bq::path_reason::out_of_range));
+        fails_with([&] { root[bq::nth(0) / bq::nth(1)]; }, 1, bq::resolution_errc::out_of_range));
     BOOST_TEST(
-        fails_with([&] { root[bq::nth(1) / bq::nth(0)]; }, 1, bq::path_reason::out_of_range));
+        fails_with([&] { root[bq::nth(1) / bq::nth(0)]; }, 1, bq::resolution_errc::out_of_range));
     BOOST_TEST(&root[bq::nth(-2)] == &root.children()[0]);
     auto config = make_config_sample();
     BOOST_TEST(config[bq::nth(-1)].payload() == 11);
     BOOST_TEST(config[bq::nth(0) / bq::nth(0)].payload() == 30);
-    BOOST_TEST(fails_with([&] { config[bq::nth(-5)]; }, 0, bq::path_reason::out_of_range));
+    BOOST_TEST(fails_with([&] { config[bq::nth(-5)]; }, 0, bq::resolution_errc::out_of_range));
     BOOST_TEST((root == original));
     BOOST_TEST((config == make_config_sample()));
 }
@@ -305,13 +305,13 @@ BOOST_AUTO_TEST_CASE(any_reaches_one_of_several_duplicates_without_creating) {
 
 BOOST_AUTO_TEST_CASE(single_throws_ambiguous_on_duplicates_and_changes_nothing) {
     auto root = make_config_sample();
-    BOOST_TEST(fails_with([&] { root[bq::single("item")]; }, 0, bq::path_reason::ambiguous));
+    BOOST_TEST(fails_with([&] { root[bq::single("item")]; }, 0, bq::resolution_errc::ambiguous));
     BOOST_TEST(fails_with(
         [&] { root[bq::any("net") / bq::single("timeout") / bq::single("x") / bq::nth(0)]; }, 3,
-        bq::path_reason::out_of_range));
+        bq::resolution_errc::out_of_range));
     add_entry(root.at(bq::any("net")), "timeout", 31);
     BOOST_TEST(fails_with([&] { root[bq::any("net") / bq::single("timeout") / bq::any("x")]; }, 1,
-                          bq::path_reason::ambiguous));
+                          bq::resolution_errc::ambiguous));
     auto expected = make_config_sample();
     add_entry(expected.at(bq::any("net")), "timeout", 31);
     BOOST_TEST((root == expected));
@@ -319,23 +319,23 @@ BOOST_AUTO_TEST_CASE(single_throws_ambiguous_on_duplicates_and_changes_nothing) 
 
 BOOST_AUTO_TEST_CASE(nth_with_a_key_never_creates) {
     auto root = make_config_sample();
-    BOOST_TEST(fails_with([&] { root[bq::nth("dns", 0)]; }, 0, bq::path_reason::missing));
-    BOOST_TEST(fails_with([&] { root[bq::nth("item", 2)]; }, 0, bq::path_reason::out_of_range));
+    BOOST_TEST(fails_with([&] { root[bq::nth("dns", 0)]; }, 0, bq::resolution_errc::missing));
+    BOOST_TEST(fails_with([&] { root[bq::nth("item", 2)]; }, 0, bq::resolution_errc::out_of_range));
     BOOST_TEST(root[bq::nth("item", -1)].payload() == 11);
     BOOST_TEST(&root[bq::nth("net", 0)] == &root.at(bq::single("net")));
     BOOST_TEST(&root[bq::nth("net", -1)] == &root.at(bq::single("net")));
-    BOOST_TEST(fails_with([&] { root[bq::nth("net", 1)]; }, 0, bq::path_reason::out_of_range));
+    BOOST_TEST(fails_with([&] { root[bq::nth("net", 1)]; }, 0, bq::resolution_errc::out_of_range));
     BOOST_TEST(fails_with([&] { root[bq::nth("net", 0) / bq::nth("timeout", -2)]; }, 1,
-                          bq::path_reason::out_of_range));
+                          bq::resolution_errc::out_of_range));
     BOOST_TEST((root == make_config_sample()));
 }
 
 BOOST_AUTO_TEST_CASE(nth_below_a_created_entry_fails_and_creates_nothing) {
     auto root = make_config_sample();
     BOOST_TEST(
-        fails_with([&] { root[bq::any("dns") / bq::nth(0)]; }, 1, bq::path_reason::out_of_range));
+        fails_with([&] { root[bq::any("dns") / bq::nth(0)]; }, 1, bq::resolution_errc::out_of_range));
     BOOST_TEST(fails_with([&] { root[bq::any("dns") / bq::any("a") / bq::nth("b", -1)]; }, 2,
-                          bq::path_reason::missing));
+                          bq::resolution_errc::missing));
     BOOST_TEST((root == make_config_sample()));
 }
 
@@ -394,15 +394,15 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(append_adds_an_entry_with_a_new_key, Tree, map_lik
 BOOST_AUTO_TEST_CASE_TEMPLATE(append_with_an_existing_key_throws_exists_on_unique_keys, Tree,
                               unique_key_trees) {
     auto root = make_map_like_sample<Tree>();
-    BOOST_TEST(fails_with([&] { root[bq::append("log")]; }, 0, bq::path_reason::exists));
+    BOOST_TEST(fails_with([&] { root[bq::append("log")]; }, 0, bq::resolution_errc::exists));
     BOOST_TEST(fails_with([&] { root[bq::single("net") / bq::append("timeout") / bq::any("x")]; },
-                          1, bq::path_reason::exists));
+                          1, bq::resolution_errc::exists));
     BOOST_TEST((root == make_map_like_sample<Tree>()));
 }
 
 BOOST_AUTO_TEST_CASE(prepend_with_an_existing_key_throws_exists_on_an_ordered_map) {
     auto root = make_map_like_sample<ordered_map_tree>();
-    BOOST_TEST(fails_with([&] { root[bq::prepend("net")]; }, 0, bq::path_reason::exists));
+    BOOST_TEST(fails_with([&] { root[bq::prepend("net")]; }, 0, bq::resolution_errc::exists));
     auto& first = root[bq::prepend("dns")];
     BOOST_TEST(&root.children().front().second == &first);
     BOOST_TEST(root.children().front().first == "dns");
@@ -429,12 +429,12 @@ BOOST_AUTO_TEST_CASE(keyless_append_on_map_like_children_uses_a_value_initialise
     auto& first = ordered[bq::prepend()];
     BOOST_TEST(ordered.children().front().first == "");
     BOOST_TEST(&ordered.children().front().second == &first);
-    BOOST_TEST(fails_with([&] { ordered[bq::append()]; }, 0, bq::path_reason::exists));
+    BOOST_TEST(fails_with([&] { ordered[bq::append()]; }, 0, bq::resolution_errc::exists));
 }
 
-BOOST_AUTO_TEST_CASE(a_path_error_names_the_exists_reason) {
-    BOOST_TEST(std::string(bq::path_error(2, bq::path_reason::exists).what()) ==
-               "bq::path_error: exists at depth 2");
+BOOST_AUTO_TEST_CASE(a_resolution_error_names_the_exists_reason) {
+    BOOST_TEST(std::string(bq::resolution_error(2, bq::resolution_errc::exists).what()) ==
+               "bq::resolution_error: exists at depth 2");
 }
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(a_throwing_payload_leaves_the_tree_unchanged, Tree, fragile_trees) {

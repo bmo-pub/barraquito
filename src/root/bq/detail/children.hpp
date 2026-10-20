@@ -1,7 +1,7 @@
 #pragma once
 
 #include <bq/detail/segment_key.hpp>
-#include <bq/path/error.hpp>
+#include <bq/resolution_error.hpp>
 
 #include <concepts>
 #include <cstddef>
@@ -76,20 +76,20 @@ concept key_eq_lookup = requires(Children& children, Key const& key) {
 
 template <class Iterator>
 constexpr auto nth_position(Iterator first, std::ptrdiff_t size, std::ptrdiff_t index)
-    -> std::expected<Iterator, path_reason> {
+    -> std::expected<Iterator, resolution_errc> {
     if (index < -size || index >= size) {
-        return std::unexpected(path_reason::out_of_range);
+        return std::unexpected(resolution_errc::out_of_range);
     }
     return first + (index < 0 ? index + size : index);
 }
 
 template <class Children, class Key>
 constexpr auto matching_entries(Children& children, Key const& key)
-    -> std::expected<decltype(children.equal_range(lookup_key_in<Children>(key))), path_reason> {
+    -> std::expected<decltype(children.equal_range(lookup_key_in<Children>(key))), resolution_errc> {
     auto const matches = children.equal_range(lookup_key_in<Children>(key));
     auto const& [first, last] = matches;
     if (first == last) {
-        return std::unexpected(path_reason::missing);
+        return std::unexpected(resolution_errc::missing);
     }
     return matches;
 }

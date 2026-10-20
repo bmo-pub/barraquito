@@ -124,10 +124,10 @@ int copies_during(auto action) {
 }
 
 template <class Resolve>
-bool fails_with(Resolve resolve, std::size_t depth, bq::path_reason reason) {
+bool fails_with(Resolve resolve, std::size_t depth, bq::resolution_errc reason) {
     try {
         resolve();
-    } catch (bq::path_error const& error) {
+    } catch (bq::resolution_error const& error) {
         return error.depth() == depth && error.reason() == reason;
     }
     return false;

@@ -12,7 +12,7 @@ using namespace std::string_view_literals;
 static constexpr auto timeout = bq::single("net"sv) / bq::single("timeout"sv);
 
 bq::assoc_tree<std::string, int, string_hash, std::equal_to<>> config = load();
-int& seconds = config.at(timeout).payload();               // throws bq::path_error on a miss
+int& seconds = config.at(timeout).payload();               // throws bq::resolution_error on a miss
 auto* item = config.find(bq::nth("item", -1));             // nullptr on a miss
 config[bq::single("net"sv) / bq::single("retries"sv)].payload() = 3;  // creates on a miss
 config[bq::append("item"sv)].payload() = 13;               // always adds a new Entry
@@ -70,7 +70,7 @@ order.
 
 ## `at` and `find`
 
-- `t.at(p)` returns the Descendant and throws `bq::path_error` on a miss. The reference follows the
+- `t.at(p)` returns the Descendant and throws `bq::resolution_error` on a miss. The reference follows the
   tree: `T&`, `T const&`, or `T&&` for a temporary tree, so `auto sub = make_tree().at(p);` moves
   the Descendant out.
 - `t.find(p)` returns `T*`: the Descendant, or `nullptr` on a miss. `t.find(p, fallback)` returns
@@ -105,7 +105,7 @@ default-constructible Payload.
   end of vector-like Children (`prepend`) is strong only when the Payload's move operations do not
   throw. The assignment in `t[p] = x` is not covered: if it throws, the new Entry keeps a
   value-initialised Tree.
-- `t[p]` can throw `bq::path_error` (`ambiguous`, `out_of_range`, `missing`, `exists`), unlike
+- `t[p]` can throw `bq::resolution_error` (`ambiguous`, `out_of_range`, `missing`, `exists`), unlike
   `std::map::operator[]`.
 
 ## `erase`
@@ -178,7 +178,7 @@ independent (the type is `bq::locator_segment<Text>`; `text()` returns the text)
   the text of that Locator.
 - Validation is deferred: a Locator checks a component only when resolution reaches it. A miss
   earlier in the Path can therefore leave malformed later text unexamined.
-- Other failures are those of the equivalent typed Path: `path_error`, `nullptr` or the fallback,
+- Other failures are those of the equivalent typed Path: `resolution_error`, `nullptr` or the fallback,
   or `false`. `depth()` counts levels as in that typed Path: a Locator counts one level per
   component.
 - `t[p]` keeps its strong guarantee: Entries created for the missing part are attached only when
@@ -190,10 +190,10 @@ with escapes builds one decoded string. Children without heterogeneous lookup co
 their `key_type`, which can allocate. Depths are computed only when reporting a failure.
 Reusing a Locator parses its text again on each use.
 
-## `bq::path_error`
+## `bq::resolution_error`
 
 Derived from `std::out_of_range`. `depth()` is the number of levels resolved before the failure
-(0 when the first level fails); each typed Segment is one level. `reason()` is a `bq::path_reason`:
+(0 when the first level fails); each typed Segment is one level. `reason()` is a `bq::resolution_errc`:
 
 - `missing`: no Entry has the key.
 - `ambiguous`: `single` found two or more Entries.
@@ -211,7 +211,7 @@ It holds no keys, because keys may not be printable.
 - `nth(k, i)` on other Children: for `i` of 0 and -1, one pass over the duplicates. Other `i`: a
   scan from the front (or the back for negative `i`) that stops at the match.
 - `at`, `find`, `erase` and `t[p]` copy no Segment or key: one Segment and a Path cost the same.
-  The path handling allocates nothing, except the message of a thrown `bq::path_error`. The
+  The path handling allocates nothing, except the message of a thrown `bq::resolution_error`. The
   Children's own lookup can still convert a key or allocate (for example, a `char const*` key
   looked up in `std::string` Children without heterogeneous lookup builds a `std::string`).
 - `t[p]` costs the resolution, plus the construction of each missing Tree and one insertion. Each

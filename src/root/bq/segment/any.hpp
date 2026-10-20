@@ -4,7 +4,7 @@
 #include <bq/detail/children.hpp>
 #include <bq/detail/segment_base.hpp>
 #include <bq/detail/segment_key.hpp>
-#include <bq/path/error.hpp>
+#include <bq/resolution_error.hpp>
 
 #include <expected>
 #include <ranges>
@@ -22,10 +22,10 @@ public:
             children.find(detail::lookup_key_in<Children>(key));
         }
     constexpr auto select(Children& children) const
-        -> std::expected<std::ranges::iterator_t<Children>, path_reason> {
+        -> std::expected<std::ranges::iterator_t<Children>, resolution_errc> {
         auto const found = children.find(detail::lookup_key_in<Children>(this->key_));
         if (found == std::ranges::end(children)) {
-            return std::unexpected(path_reason::missing);
+            return std::unexpected(resolution_errc::missing);
         }
         return found;
     }

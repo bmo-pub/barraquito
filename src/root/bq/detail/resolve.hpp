@@ -2,8 +2,8 @@
 
 #include <bq/detail/children.hpp>
 #include <bq/detail/segment_base.hpp>
-#include <bq/path/composition.hpp>
-#include <bq/path/error.hpp>
+#include <bq/path.hpp>
+#include <bq/resolution_error.hpp>
 
 #include <cstddef>
 #include <expected>
@@ -84,10 +84,10 @@ constexpr bool for_each_selection(std::tuple<Segments...> const& p, std::size_t 
 }
 
 template <std::size_t Count, class Tree, class... Segments>
-constexpr std::expected<Tree*, path_failure> resolve_prefix(Tree& root,
+constexpr std::expected<Tree*, resolution_failure> resolve_prefix(Tree& root,
                                                             std::tuple<Segments...> const& p) {
     Tree* current = &root;
-    path_failure failure{};
+    resolution_failure failure{};
     bool const found = [&]<std::size_t... Index>(std::index_sequence<Index...>) {
         [[maybe_unused]] auto resolve_segment = [&]<std::size_t I>() {
             return for_each_selection<I>(
@@ -110,7 +110,7 @@ constexpr std::expected<Tree*, path_failure> resolve_prefix(Tree& root,
 }
 
 template <class Tree, class... Segments>
-constexpr std::expected<Tree*, path_failure> resolve(Tree& root,
+constexpr std::expected<Tree*, resolution_failure> resolve(Tree& root,
                                                      std::tuple<Segments...> const& p) {
     return resolve_prefix<sizeof...(Segments)>(root, p);
 }
@@ -144,7 +144,7 @@ constexpr auto select_existing_or_new(Segment const& segment, Children& children
     -> std::optional<std::ranges::iterator_t<Children>> {
     if constexpr (creates_in<Segment, Children>) {
         if (auto const checked = segment.check_creation(children); !checked) {
-            throw path_error(depth(), checked.error());
+            throw resolution_error(depth(), checked.error());
         }
         return std::nullopt;
     } else {
@@ -152,10 +152,10 @@ constexpr auto select_existing_or_new(Segment const& segment, Children& children
         if (selected) {
             return *selected;
         }
-        if (selected.error() == path_reason::missing && inserts_in<Segment, Children>) {
+        if (selected.error() == resolution_errc::missing && inserts_in<Segment, Children>) {
             return std::nullopt;
         }
-        throw path_error(depth(), selected.error());
+        throw resolution_error(depth(), selected.error());
     }
 }
 

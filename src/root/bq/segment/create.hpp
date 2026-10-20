@@ -4,7 +4,7 @@
 #include <bq/detail/config.hpp>
 #include <bq/detail/segment_base.hpp>
 #include <bq/detail/segment_key.hpp>
-#include <bq/path/error.hpp>
+#include <bq/resolution_error.hpp>
 
 #include <concepts>
 #include <expected>
@@ -25,11 +25,11 @@ public:
     constexpr explicit creating_segment(Key key) : key_(std::move(key)) {}
 
     template <insertable<std::unwrap_reference_t<Key>, End> Children>
-    constexpr std::expected<void, path_reason> check_creation(Children& children) const {
+    constexpr std::expected<void, resolution_errc> check_creation(Children& children) const {
         if constexpr (unique_keys<Children>) {
             if (children.find(lookup_key_in<Children>(entry_key<Children>(lookup_key(key_)))) !=
                 std::ranges::end(children)) {
-                return std::unexpected(path_reason::exists);
+                return std::unexpected(resolution_errc::exists);
             }
         }
         return {};

@@ -4,7 +4,7 @@
 #include <bq/detail/children.hpp>
 #include <bq/detail/segment_base.hpp>
 #include <bq/detail/segment_key.hpp>
-#include <bq/path/error.hpp>
+#include <bq/resolution_error.hpp>
 
 #include <expected>
 #include <iterator>
@@ -20,13 +20,13 @@ public:
 
     template <detail::equal_range_lookup<Key> Children>
     constexpr auto select(Children& children) const
-        -> std::expected<std::ranges::iterator_t<Children>, path_reason> {
+        -> std::expected<std::ranges::iterator_t<Children>, resolution_errc> {
         using iterator = std::ranges::iterator_t<Children>;
         return detail::matching_entries(children, this->key_)
-            .and_then([](auto matches) -> std::expected<iterator, path_reason> {
+            .and_then([](auto matches) -> std::expected<iterator, resolution_errc> {
                 auto [first, last] = matches;
                 if (std::next(first) != last) {
-                    return std::unexpected(path_reason::ambiguous);
+                    return std::unexpected(resolution_errc::ambiguous);
                 }
                 return iterator(first);
             });
