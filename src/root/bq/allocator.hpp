@@ -1,0 +1,210 @@
+#pragma once
+
+#include <bit>
+#include <concepts>
+#include <cstddef>
+#include <limits>
+#include <memory>
+#include <memory_resource>
+#include <new>
+#include <type_traits>
+
+namespace bq {
+
+template <class A>
+struct allocator_traits : std::allocator_traits<A> {
+    static constexpr bool is_type_agnostic = false;
+};
+
+namespace detail::allocator {
+
+template <class T, std::size_t Alignment>
+concept supported_alignment = std::is_object_v<T> && !std::is_const_v<T> &&
+                              !std::is_volatile_v<T> && std::has_single_bit(Alignment) &&
+                              Alignment % alignof(T) == 0;
+
+template <class T>
+constexpr std::size_t max_count = std::numeric_limits<std::size_t>::max() / sizeof(T);
+
+template <class T>
+std::size_t byte_extent(std::size_t n) {
+    if (n > max_count<T>) {
+        throw std::bad_array_new_length();
+    }
+    return n * sizeof(T);
+}
+
+template <class A>
+concept allocator_structure =
+    std::is_object_v<A> && !std::is_const_v<A> && !std::is_volatile_v<A> &&
+    requires { typename A::value_type; } &&
+    requires(A& a, std::allocator_traits<A>::pointer p, std::allocator_traits<A>::size_type n) {
+        requires std::same_as<typename std::allocator_traits<A>::template rebind_alloc<
+                                  typename A::value_type>,
+                              A>;
+        { a.allocate(n) } -> std::same_as<decltype(p)>;
+        a.deallocate(p, n);
+    };
+
+template <class A>
+concept declares_type_agnostic = requires {
+    requires std::same_as<decltype(allocator_traits<A>::is_type_agnostic), bool const>;
+    requires allocator_traits<A>::is_type_agnostic;
+};
+
+template <class A>
+concept standard_traits_interface =
+    requires(A& a, std::allocator_traits<A>::pointer p, std::allocator_traits<A>::size_type n) {
+        requires std::same_as<typename allocator_traits<A>::allocator_type, A>;
+        requires std::same_as<typename allocator_traits<A>::value_type, typename A::value_type>;
+        requires std::same_as<typename allocator_traits<A>::pointer, decltype(p)>;
+        requires std::same_as<typename allocator_traits<A>::size_type, decltype(n)>;
+        requires std::same_as<
+            typename allocator_traits<A>::template rebind_alloc<typename A::value_type>, A>;
+        { allocator_traits<A>::allocate(a, n) } -> std::same_as<decltype(p)>;
+        allocator_traits<A>::deallocate(a, p, n);
+    };
+
+template <class A>
+concept fixed_alignment = requires {
+    requires std::same_as<decltype(allocator_traits<A>::alignment), std::size_t const>;
+    typename std::integral_constant<std::size_t, allocator_traits<A>::alignment>;
+} && supported_alignment<typename A::value_type, allocator_traits<A>::alignment>;
+
+template <class A>
+concept own_pointer_conversion = requires(std::allocator_traits<A>::pointer p) {
+    {
+        allocator_traits<A>::template rebind_pointer<typename A::value_type>(p)
+    } noexcept -> std::same_as<decltype(p)>;
+};
+
+template <template <class, std::size_t> class Family, class T, std::size_t Alignment>
+struct aligned_allocator_base {
+    using value_type = T;
+    using pointer = T*;
+    using const_pointer = T const*;
+    using size_type = std::size_t;
+    using difference_type = std::ptrdiff_t;
+
+    template <class U>
+        requires supported_alignment<U, Alignment>
+    struct rebind {
+        using other = Family<U, Alignment>;
+    };
+
+    static constexpr std::size_t max_size() noexcept { return max_count<T>; }
+};
+
+template <class A>
+struct aligned_allocator_traits;
+
+template <template <class, std::size_t> class Family, class T, std::size_t Alignment>
+struct aligned_allocator_traits<Family<T, Alignment>>
+    : std::allocator_traits<Family<T, Alignment>> {
+    static constexpr bool is_type_agnostic = true;
+    static constexpr std::size_t alignment = Alignment;
+
+    template <class U>
+        requires supported_alignment<U, Alignment>
+    static U* rebind_pointer(T* p) noexcept {
+        return static_cast<U*>(static_cast<void*>(p));
+    }
+};
+
+} // namespace detail::allocator
+
+template <class A>
+concept type_agnostic_allocator =
+    detail::allocator::allocator_structure<A> && detail::allocator::declares_type_agnostic<A> &&
+    detail::allocator::standard_traits_interface<A> && detail::allocator::fixed_alignment<A> &&
+    detail::allocator::own_pointer_conversion<A>;
+
+template <class T, std::size_t Alignment = 64>
+    requires detail::allocator::supported_alignment<T, Alignment>
+class aligned_allocator
+    : public detail::allocator::aligned_allocator_base<aligned_allocator, T, Alignment> {
+public:
+    using is_always_equal = std::true_type;
+    using propagate_on_container_copy_assignment = std::false_type;
+    using propagate_on_container_move_assignment = std::true_type;
+    using propagate_on_container_swap = std::false_type;
+
+    aligned_allocator() = default;
+
+    template <class U>
+    aligned_allocator(aligned_allocator<U, Alignment> const&) noexcept {}
+
+    T* allocate(std::size_t n) {
+        return static_cast<T*>(
+            ::operator new(detail::allocator::byte_extent<T>(n), std::align_val_t{Alignment}));
+    }
+
+    void deallocate(T* p, std::size_t) noexcept {
+        ::operator delete(p, std::align_val_t{Alignment});
+    }
+
+    template <class U>
+    friend constexpr bool operator==(aligned_allocator, aligned_allocator<U, Alignment>) noexcept {
+        return true;
+    }
+};
+
+namespace pmr {
+
+template <class T, std::size_t Alignment = 64>
+    requires detail::allocator::supported_alignment<T, Alignment>
+class aligned_allocator
+    : public detail::allocator::aligned_allocator_base<aligned_allocator, T, Alignment> {
+public:
+    using is_always_equal = std::false_type;
+    using propagate_on_container_copy_assignment = std::false_type;
+    using propagate_on_container_move_assignment = std::false_type;
+    using propagate_on_container_swap = std::false_type;
+
+    aligned_allocator() noexcept : resource_(std::pmr::get_default_resource()) {}
+
+    explicit aligned_allocator(std::pmr::memory_resource* resource) noexcept
+        : resource_(resource) {}
+
+    template <class U>
+    aligned_allocator(aligned_allocator<U, Alignment> const& other) noexcept
+        : resource_(other.resource()) {}
+
+    template <class U>
+    aligned_allocator(std::pmr::polymorphic_allocator<U> const& other) noexcept
+        : resource_(other.resource()) {}
+
+    aligned_allocator select_on_container_copy_construction() const noexcept { return {}; }
+
+    std::pmr::memory_resource* resource() const noexcept { return resource_; }
+
+    T* allocate(std::size_t n) {
+        return static_cast<T*>(
+            resource_->allocate(detail::allocator::byte_extent<T>(n), Alignment));
+    }
+
+    void deallocate(T* p, std::size_t n) noexcept {
+        resource_->deallocate(p, n * sizeof(T), Alignment);
+    }
+
+    template <class U>
+    friend bool operator==(aligned_allocator const& a,
+                           aligned_allocator<U, Alignment> const& b) noexcept {
+        return *a.resource() == *b.resource();
+    }
+
+private:
+    std::pmr::memory_resource* resource_;
+};
+
+} // namespace pmr
+
+template <class T, std::size_t Alignment>
+struct allocator_traits<aligned_allocator<T, Alignment>>
+    : detail::allocator::aligned_allocator_traits<aligned_allocator<T, Alignment>> {};
+
+template <class T, std::size_t Alignment>
+struct allocator_traits<pmr::aligned_allocator<T, Alignment>>
+    : detail::allocator::aligned_allocator_traits<pmr::aligned_allocator<T, Alignment>> {};
+
+} // namespace bq

@@ -195,9 +195,9 @@ BOOST_AUTO_TEST_CASE(arena_is_released_when_tree_is_destroyed) {
             .emplace_back(bq::test::long_text('k').c_str(), bq::test::long_text('v').c_str())
             .second.children()
             .emplace_back(bq::test::long_text('x').c_str(), bq::test::long_text('y').c_str());
-        BOOST_TEST(arena.live > 0u);
+        BOOST_TEST(arena.live() > 0u);
     }
-    BOOST_TEST(arena.live == 0u);
+    BOOST_TEST(arena.live() == 0u);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

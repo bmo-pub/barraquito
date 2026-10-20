@@ -8,23 +8,32 @@
 #include <map>
 #include <memory_resource>
 #include <string>
+#include <vector>
 
 namespace bq::test {
 
+struct resource_call {
+    std::size_t bytes;
+    std::size_t alignment;
+
+    friend bool operator==(resource_call const&, resource_call const&) = default;
+};
+
 class counting_resource : public std::pmr::memory_resource {
 public:
-    std::size_t allocations = 0;
-    std::size_t live = 0;
+    std::vector<resource_call> allocations;
+    std::vector<resource_call> deallocations;
+
+    std::size_t live() const noexcept { return allocations.size() - deallocations.size(); }
 
 private:
     void* do_allocate(std::size_t bytes, std::size_t alignment) override {
-        ++allocations;
-        ++live;
+        allocations.push_back({bytes, alignment});
         return std::pmr::new_delete_resource()->allocate(bytes, alignment);
     }
 
     void do_deallocate(void* p, std::size_t bytes, std::size_t alignment) override {
-        --live;
+        deallocations.push_back({bytes, alignment});
         std::pmr::new_delete_resource()->deallocate(p, bytes, alignment);
     }
 

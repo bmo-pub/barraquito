@@ -247,13 +247,13 @@ BOOST_AUTO_TEST_CASE(recursive_type_supports_every_operation) {
 BOOST_AUTO_TEST_CASE(empty_container_allocates_nothing) {
     bq::test::counting_resource resource;
     pmr_multimap map(&resource);
-    BOOST_TEST(resource.allocations == 0u);
+    BOOST_TEST(resource.allocations.empty());
     BOOST_TEST((map.begin() == map.end()));
     BOOST_TEST((map.find("missing") == map.end()));
     BOOST_TEST(map.count("missing") == 0u);
     BOOST_TEST(map.erase("missing") == 0u);
     pmr_multimap moved(std::move(map));
-    BOOST_TEST(resource.allocations == 0u);
+    BOOST_TEST(resource.allocations.empty());
 }
 
 BOOST_AUTO_TEST_CASE(keeps_user_order_and_inserts_at_any_position) {
@@ -694,7 +694,7 @@ BOOST_AUTO_TEST_CASE(memory_is_released) {
             map.emplace_back(std::to_string(i), "v");
         }
     }
-    BOOST_TEST(arena.live == 0u);
+    BOOST_TEST(arena.live() == 0u);
 }
 
 BOOST_AUTO_TEST_CASE(failed_allocation_leaves_container_unchanged) {

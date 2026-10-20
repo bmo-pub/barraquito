@@ -269,9 +269,9 @@ BOOST_AUTO_TEST_CASE(arena_is_released_when_tree_is_destroyed) {
         pmr_tree root(&arena);
         root.children().emplace_back(bq::test::long_text('a').c_str());
         root.children()[0].children().emplace_back(bq::test::long_text('b').c_str());
-        BOOST_TEST(arena.live > 0u);
+        BOOST_TEST(arena.live() > 0u);
     }
-    BOOST_TEST(arena.live == 0u);
+    BOOST_TEST(arena.live() == 0u);
 }
 
 BOOST_AUTO_TEST_SUITE_END()
