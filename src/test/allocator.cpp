@@ -31,6 +31,7 @@
 namespace {
 
 using bq::test::counting_resource;
+using bq::test::default_resource_scope;
 using bq::test::resource_call;
 
 #ifdef BQ_TEST_ADDRESS_SANITIZER
@@ -72,20 +73,6 @@ private:
         auto const* keyed = dynamic_cast<keyed_resource const*>(&other);
         return keyed != nullptr && keyed->key_ == key_;
     }
-};
-
-class default_resource_scope {
-public:
-    explicit default_resource_scope(std::pmr::memory_resource* resource)
-        : previous_(std::pmr::set_default_resource(resource)) {}
-
-    default_resource_scope(default_resource_scope const&) = delete;
-    default_resource_scope& operator=(default_resource_scope const&) = delete;
-
-    ~default_resource_scope() { std::pmr::set_default_resource(previous_); }
-
-private:
-    std::pmr::memory_resource* previous_;
 };
 
 struct tracked_element {
@@ -215,7 +202,10 @@ enum class type_agnostic_traits_form {
     runtime_alignment,
     no_pointer_conversion,
     throwing_pointer_conversion,
-    no_standard_traits
+    no_standard_traits,
+    byte_not_type_agnostic,
+    byte_alignment_differs,
+    no_rebind_conversion
 };
 
 template <class T, type_agnostic_traits_form Kind>
@@ -228,6 +218,7 @@ struct probe_allocator : std::allocator<T> {
     probe_allocator() = default;
 
     template <class U>
+        requires(Kind != type_agnostic_traits_form::no_rebind_conversion)
     probe_allocator(probe_allocator<U, Kind> const&) noexcept {}
 };
 
@@ -243,6 +234,22 @@ template <class T, type_agnostic_traits_form Kind, std::size_t Alignment = 64>
 struct probe_traits : std::allocator_traits<probe_allocator<T, Kind>>, raw_pointer_conversion<T> {
     static constexpr bool is_type_agnostic = true;
     static constexpr std::size_t alignment = Alignment;
+};
+
+template <class T>
+struct one_way_allocator : std::allocator<T> {
+    template <class U>
+    struct rebind {
+        using other =
+            std::conditional_t<std::is_same_v<U, std::byte>,
+                               probe_allocator<std::byte, type_agnostic_traits_form::well_formed>,
+                               one_way_allocator<U>>;
+    };
+
+    one_way_allocator() = default;
+
+    template <class U>
+    one_way_allocator(one_way_allocator<U> const&) noexcept {}
 };
 
 template <class T, std::size_t Alignment = 64>
@@ -308,6 +315,26 @@ struct bq::allocator_traits<
 template <class T>
 struct bq::allocator_traits<probe_allocator<T, type_agnostic_traits_form::no_standard_traits>>
     : raw_pointer_conversion<T> {
+    static constexpr bool is_type_agnostic = true;
+    static constexpr std::size_t alignment = 64;
+};
+
+template <>
+struct bq::allocator_traits<
+    probe_allocator<std::byte, type_agnostic_traits_form::byte_not_type_agnostic>>
+    : std::allocator_traits<
+          probe_allocator<std::byte, type_agnostic_traits_form::byte_not_type_agnostic>> {
+    static constexpr bool is_type_agnostic = false;
+};
+
+template <>
+struct bq::allocator_traits<
+    probe_allocator<std::byte, type_agnostic_traits_form::byte_alignment_differs>>
+    : probe_traits<std::byte, type_agnostic_traits_form::byte_alignment_differs, 32> {};
+
+template <class T>
+struct bq::allocator_traits<one_way_allocator<T>> : std::allocator_traits<one_way_allocator<T>>,
+                                                    raw_pointer_conversion<T> {
     static constexpr bool is_type_agnostic = true;
     static constexpr std::size_t alignment = 64;
 };
@@ -654,6 +681,21 @@ BOOST_AUTO_TEST_CASE(malformed_type_agnostic_traits_are_rejected) {
     static_assert(
         !bq::type_agnostic_allocator<probe_allocator<std::uint32_t, throwing_pointer_conversion>>);
     static_assert(!bq::type_agnostic_allocator<probe_allocator<std::uint32_t, no_standard_traits>>);
+}
+
+BOOST_AUTO_TEST_CASE(byte_rebind_outside_the_family_is_rejected) {
+    using enum type_agnostic_traits_form;
+    static_assert(
+        !bq::type_agnostic_allocator<probe_allocator<std::uint32_t, byte_not_type_agnostic>>);
+    static_assert(
+        !bq::type_agnostic_allocator<probe_allocator<std::uint32_t, byte_alignment_differs>>);
+    static_assert(
+        !bq::type_agnostic_allocator<probe_allocator<std::uint32_t, no_rebind_conversion>>);
+    static_assert(
+        bq::detail::allocator::type_agnostic_instance<probe_allocator<std::uint32_t,
+                                                                      no_rebind_conversion>>);
+    static_assert(!bq::type_agnostic_allocator<one_way_allocator<std::uint32_t>>);
+    static_assert(bq::type_agnostic_allocator<probe_allocator<std::byte, well_formed>>);
 }
 
 BOOST_AUTO_TEST_CASE(pointer_conversion_preserves_null_and_round_trips) {

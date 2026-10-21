@@ -42,6 +42,20 @@ private:
     }
 };
 
+class default_resource_scope {
+public:
+    explicit default_resource_scope(std::pmr::memory_resource* resource)
+        : previous_(std::pmr::set_default_resource(resource)) {}
+
+    default_resource_scope(default_resource_scope const&) = delete;
+    default_resource_scope& operator=(default_resource_scope const&) = delete;
+
+    ~default_resource_scope() { std::pmr::set_default_resource(previous_); }
+
+private:
+    std::pmr::memory_resource* previous_;
+};
+
 inline std::string long_text(char c) {
     return std::string(64, c);
 }

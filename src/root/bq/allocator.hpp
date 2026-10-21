@@ -19,9 +19,9 @@ struct allocator_traits : std::allocator_traits<A> {
 namespace detail::allocator {
 
 template <class T, std::size_t Alignment>
-concept supported_alignment = std::is_object_v<T> && !std::is_const_v<T> &&
-                              !std::is_volatile_v<T> && std::has_single_bit(Alignment) &&
-                              Alignment % alignof(T) == 0;
+concept supported_alignment =
+    std::is_object_v<T> && !std::is_const_v<T> && !std::is_volatile_v<T> &&
+    std::has_single_bit(Alignment) && Alignment % alignof(T) == 0;
 
 template <class T>
 constexpr std::size_t max_count = std::numeric_limits<std::size_t>::max() / sizeof(T);
@@ -39,9 +39,8 @@ concept allocator_structure =
     std::is_object_v<A> && !std::is_const_v<A> && !std::is_volatile_v<A> &&
     requires { typename A::value_type; } &&
     requires(A& a, std::allocator_traits<A>::pointer p, std::allocator_traits<A>::size_type n) {
-        requires std::same_as<typename std::allocator_traits<A>::template rebind_alloc<
-                                  typename A::value_type>,
-                              A>;
+        requires std::same_as<
+            typename std::allocator_traits<A>::template rebind_alloc<typename A::value_type>, A>;
         { a.allocate(n) } -> std::same_as<decltype(p)>;
         a.deallocate(p, n);
     };
@@ -107,17 +106,33 @@ struct aligned_allocator_traits<Family<T, Alignment>>
     template <class U>
         requires supported_alignment<U, Alignment>
     static U* rebind_pointer(T* p) noexcept {
-        return static_cast<U*>(static_cast<void*>(p));
+        return reinterpret_cast<U*>(p);
     }
 };
+
+template <class A>
+concept type_agnostic_instance =
+    allocator_structure<A> && declares_type_agnostic<A> && standard_traits_interface<A> &&
+    fixed_alignment<A> && own_pointer_conversion<A>;
+
+template <class A>
+using byte_rebind = std::allocator_traits<A>::template rebind_alloc<std::byte>;
+
+template <class A>
+concept type_agnostic_family =
+    type_agnostic_instance<byte_rebind<A>> &&
+    allocator_traits<byte_rebind<A>>::alignment == allocator_traits<A>::alignment &&
+    std::constructible_from<byte_rebind<A>, A const&> &&
+    std::constructible_from<A, byte_rebind<A> const&> &&
+    std::same_as<typename std::allocator_traits<byte_rebind<A>>::template rebind_alloc<
+                     typename A::value_type>,
+                 A>;
 
 } // namespace detail::allocator
 
 template <class A>
 concept type_agnostic_allocator =
-    detail::allocator::allocator_structure<A> && detail::allocator::declares_type_agnostic<A> &&
-    detail::allocator::standard_traits_interface<A> && detail::allocator::fixed_alignment<A> &&
-    detail::allocator::own_pointer_conversion<A>;
+    detail::allocator::type_agnostic_instance<A> && detail::allocator::type_agnostic_family<A>;
 
 template <class T, std::size_t Alignment = 64>
     requires detail::allocator::supported_alignment<T, Alignment>

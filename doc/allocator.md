@@ -34,7 +34,9 @@ wide.deallocate(traits::rebind_pointer<std::uint64_t>(p), 2);     // the same 16
   pointer and rebind structure, `bq::allocator_traits<A>` sets `is_type_agnostic = true` and
   keeps the standard traits interface, and it supplies a constant nonzero power-of-two
   `alignment` divisible by `alignof(A::value_type)` and a `noexcept` `rebind_pointer` for its own
-  value type. Allocators whose traits do not set `is_type_agnostic = true`, or set it in a
+  value type. The same checks apply to `rebind_alloc<std::byte>`, which must also have the same
+  `alignment` and rebind back to `A`. This catches traits that opt in only some members of a
+  family. Allocators whose traits do not set `is_type_agnostic = true`, or set it in a
   malformed specialization, evaluate to `false`. Queries for arbitrary types are not guaranteed
   to be safe: when `std::allocator_traits<A>` is ill-formed, the concept can fail to compile with
   the same error. The concept cannot prove the semantic guarantees below; they are obligations of
@@ -153,6 +155,10 @@ Containers that retype their storage rebind by construction (`Alloc<U>(alloc)`),
 ## Declaring a third-party allocator type-agnostic
 
 Specialize `bq::allocator_traits` only when the whole allocator family meets the contract above.
+The concept checks only the `std::byte` member of the family; the other members are your
+obligation. It also checks that the allocator and its `std::byte` rebind are constructible from
+each other, as the standard allocator requirements demand: containers convert between them. The
+conversions must not throw.
 The specialization must keep the standard allocator-traits interface: derive from
 `std::allocator_traits<A>` and add the stronger contract:
 
