@@ -299,8 +299,8 @@ the cast throws `bq::flexarray_cast_error` (derived from `std::runtime_error`). 
 changes the source. An empty borrowed result needs no alignment, so the cast succeeds. Its
 `data()` is the source address when that address is aligned for `U`, otherwise `nullptr`.
 
-The cast never reports `unknown`. An exception constructed with `unknown` or with a value outside
-the enumerators keeps that `reason()`, and its `what()` names `unknown`.
+An exception constructed with a value outside the enumerators keeps that `reason()`, and its
+`what()` names `unknown`.
 
 Allocation failures are not cast failures: they propagate as thrown by the allocator, and the
 source is unchanged.

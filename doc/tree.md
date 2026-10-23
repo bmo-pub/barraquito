@@ -27,6 +27,10 @@ config[bq::any("server") / bq::any("host")].payload() = "localhost";   // create
 config.erase(bq::any("server") / bq::any("port"));
 ```
 
+Read or replace a Payload with `as<T>()` and `put()`, at the root or at a Path.
+See [Payload conversion](payload_conversion.md) for read policies, built-in binary/text
+codecs, ownership and custom codecs.
+
 ## Which containers work
 
 | Children | Works |

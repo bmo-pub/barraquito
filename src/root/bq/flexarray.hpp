@@ -22,7 +22,7 @@
 
 namespace bq {
 
-enum class flexarray_cast_errc { incompatible_size, insufficient_alignment, unknown };
+enum class flexarray_cast_errc { incompatible_size, insufficient_alignment };
 
 namespace detail {
 
@@ -43,13 +43,18 @@ public:
     [[nodiscard]] flexarray_cast_errc reason() const noexcept { return failure_.reason; }
 
 private:
+    static char const* name(flexarray_cast_errc reason) noexcept {
+        switch (reason) {
+        case flexarray_cast_errc::incompatible_size:
+            return "incompatible_size";
+        case flexarray_cast_errc::insufficient_alignment:
+            return "insufficient_alignment";
+        }
+        return "unknown";
+    }
+
     static std::string message(detail::flexarray_cast_failure failure) {
-        using index = std::make_unsigned_t<std::underlying_type_t<flexarray_cast_errc>>;
-        constexpr char const* names[] = {"incompatible_size", "insufficient_alignment", "unknown"};
-        constexpr auto last = static_cast<index>(flexarray_cast_errc::unknown);
-        static_assert(std::size(names) == last + 1);
-        auto const name = std::min(static_cast<index>(failure.reason), last);
-        return std::string("bq::flexarray_cast_error: ") + names[name];
+        return std::string("bq::flexarray_cast_error: ") + name(failure.reason);
     }
 
     detail::flexarray_cast_failure failure_;
@@ -193,6 +198,11 @@ struct storage {
         release();
         handle = std::exchange(source.handle, {});
         bytes = std::exchange(source.bytes, 0);
+    }
+
+    void take_with_allocator(storage& source) noexcept {
+        take(source);
+        allocator = std::move(source.allocator);
     }
 
     template <class T>
@@ -534,8 +544,7 @@ public:
         if constexpr (byte_traits::propagate_on_container_copy_assignment::value) {
             if (storage_.allocator != other.storage_.allocator) {
                 flexarray replacement(other, other.get_allocator());
-                storage_.take(replacement.storage_);
-                storage_.allocator = std::move(replacement.storage_.allocator);
+                storage_.take_with_allocator(replacement.storage_);
                 return *this;
             }
             storage_.allocator = other.storage_.allocator;
@@ -551,8 +560,7 @@ public:
             return *this;
         }
         if constexpr (byte_traits::propagate_on_container_move_assignment::value) {
-            storage_.take(other.storage_);
-            storage_.allocator = std::move(other.storage_.allocator);
+            storage_.take_with_allocator(other.storage_);
         } else if (byte_traits::is_always_equal::value ||
                     storage_.allocator == other.storage_.allocator) {
             storage_.take(other.storage_);

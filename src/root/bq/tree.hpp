@@ -1,10 +1,14 @@
 #pragma once
 
+#include <bq/codec.hpp>
+#include <bq/detail/codec.hpp>
 #include <bq/detail/config.hpp>
 #include <bq/detail/resolve.hpp>
 
 #include <concepts>
+#include <cstddef>
 #include <memory>
+#include <optional>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -15,6 +19,18 @@ namespace detail {
 
 template <class Tree>
 using children_of = std::remove_reference_t<decltype(std::declval<Tree&>().children())>;
+
+template <class Tree>
+using payload_of = decltype(std::declval<Tree>().payload());
+
+template <class Tree, class Request>
+concept decodable_from = decodable<payload_of<Tree>, Request>;
+
+template <class Tree, class Request>
+using decoded_from_t = decoded_t<payload_of<Tree>, Request>;
+
+template <class Tree, class Request>
+using read_from_t = read_result_t<payload_of<Tree>, Request>;
 
 template <class P, class Tree>
 concept path_for_tree = path_for<P, children_of<Tree>>;
@@ -82,6 +98,85 @@ public:
     template <class Self>
     [[nodiscard]] auto&& children(this Self&& self) noexcept {
         return std::forward_like<Self>(self.children_);
+    }
+
+    template <class T, class Self>
+        requires detail::decodable_from<Self, T>
+    [[nodiscard]] decltype(auto) as(this Self&& self) {
+        if (auto result = detail::decode<T>(std::forward<Self>(self).payload())) {
+            return detail::unwrap(*std::move(result));
+        } else {
+            throw conversion_error(result.error());
+        }
+    }
+
+    template <class T, class Self>
+        requires detail::decodable_from<Self, T>
+    [[nodiscard]] auto as(this Self&& self, std::nullopt_t)
+        -> std::optional<detail::decoded_from_t<Self, T>> {
+        if (auto result = detail::decode<T>(std::forward<Self>(self).payload())) {
+            return *std::move(result);
+        }
+        return std::nullopt;
+    }
+
+    template <class T, class Self>
+        requires detail::decodable_from<Self, T> &&
+                 detail::is_reference_wrapper<detail::decoded_from_t<Self, T>>
+    [[nodiscard]] auto as(this Self&& self, std::nullptr_t)
+        -> std::add_pointer_t<detail::read_from_t<Self, T>> {
+        if (auto result = detail::decode<T>(std::forward<Self>(self).payload())) {
+            return std::addressof(result->get());
+        }
+        return nullptr;
+    }
+
+    template <class T, class Self, class Fallback>
+        requires detail::decodable_from<Self, T> &&
+                 detail::fallback_for<Fallback, detail::read_from_t<Self, T>>
+    [[nodiscard]] auto as(this Self&& self, Fallback&& fallback) -> detail::read_from_t<Self, T> {
+        if (auto result = detail::decode<T>(std::forward<Self>(self).payload())) {
+            return detail::unwrap(*std::move(result));
+        }
+        return std::forward<Fallback>(fallback);
+    }
+
+    template <class T, class Self, detail::path_for_tree<Self> Path>
+        requires detail::decodable_from<Self, T>
+    [[nodiscard]] decltype(auto) as(this Self&& self, Path const& p) {
+        return std::forward_like<Self>(self.at(p)).template as<T>();
+    }
+
+    template <class T, class Self, detail::path_for_tree<Self> Path, class Policy>
+        requires(!detail::path_for_tree<std::remove_cvref_t<Policy>, Self>) &&
+                requires(Self&& s, Policy&& q) {
+                    std::forward<Self>(s).template as<T>(std::forward<Policy>(q));
+                }
+    [[nodiscard]] auto as(this Self&& self, Path const& p, Policy&& policy)
+        -> decltype(std::forward<Self>(self).template as<T>(std::forward<Policy>(policy))) {
+        if (auto const found = detail::resolve(self, detail::segments_of(p))) {
+            return std::forward_like<Self>(**found).template as<T>(std::forward<Policy>(policy));
+        }
+        return std::forward<Policy>(policy);
+    }
+
+    template <class Self, class Value>
+        requires(!std::is_const_v<std::remove_reference_t<Self>>) &&
+                detail::encodable<Payload, Value>
+    auto&& put(this Self&& self, Value&& value) {
+        if (auto const result = detail::encode(self.payload_, std::forward<Value>(value));
+            !result) {
+            throw conversion_error(result.error());
+        }
+        return std::forward<Self>(self);
+    }
+
+    template <class Self, class Path, class Value>
+        requires(!std::is_const_v<std::remove_reference_t<Self>>) &&
+                std::default_initializable<Payload> && detail::creating_path_for_tree<Path, Self> &&
+                detail::encodable<Payload, Value>
+    auto&& put(this Self&& self, Path const& p, Value&& value) {
+        return std::forward<Self>(self)[p].put(std::forward<Value>(value));
     }
 
     template <class Self, detail::path_for_tree<Self> Path>

@@ -1,12 +1,19 @@
 #pragma once
 
+#include <bq/allocator.hpp>
 #include <bq/assoc_tree.hpp>
+#include <bq/codec.hpp>
+#include <bq/flexarray.hpp>
 #include <bq/tree.hpp>
+
+#include <boost/mpl/list.hpp>
 
 #include <cstddef>
 #include <iterator>
 #include <map>
 #include <memory_resource>
+#include <new>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -42,6 +49,29 @@ private:
     }
 };
 
+class switchable_resource : public std::pmr::memory_resource {
+public:
+    explicit switchable_resource(bool failing = false) noexcept : failing(failing) {}
+
+    bool failing;
+
+private:
+    void* do_allocate(std::size_t bytes, std::size_t alignment) override {
+        if (failing) {
+            throw std::bad_alloc();
+        }
+        return std::pmr::new_delete_resource()->allocate(bytes, alignment);
+    }
+
+    void do_deallocate(void* p, std::size_t bytes, std::size_t alignment) override {
+        std::pmr::new_delete_resource()->deallocate(p, bytes, alignment);
+    }
+
+    bool do_is_equal(memory_resource const& other) const noexcept override {
+        return this == &other;
+    }
+};
+
 class default_resource_scope {
 public:
     explicit default_resource_scope(std::pmr::memory_resource* resource)
@@ -54,6 +84,36 @@ public:
 
 private:
     std::pmr::memory_resource* previous_;
+};
+
+template <class T>
+class misaligned_allocator {
+public:
+    using value_type = T;
+
+    template <class U>
+    struct rebind {
+        using other = misaligned_allocator<U>;
+    };
+
+    misaligned_allocator() = default;
+
+    template <class U>
+    misaligned_allocator(misaligned_allocator<U> const&) noexcept {}
+
+    T* allocate(std::size_t n) {
+        auto* base = static_cast<std::byte*>(::operator new(n * sizeof(T) + 1));
+        return reinterpret_cast<T*>(base + 1);
+    }
+
+    void deallocate(T* p, std::size_t) noexcept {
+        ::operator delete(reinterpret_cast<std::byte*>(p) - 1);
+    }
+
+    template <class U>
+    friend bool operator==(misaligned_allocator, misaligned_allocator<U>) noexcept {
+        return true;
+    }
 };
 
 inline std::string long_text(char c) {
@@ -75,6 +135,15 @@ auto& add_child(Children& children, Args&&... args) {
 template <class Children>
 std::size_t count(Children const& children) {
     return static_cast<std::size_t>(std::distance(children.begin(), children.end()));
+}
+
+template <class Children>
+std::vector<std::string> keys_of(Children const& children) {
+    std::vector<std::string> keys;
+    for (auto const& [key, child] : children) {
+        keys.push_back(key);
+    }
+    return keys;
 }
 
 using list_tree = bq::tree<int>;
@@ -137,6 +206,40 @@ int copies_during(auto action) {
     return counted_key::copies;
 }
 
+template <class Tree, class T, class... Args>
+concept readable_as = requires(Tree&& tree, Args&&... args) {
+    std::forward<Tree>(tree).template as<T>(std::forward<Args>(args)...);
+};
+
+template <class Tree, class T, class... Path>
+constexpr bool readable_under_no_policy =
+    !readable_as<Tree, T, Path...> && !readable_as<Tree, T, Path..., std::nullopt_t> &&
+    !readable_as<Tree, T, Path..., T> && !readable_as<Tree, T, Path..., std::nullptr_t>;
+
+template <class Tree, class... Args>
+concept writable = requires(Tree&& tree, Args&&... args) {
+    std::forward<Tree>(tree).put(std::forward<Args>(args)...);
+};
+
+inline auto has_reason(bq::conversion_reason reason) {
+    return [reason](bq::conversion_error const& error) { return error.reason() == reason; };
+}
+
+template <class Tag>
+using byte_tree = bq::tree<bq::flexarray<std::byte, Tag>>;
+
+template <class Tag>
+using pmr_byte_tree = bq::tree<bq::pmr::flexarray<std::byte, Tag>>;
+
+template <class Tag>
+pmr_byte_tree<Tag> on_resource(std::pmr::memory_resource& resource) {
+    return pmr_byte_tree<Tag>(
+        bq::pmr::flexarray<std::byte, Tag>(bq::pmr::aligned_allocator<std::byte>(&resource)));
+}
+
+struct sensor_blob {};
+using payload_tags = boost::mpl::list<void, sensor_blob>;
+
 template <class Resolve>
 bool fails_with(Resolve resolve, std::size_t depth, bq::resolution_errc reason) {
     try {
@@ -148,3 +251,15 @@ bool fails_with(Resolve resolve, std::size_t depth, bq::resolution_errc reason) 
 }
 
 } // namespace bq::test
+
+template <class T>
+struct bq::allocator_traits<bq::test::misaligned_allocator<T>>
+    : std::allocator_traits<bq::test::misaligned_allocator<T>> {
+    static constexpr bool is_type_agnostic = true;
+    static constexpr std::size_t alignment = 1;
+
+    template <class U>
+    static U* rebind_pointer(T* p) noexcept {
+        return reinterpret_cast<U*>(p);
+    }
+};

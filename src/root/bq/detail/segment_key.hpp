@@ -1,5 +1,7 @@
 #pragma once
 
+#include <bq/detail/character.hpp>
+
 #include <algorithm>
 #include <concepts>
 #include <ranges>
@@ -13,33 +15,20 @@ namespace bq {
 namespace detail {
 
 template <class T>
-concept character = std::same_as<std::remove_cv_t<T>, char> ||
-                    std::same_as<std::remove_cv_t<T>, wchar_t> ||
-                    std::same_as<std::remove_cv_t<T>, char8_t> ||
-                    std::same_as<std::remove_cv_t<T>, char16_t> ||
-                    std::same_as<std::remove_cv_t<T>, char32_t>;
-
-template <class T>
-concept character_array = std::is_bounded_array_v<std::remove_reference_t<T>> &&
-                          character<std::remove_extent_t<std::remove_reference_t<T>>>;
-
-template <class T>
-concept character_pointer = std::is_pointer_v<std::remove_cvref_t<T>> &&
-                            character<std::remove_pointer_t<std::remove_cvref_t<T>>>;
-
-template <class T>
 struct segment_key {
     using type = std::decay_t<T>;
 };
 
 template <character_array T>
 struct segment_key<T> {
-    using type = std::basic_string_view<std::remove_cv_t<std::remove_extent_t<std::remove_reference_t<T>>>>;
+    using type =
+        std::basic_string_view<std::remove_cv_t<std::remove_extent_t<std::remove_reference_t<T>>>>;
 };
 
 template <character_pointer T>
 struct segment_key<T> {
-    using type = std::basic_string_view<std::remove_cv_t<std::remove_pointer_t<std::remove_cvref_t<T>>>>;
+    using type =
+        std::basic_string_view<std::remove_cv_t<std::remove_pointer_t<std::remove_cvref_t<T>>>>;
 };
 
 template <class T>

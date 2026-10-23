@@ -21,6 +21,7 @@
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -30,6 +31,7 @@ namespace {
 using bq::test::counting_resource;
 using bq::test::default_resource_scope;
 using bq::test::resource_call;
+using bq::test::switchable_resource;
 
 struct counting_default {
     static inline int constructions = 0;
@@ -70,14 +72,6 @@ struct copy_constructor_deleted {
 
 struct nontrivial_destructor {
     ~nontrivial_destructor() {}
-};
-
-class failing_resource : public std::pmr::memory_resource {
-    void* do_allocate(std::size_t, std::size_t) override { throw std::bad_alloc(); }
-    void do_deallocate(void*, std::size_t, std::size_t) override {}
-    bool do_is_equal(memory_resource const& other) const noexcept override {
-        return this == &other;
-    }
 };
 
 template <class T, bool Propagate>
@@ -479,7 +473,7 @@ BOOST_AUTO_TEST_CASE(allocator_extended_move_transfers_only_to_equal_allocator) 
 
 BOOST_AUTO_TEST_CASE(failed_copying_move_leaves_source_unchanged) {
     counting_resource resource;
-    failing_resource failing;
+    switchable_resource failing{true};
     bq::pmr::flexarray<int> source(3, 4, pmr_allocator<int>(&resource));
     int const* address = source.data();
 
@@ -580,7 +574,7 @@ BOOST_AUTO_TEST_CASE(stateless_move_assignment_transfers_allocation) {
 
 BOOST_AUTO_TEST_CASE(failed_copying_move_assignment_leaves_both_owners_unchanged) {
     counting_resource resource;
-    failing_resource failing;
+    switchable_resource failing{true};
     bq::pmr::flexarray<int> source(3, 4, pmr_allocator<int>(&resource));
     int const* address = source.data();
     bq::pmr::flexarray<int> target{pmr_allocator<int>(&failing)};
@@ -1691,8 +1685,8 @@ BOOST_AUTO_TEST_CASE(cast_error_retains_its_reason_and_names_it) {
     BOOST_TEST(std::string(size.what()) == "bq::flexarray_cast_error: incompatible_size");
     BOOST_TEST(std::string(alignment.what()) == "bq::flexarray_cast_error: insufficient_alignment");
 
-    for (auto reason : {bq::flexarray_cast_errc::unknown, static_cast<bq::flexarray_cast_errc>(7),
-                        static_cast<bq::flexarray_cast_errc>(-1)}) {
+    for (auto reason :
+         {static_cast<bq::flexarray_cast_errc>(7), static_cast<bq::flexarray_cast_errc>(-1)}) {
         bq::flexarray_cast_error error(reason);
         BOOST_TEST((error.reason() == reason));
         BOOST_TEST(std::string(error.what()) == "bq::flexarray_cast_error: unknown");
@@ -2098,7 +2092,7 @@ BOOST_AUTO_TEST_CASE(
     BOOST_TEST(odd.data() == address);
     BOOST_TEST(odd.size() == 6u);
 
-    failing_resource failing;
+    switchable_resource failing{true};
     default_resource_scope failing_scope(&failing);
     bq::pmr::flexarray<std::byte> kept(4, pmr_allocator<std::byte>(&resource));
     address = kept.data();
@@ -2161,9 +2155,10 @@ BOOST_AUTO_TEST_CASE(checked_cast_returns_the_failures_that_the_public_cast_thro
     BOOST_TEST(!alignment.has_value());
     BOOST_TEST((alignment.error().reason == bq::flexarray_cast_errc::insufficient_alignment));
 
-    failing_resource failing;
+    switchable_resource failing{true};
     default_resource_scope scope(&failing);
-    BOOST_CHECK_THROW(checked_cast<bq::pmr::flexarray<std::uint16_t>>(bytes), std::bad_alloc);
+    BOOST_CHECK_THROW(std::ignore = checked_cast<bq::pmr::flexarray<std::uint16_t>>(bytes),
+                      std::bad_alloc);
     BOOST_CHECK_THROW(bq::flexarray_cast<bq::pmr::flexarray<std::uint16_t>>(bytes), std::bad_alloc);
 }
 
