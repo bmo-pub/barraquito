@@ -1,4 +1,4 @@
-#include <bq/assoc_tree.hpp>
+#include <bq/doc.hpp>
 #include <bq/tree.hpp>
 
 #include "support.hpp"
@@ -81,7 +81,8 @@ static_assert(std::is_same_v<decltype(bq::single("a")), bq::single_segment<std::
 static_assert(std::is_same_v<decltype(bq::any(L"a")), bq::any_segment<std::wstring_view>>);
 static_assert(std::is_same_v<decltype(bq::nth(u8"a", 0)), bq::nth_key_segment<std::u8string_view>>);
 static_assert(std::is_same_v<decltype(bq::append(u"a")), bq::append_segment<std::u16string_view>>);
-static_assert(std::is_same_v<decltype(bq::prepend(U"a")), bq::prepend_segment<std::u32string_view>>);
+static_assert(
+    std::is_same_v<decltype(bq::prepend(U"a")), bq::prepend_segment<std::u32string_view>>);
 static_assert(std::is_same_v<decltype(bq::single(std::declval<char*>())),
                              bq::single_segment<std::string_view>>);
 static_assert(std::is_same_v<decltype(bq::single(std::declval<wchar_t const* const&>())),
@@ -94,8 +95,8 @@ static_assert(std::is_same_v<decltype(bq::single(std::declval<std::string&>())),
                              bq::single_segment<std::string>>);
 static_assert(std::is_same_v<decltype(bq::single(std::declval<signed char const*>())),
                              bq::single_segment<signed char const*>>);
-static_assert(std::is_same_v<decltype(bq::single(std::declval<int (&)[2]>())),
-                             bq::single_segment<int*>>);
+static_assert(
+    std::is_same_v<decltype(bq::single(std::declval<int (&)[2]>())), bq::single_segment<int*>>);
 static_assert(std::is_same_v<decltype(bq::any(std::string("a"))), bq::any_segment<std::string>>);
 static_assert(std::is_same_v<decltype(bq::nth(std::cref(std::declval<std::string const&>()), 1)),
                              bq::nth_key_segment<std::reference_wrapper<std::string const>>>);
@@ -159,17 +160,19 @@ static_assert(
     resolvable<config_tree const, bq::path<bq::nth_segment, bq::nth_key_segment<char const*>>>);
 static_assert(!resolvable<list_tree, int>);
 static_assert(!resolvable<list_tree, std::tuple<bq::nth_segment>>);
-static_assert(
-    !resolvable<config_tree, std::tuple<bq::any_segment<char const*>, bq::nth_segment>>);
+static_assert(!resolvable<config_tree, std::tuple<bq::any_segment<char const*>, bq::nth_segment>>);
 static_assert(resolvable<flat_tree const, bq::nth_key_segment<char const*>>);
-static_assert(resolvable<map_tree const, bq::path<bq::any_segment<std::string_view>,
-                                                  bq::single_segment<std::string_view>>>);
-static_assert(resolvable<config_tree const, bq::path<bq::any_segment<std::string_view>,
-                                                     bq::single_segment<std::string_view>,
-                                                     bq::nth_key_segment<std::string_view>>>);
-static_assert(resolvable<flat_tree const, bq::path<bq::any_segment<std::string_view>,
-                                                   bq::single_segment<std::string_view>,
-                                                   bq::nth_key_segment<std::string_view>>>);
+static_assert(
+    resolvable<map_tree const,
+               bq::path<bq::any_segment<std::string_view>, bq::single_segment<std::string_view>>>);
+static_assert(
+    resolvable<config_tree const,
+               bq::path<bq::any_segment<std::string_view>, bq::single_segment<std::string_view>,
+                        bq::nth_key_segment<std::string_view>>>);
+static_assert(
+    resolvable<flat_tree const,
+               bq::path<bq::any_segment<std::string_view>, bq::single_segment<std::string_view>,
+                        bq::nth_key_segment<std::string_view>>>);
 
 template <class... Segments>
 concept nameable_path = requires { typename bq::path<Segments...>; };
@@ -215,8 +218,10 @@ BOOST_AUTO_TEST_CASE(a_path_resolves_one_segment_per_level) {
 
 BOOST_AUTO_TEST_CASE(an_index_outside_the_children_throws_out_of_range_at_its_depth) {
     auto root = make_list_sample();
-    BOOST_TEST(fails_with([&] { (void)root.at(bq::nth(3)); }, 0, bq::resolution_errc::out_of_range));
-    BOOST_TEST(fails_with([&] { (void)root.at(bq::nth(-4)); }, 0, bq::resolution_errc::out_of_range));
+    BOOST_TEST(
+        fails_with([&] { (void)root.at(bq::nth(3)); }, 0, bq::resolution_errc::out_of_range));
+    BOOST_TEST(
+        fails_with([&] { (void)root.at(bq::nth(-4)); }, 0, bq::resolution_errc::out_of_range));
     BOOST_TEST(fails_with([&] { (void)root.at(bq::nth(1) / bq::nth(2)); }, 1,
                           bq::resolution_errc::out_of_range));
     BOOST_TEST(fails_with([&] { (void)root.at(bq::nth(0) / bq::nth(0)); }, 1,
@@ -289,7 +294,8 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(single_resolves_the_only_entry_with_a_key, Tree, c
 BOOST_AUTO_TEST_CASE(single_works_on_unique_key_children) {
     auto root = make_map_sample();
     BOOST_TEST(root.at(bq::single("net") / bq::single("timeout")).payload() == 30);
-    BOOST_TEST(fails_with([&] { (void)root.at(bq::single("dns")); }, 0, bq::resolution_errc::missing));
+    BOOST_TEST(
+        fails_with([&] { (void)root.at(bq::single("dns")); }, 0, bq::resolution_errc::missing));
 }
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(nth_with_a_key_counts_duplicates_in_sequence_order, Tree,
@@ -310,18 +316,18 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(nth_with_a_key_reports_missing_keys_and_bad_indice
                               config_trees) {
     auto const root = make_config_sample<Tree>();
     for (std::ptrdiff_t const index : {0, -1, 1, -2}) {
-        BOOST_TEST(
-            fails_with([&] { (void)root.at(bq::nth("dns", index)); }, 0, bq::resolution_errc::missing));
+        BOOST_TEST(fails_with([&] { (void)root.at(bq::nth("dns", index)); }, 0,
+                              bq::resolution_errc::missing));
     }
-    BOOST_TEST(
-        fails_with([&] { (void)root.at(bq::nth("item", 3)); }, 0, bq::resolution_errc::out_of_range));
-    BOOST_TEST(
-        fails_with([&] { (void)root.at(bq::nth("item", -4)); }, 0, bq::resolution_errc::out_of_range));
+    BOOST_TEST(fails_with([&] { (void)root.at(bq::nth("item", 3)); }, 0,
+                          bq::resolution_errc::out_of_range));
+    BOOST_TEST(fails_with([&] { (void)root.at(bq::nth("item", -4)); }, 0,
+                          bq::resolution_errc::out_of_range));
     auto const lowest = std::numeric_limits<std::ptrdiff_t>::min();
     BOOST_TEST(fails_with([&] { (void)root.at(bq::nth("item", lowest)); }, 0,
                           bq::resolution_errc::out_of_range));
-    BOOST_TEST(
-        fails_with([&] { (void)root.at(bq::nth("dns", lowest)); }, 0, bq::resolution_errc::missing));
+    BOOST_TEST(fails_with([&] { (void)root.at(bq::nth("dns", lowest)); }, 0,
+                          bq::resolution_errc::missing));
     BOOST_TEST(fails_with([&] { (void)root.at(bq::nth("net", 0) / bq::nth("timeout", 1)); }, 1,
                           bq::resolution_errc::out_of_range));
 }
@@ -339,7 +345,8 @@ BOOST_AUTO_TEST_CASE(nth_with_a_key_indexes_into_sorted_duplicates) {
         BOOST_TEST(fails_with([&] { (void)root.at(bq::nth("item", index)); }, 0,
                               bq::resolution_errc::out_of_range));
     }
-    BOOST_TEST(fails_with([&] { (void)root.at(bq::nth("dns", 0)); }, 0, bq::resolution_errc::missing));
+    BOOST_TEST(
+        fails_with([&] { (void)root.at(bq::nth("dns", 0)); }, 0, bq::resolution_errc::missing));
 }
 
 BOOST_AUTO_TEST_CASE(a_named_constant_path_resolves_with_heterogeneous_keys) {

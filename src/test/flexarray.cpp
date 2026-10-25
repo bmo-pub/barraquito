@@ -742,8 +742,7 @@ BOOST_AUTO_TEST_CASE(swap_exchanges_storage_and_propagating_allocators) {
     BOOST_TEST((elements(a) == std::vector<int>{1, 1}));
     static_assert(std::is_nothrow_swappable_v<bq::pmr::flexarray<int>>);
     static_assert(!std::allocator_traits<pmr_allocator<int>>::is_always_equal::value);
-    static_assert(
-        !std::allocator_traits<pmr_allocator<int>>::propagate_on_container_swap::value);
+    static_assert(!std::allocator_traits<pmr_allocator<int>>::propagate_on_container_swap::value);
     BOOST_TEST(resource.allocations.size() == 2u);
 
     counting_resource left_resource;
@@ -836,7 +835,7 @@ BOOST_AUTO_TEST_CASE(same_tag_owners_compare_elementwise_across_types_and_alloca
     counting_resource resource;
     bq::flexarray<int, position> ints(std::from_range, std::vector<int>{1, 2});
     bq::pmr::flexarray<long, position> longs(std::from_range, std::vector<long>{1, 2},
-                                            pmr_allocator<long>(&resource));
+                                             pmr_allocator<long>(&resource));
     BOOST_TEST((ints == longs));
     BOOST_TEST((longs == ints));
     longs[1] = 3;
@@ -996,7 +995,8 @@ BOOST_AUTO_TEST_CASE(raw_pointer_owners_have_no_representation_overhead) {
 BOOST_AUTO_TEST_CASE(supports_uses_allocator_construction_and_pmr_containers) {
     counting_resource resource;
     counting_resource other_resource;
-    static_assert(std::uses_allocator_v<bq::pmr::flexarray<int>, std::pmr::polymorphic_allocator<>>);
+    static_assert(
+        std::uses_allocator_v<bq::pmr::flexarray<int>, std::pmr::polymorphic_allocator<>>);
 
     auto sized = std::make_obj_using_allocator<bq::pmr::flexarray<int>>(
         std::pmr::polymorphic_allocator<>(&resource), 3, 7);
@@ -1034,7 +1034,7 @@ BOOST_AUTO_TEST_SUITE(flexarray_view)
 
 BOOST_AUTO_TEST_CASE(borrows_owner_elements_with_span_like_access) {
     bq::flexarray<std::uint16_t, position> owner(std::from_range,
-                                                std::vector<std::uint16_t>{1, 2, 3});
+                                                 std::vector<std::uint16_t>{1, 2, 3});
     bq::flexarray_view<std::uint16_t, position> view = owner;
     BOOST_TEST(view.data() == owner.data());
     BOOST_TEST(view.size() == 3u);
@@ -1217,7 +1217,8 @@ BOOST_AUTO_TEST_CASE(explicit_range_construction_attaches_tags_only_to_untagged_
     static_assert(!std::is_constructible_v<view, bq::flexarray<int>>);
     static_assert(!std::is_constructible_v<view, bq::flexarray<int, normal>&>);
     static_assert(!std::is_constructible_v<view, bq::flexarray_view<int, normal>>);
-    static_assert(!std::is_constructible_v<bq::flexarray_view<int>, bq::flexarray_view<int, normal>>);
+    static_assert(
+        !std::is_constructible_v<bq::flexarray_view<int>, bq::flexarray_view<int, normal>>);
     static_assert(!std::is_constructible_v<view, std::vector<int> const&>);
     static_assert(!std::is_constructible_v<view, std::vector<long>&>);
     static_assert(!std::is_constructible_v<view, std::list<int>&>);
@@ -1227,7 +1228,7 @@ BOOST_AUTO_TEST_CASE(explicit_range_construction_attaches_tags_only_to_untagged_
 BOOST_AUTO_TEST_CASE(same_tag_equality_spans_owners_and_views) {
     counting_resource resource;
     bq::pmr::flexarray<long, position> owner(std::from_range, std::vector<long>{1, 2, 3},
-                                            pmr_allocator<long>(&resource));
+                                             pmr_allocator<long>(&resource));
     std::vector<int> ints{2, 3};
     bq::flexarray_view<int const, position> view(ints);
     bq::flexarray_view<long, position> owner_view = owner;
@@ -1254,7 +1255,7 @@ BOOST_AUTO_TEST_SUITE(flexarray_ref)
 BOOST_AUTO_TEST_CASE(observes_the_referenced_owner) {
     counting_resource resource;
     bq::pmr::flexarray<int, position> owner(std::from_range, std::vector<int>{1, 2, 3},
-                                           pmr_allocator<int>(&resource));
+                                            pmr_allocator<int>(&resource));
     bq::pmr::flexarray_ref<int, position> ref(owner);
     static_assert(std::same_as<decltype(ref)::value_type, int>);
     static_assert(std::same_as<decltype(ref)::tag_type, position>);
@@ -1285,7 +1286,7 @@ std::pair<std::size_t, std::size_t> sizes_around_resize(Owner& owner, Ref ref, s
 BOOST_AUTO_TEST_CASE(structural_mutation_updates_the_actual_owner) {
     counting_resource resource;
     bq::pmr::flexarray<int, position> owner(std::from_range, std::vector<int>{1, 2, 3},
-                                           pmr_allocator<int>(&resource));
+                                            pmr_allocator<int>(&resource));
     bq::pmr::flexarray_ref<int, position> ref(owner);
 
     BOOST_TEST((sizes_around_resize(owner, ref, 5) == std::pair<std::size_t, std::size_t>(3, 5)));
@@ -1311,7 +1312,7 @@ BOOST_AUTO_TEST_CASE(structural_mutation_updates_the_actual_owner) {
 BOOST_AUTO_TEST_CASE(assignment_through_a_ref_copies_elements_into_the_owner) {
     counting_resource resource;
     bq::pmr::flexarray<int, position> owner(std::from_range, std::vector<int>{1, 2, 3},
-                                           pmr_allocator<int>(&resource));
+                                            pmr_allocator<int>(&resource));
     bq::pmr::flexarray_ref<int, position> ref(owner);
     auto const* const original = owner.data();
 
@@ -1398,7 +1399,7 @@ BOOST_AUTO_TEST_CASE(explicit_move_extracts_a_genuine_owner) {
     counting_resource resource;
     {
         bq::pmr::flexarray<int, position> owner(std::from_range, std::vector<int>{1, 2, 3},
-                                               pmr_allocator<int>(&resource));
+                                                pmr_allocator<int>(&resource));
         auto const* const address = owner.data();
         bq::pmr::flexarray_ref<int, position> ref(owner);
 
@@ -1592,7 +1593,7 @@ BOOST_AUTO_TEST_CASE(converts_to_same_tag_views_and_ranges) {
 BOOST_AUTO_TEST_CASE(same_tag_equality_spans_refs_owners_and_views) {
     counting_resource resource;
     bq::pmr::flexarray<long, position> longs(std::from_range, std::vector<long>{1, 2},
-                                            pmr_allocator<long>(&resource));
+                                             pmr_allocator<long>(&resource));
     bq::flexarray<int, position> ints(std::from_range, std::vector<int>{1, 2});
     bq::pmr::flexarray_ref<long, position> long_ref(longs);
     bq::flexarray_ref<int const, position> int_ref(ints);

@@ -56,7 +56,7 @@ as `bq::tree` children:
 struct node { bq::ordered_multimap<std::string, node> children; };
 ```
 
-For a `bq::tree` with `ordered_multimap` children, use `bq::assoc_tree` (see `assoc_tree.md`).
+For a `bq::tree` with `ordered_multimap` children, use `bq::assoc_tree` (see `doc.md`).
 
 ## Stability
 

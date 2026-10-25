@@ -1,29 +1,50 @@
-#include <bq/assoc_tree.hpp>
+#include <bq/doc.hpp>
 
 #include "support.hpp"
 
 #include <boost/test/unit_test.hpp>
 
+#include <cstddef>
 #include <memory>
 #include <memory_resource>
+#include <optional>
 #include <ranges>
 #include <string>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 
 namespace {
 
+using namespace std::string_view_literals;
+
+using pmr_doc = bq::pmr::basic_doc<16>;
+
+static_assert(
+    std::is_same_v<bq::pmr::basic_doc<4>, bq::basic_doc<std::pmr::polymorphic_allocator<>, 4>>);
+static_assert(std::is_same_v<bq::doc, bq::assoc_tree<std::string, bq::flexarray<std::byte>,
+                                                     bq::doc::children_type::hasher,
+                                                     bq::doc::children_type::key_equal>>);
+static_assert(std::is_same_v<pmr_doc,
+                             bq::pmr::assoc_tree<std::pmr::string, bq::pmr::flexarray<std::byte>,
+                                                 pmr_doc::children_type::hasher,
+                                                 pmr_doc::children_type::key_equal>>);
+static_assert(std::is_same_v<bq::doc::children_type::mapped_type, bq::doc>);
+static_assert(std::is_same_v<pmr_doc::children_type::mapped_type, pmr_doc>);
+static_assert(std::is_nothrow_move_constructible_v<bq::doc>);
+static_assert(std::uses_allocator_v<pmr_doc, std::pmr::polymorphic_allocator<>>);
+
 using config_tree = bq::assoc_tree<std::string, int>;
 using pmr_config_tree = bq::pmr::assoc_tree<std::pmr::string, std::pmr::string>;
 
-static_assert(std::is_same_v<config_tree::children_type,
-                             bq::ordered_multimap<std::string, config_tree>>);
+static_assert(
+    std::is_same_v<config_tree::children_type, bq::ordered_multimap<std::string, config_tree>>);
 static_assert(std::is_same_v<bq::assoc_forest<std::string, int>, config_tree::children_type>);
 static_assert(std::is_same_v<bq::pmr::assoc_forest<std::pmr::string, std::pmr::string>,
                              pmr_config_tree::children_type>);
-static_assert(std::is_same_v<pmr_config_tree::children_type::allocator_type,
-                             std::pmr::polymorphic_allocator<
-                                 std::pair<std::pmr::string const, pmr_config_tree>>>);
+static_assert(std::is_same_v<
+              pmr_config_tree::children_type::allocator_type,
+              std::pmr::polymorphic_allocator<std::pair<std::pmr::string const, pmr_config_tree>>>);
 
 struct length_hash {
     std::size_t operator()(std::string const& key) const noexcept { return key.size(); }
@@ -31,16 +52,14 @@ struct length_hash {
 
 using tuned_tree = bq::assoc_tree<std::string, int, length_hash, std::equal_to<std::string>,
                                   std::allocator<void>, 4>;
-static_assert(std::is_same_v<tuned_tree::children_type,
-                             bq::ordered_multimap<std::string, tuned_tree, length_hash,
-                                                  std::equal_to<std::string>,
-                                                  std::allocator<std::pair<std::string const,
-                                                                           tuned_tree>>,
-                                                  4>>);
-static_assert(std::is_same_v<bq::pmr::assoc_tree<std::string, int, length_hash,
-                                                 std::equal_to<std::string>, 4>,
-                             bq::assoc_tree<std::string, int, length_hash, std::equal_to<std::string>,
-                                            std::pmr::polymorphic_allocator<>, 4>>);
+static_assert(std::is_same_v<
+              tuned_tree::children_type,
+              bq::ordered_multimap<std::string, tuned_tree, length_hash, std::equal_to<std::string>,
+                                   std::allocator<std::pair<std::string const, tuned_tree>>, 4>>);
+static_assert(std::is_same_v<
+              bq::pmr::assoc_tree<std::string, int, length_hash, std::equal_to<std::string>, 4>,
+              bq::assoc_tree<std::string, int, length_hash, std::equal_to<std::string>,
+                             std::pmr::polymorphic_allocator<>, 4>>);
 
 static_assert(std::is_nothrow_move_constructible_v<config_tree>);
 static_assert(std::is_nothrow_move_constructible_v<pmr_config_tree>);
@@ -57,6 +76,64 @@ config_tree make_sample() {
 }
 
 } // namespace
+
+BOOST_AUTO_TEST_SUITE(doc)
+
+BOOST_AUTO_TEST_CASE(payload_round_trips_at_a_path) {
+    bq::doc root;
+    root[bq::single("server"sv) / bq::single("port"sv)].put(8080);
+    root.put(bq::single("name"sv), "barraquito");
+    BOOST_TEST(root.as<int>(bq::single("server"sv) / bq::single("port"sv)) == 8080);
+    BOOST_TEST(root.as<std::string>(bq::single("name"sv)) == "barraquito");
+    BOOST_TEST(root.as<int>(bq::locator("server/port")) == 8080);
+    BOOST_TEST(!root.as<int>(bq::single("name"sv), std::nullopt).has_value());
+}
+
+BOOST_AUTO_TEST_CASE(sub_documents_are_documents) {
+    bq::doc root;
+    root.put(bq::single("server"sv) / bq::single("port"sv), 8080);
+    bq::doc& server = root.at(bq::single("server"sv));
+    BOOST_TEST(server.as<int>(bq::single("port"sv)) == 8080);
+    bq::doc const copy = server;
+    BOOST_TEST(copy.as<int>(bq::single("port"sv)) == 8080);
+}
+
+BOOST_AUTO_TEST_CASE(children_may_share_a_key) {
+    bq::doc root;
+    root.put(bq::append("item"sv), 1);
+    root.put(bq::append("item"sv), 2);
+    BOOST_TEST(root.children().count("item") == 2u);
+    BOOST_TEST(root.as<int>(bq::nth("item", -1)) == 2);
+}
+
+BOOST_AUTO_TEST_CASE(arena_reaches_keys_and_payloads) {
+    bq::test::counting_resource arena;
+    pmr_doc root(&arena);
+    root.put(bq::single("a long key that does not fit in a small string"sv), 42);
+    auto const used = arena.live();
+    BOOST_TEST(used >= 3u);
+    BOOST_TEST(root.as<int>(bq::single("a long key that does not fit in a small string"sv)) == 42);
+    auto const& [key, child] = root.children()[0];
+    BOOST_TEST((key.get_allocator().resource() == &arena));
+    BOOST_TEST((child.payload().get_allocator().resource() == &arena));
+}
+
+BOOST_AUTO_TEST_CASE(lookup_by_text_does_not_allocate) {
+    auto const long_key = bq::test::long_text('k');
+    std::pmr::monotonic_buffer_resource arena;
+    pmr_doc root(&arena);
+    root.put(bq::single(std::string_view(long_key)) / bq::single("port"sv), 8080);
+
+    bq::test::counting_resource fallback;
+    bq::test::default_resource_scope const scope(&fallback);
+    BOOST_TEST(root.children().contains(std::string_view(long_key)));
+    BOOST_TEST(root.children().count(long_key) == 1u);
+    BOOST_TEST(root.as<int>(bq::single(std::string_view(long_key)) / bq::single("port"sv)) == 8080);
+    BOOST_TEST(root.as<int>(bq::locator(long_key + "/port")) == 8080);
+    BOOST_TEST(fallback.allocations.empty());
+}
+
+BOOST_AUTO_TEST_SUITE_END()
 
 BOOST_AUTO_TEST_SUITE(assoc_tree)
 
@@ -108,14 +185,14 @@ BOOST_AUTO_TEST_SUITE(assoc_tree_allocator)
 BOOST_AUTO_TEST_CASE(memory_resource_reaches_keys_payloads_and_nested_entries) {
     bq::test::counting_resource arena;
     pmr_config_tree root(bq::test::long_text('r').c_str(), &arena);
-    auto& child = root.children()
-                      .emplace_back(bq::test::long_text('k').c_str(),
-                                    bq::test::long_text('v').c_str())
-                      .second;
-    auto& grandchild = child.children()
-                           .emplace_back(bq::test::long_text('x').c_str(),
-                                         bq::test::long_text('y').c_str())
-                           .second;
+    auto& child =
+        root.children()
+            .emplace_back(bq::test::long_text('k').c_str(), bq::test::long_text('v').c_str())
+            .second;
+    auto& grandchild =
+        child.children()
+            .emplace_back(bq::test::long_text('x').c_str(), bq::test::long_text('y').c_str())
+            .second;
 
     BOOST_TEST(root.get_allocator().resource() == &arena);
     BOOST_TEST(root.payload().get_allocator().resource() == &arena);

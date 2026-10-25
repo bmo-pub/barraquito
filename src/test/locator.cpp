@@ -1,4 +1,4 @@
-#include <bq/assoc_tree.hpp>
+#include <bq/doc.hpp>
 #include <bq/ordered_multimap.hpp>
 #include <bq/segment/locator.hpp>
 #include <bq/tree.hpp>
@@ -107,10 +107,10 @@ static_assert(std::is_same_v<decltype(bq::locator(std::declval<std::string_view>
 static_assert(std::is_same_v<decltype(bq::locator(std::declval<std::string&>())), owned_text>);
 static_assert(std::is_same_v<decltype(bq::locator(std::declval<std::string>())), owned_text>);
 static_assert(std::is_same_v<decltype(bq::locator(L"a")), wide_text>);
-static_assert(std::is_same_v<decltype(bq::locator(u8"a")),
-                             bq::locator_segment<std::u8string_view>>);
-static_assert(std::is_same_v<decltype(bq::locator(std::u32string())),
-                             bq::locator_segment<std::u32string>>);
+static_assert(
+    std::is_same_v<decltype(bq::locator(u8"a")), bq::locator_segment<std::u8string_view>>);
+static_assert(
+    std::is_same_v<decltype(bq::locator(std::u32string())), bq::locator_segment<std::u32string>>);
 static_assert(std::is_same_v<decltype(bq::locator(std::declval<std::pmr::u16string const&>())),
                              bq::locator_segment<std::pmr::u16string>>);
 static_assert(!locatable<int>);
@@ -157,7 +157,9 @@ BOOST_AUTO_TEST_CASE(selection_operators_delegate_to_the_typed_segments) {
 BOOST_AUTO_TEST_CASE(malformed_components_throw_a_syntax_error_at_their_offset) {
     static_assert(std::is_base_of_v<std::invalid_argument, bq::locator_syntax_error>);
     auto root = make_config_sample();
-    auto const at = [&](std::string_view text) { return [&root, text] { (void)root.at(bq::locator(text)); }; };
+    auto const at = [&](std::string_view text) {
+        return [&root, text] { (void)root.at(bq::locator(text)); };
+    };
     BOOST_TEST(syntax_error_at(at("$"), 1));
     BOOST_TEST(syntax_error_at(at("$-"), 2));
     BOOST_TEST(syntax_error_at(at("net/$+1"), 5));
@@ -177,7 +179,9 @@ BOOST_AUTO_TEST_CASE(malformed_components_throw_a_syntax_error_at_their_offset) 
 
 BOOST_AUTO_TEST_CASE(indices_cover_the_signed_range_and_reject_overflow) {
     auto root = make_config_sample();
-    auto const at = [&](std::string_view text) { return [&root, text] { (void)root.at(bq::locator(text)); }; };
+    auto const at = [&](std::string_view text) {
+        return [&root, text] { (void)root.at(bq::locator(text)); };
+    };
     BOOST_TEST(fails_with(at("$9223372036854775807"), 0, bq::resolution_errc::out_of_range));
     BOOST_TEST(fails_with(at("$-9223372036854775808"), 0, bq::resolution_errc::out_of_range));
     BOOST_TEST(fails_with(at("item#-9223372036854775808"), 0, bq::resolution_errc::out_of_range));
@@ -198,7 +202,9 @@ BOOST_AUTO_TEST_CASE(escaped_keys_are_decoded_once_after_operators_are_recognize
     BOOST_TEST(root.at(bq::locator("~20")).payload() == 3);
     BOOST_TEST(root.at(bq::locator("x~3y#1")).payload() == 6);
     BOOST_TEST(root.at(bq::locator("~0")).payload() == 5);
-    auto const at = [&](std::string_view text) { return [&root, text] { (void)root.at(bq::locator(text)); }; };
+    auto const at = [&](std::string_view text) {
+        return [&root, text] { (void)root.at(bq::locator(text)); };
+    };
     BOOST_TEST(syntax_error_at(at("a~"), 1));
     BOOST_TEST(syntax_error_at(at("ab~4"), 2));
     BOOST_TEST(syntax_error_at(at("~x#0"), 0));
@@ -218,22 +224,26 @@ BOOST_AUTO_TEST_CASE(empty_components_select_empty_keys_and_never_the_tree_itsel
     BOOST_TEST(root.at(bq::locator("net/#1")).payload() == 6);
     BOOST_TEST(root.at(bq::locator("net/#-2")).payload() == 5);
     BOOST_TEST(&root.at(bq::locator("net/#")) == &root.at(bq::single("net") / bq::any("")));
-    BOOST_TEST(fails_with([&] { (void)root.at(bq::locator("net/")); }, 1,
-                          bq::resolution_errc::ambiguous));
+    BOOST_TEST(
+        fails_with([&] { (void)root.at(bq::locator("net/")); }, 1, bq::resolution_errc::ambiguous));
     BOOST_TEST(fails_with([&] { (void)root.at(bq::locator("net//")); }, 1,
                           bq::resolution_errc::ambiguous));
-    BOOST_TEST(fails_with([&] { (void)net.at(bq::locator("")); }, 0, bq::resolution_errc::ambiguous));
+    BOOST_TEST(
+        fails_with([&] { (void)net.at(bq::locator("")); }, 0, bq::resolution_errc::ambiguous));
 }
 
 BOOST_AUTO_TEST_CASE(locators_compose_with_typed_segments_paths_and_other_locators) {
     using namespace std::string_view_literals;
     auto root = make_chain_sample();
-    BOOST_TEST(root.at(bq::single("a"sv) / bq::locator("b/c"sv) / bq::single("d"sv)).payload() == 4);
+    BOOST_TEST(root.at(bq::single("a"sv) / bq::locator("b/c"sv) / bq::single("d"sv)).payload() ==
+               4);
     BOOST_TEST(root.at(bq::locator("a/b") / bq::single("c")).payload() == 3);
     BOOST_TEST(root.at(bq::locator("a") / bq::locator("b/c") / bq::locator("d")).payload() == 4);
-    BOOST_TEST(root.at((bq::single("a") / bq::locator("b")) / (bq::locator("c") / bq::nth(0)))
-                   .payload() == 4);
-    BOOST_TEST(root.at(bq::path{bq::locator("a"), bq::any("b"), bq::locator("c/d")}).payload() == 4);
+    BOOST_TEST(
+        root.at((bq::single("a") / bq::locator("b")) / (bq::locator("c") / bq::nth(0))).payload() ==
+        4);
+    BOOST_TEST(root.at(bq::path{bq::locator("a"), bq::any("b"), bq::locator("c/d")}).payload() ==
+               4);
 }
 
 BOOST_AUTO_TEST_CASE(failure_depth_counts_segments_as_in_the_equivalent_typed_path) {
@@ -258,8 +268,8 @@ BOOST_AUTO_TEST_CASE(find_returns_null_or_the_fallback_but_throws_on_syntax_erro
     BOOST_TEST(root.find(bq::locator("a/b/c")) == &root.at(bq::locator("a/b/c")));
     BOOST_TEST(root.find(bq::locator("a/x")) == nullptr);
     BOOST_TEST(root.find(bq::locator("a/x"), &fallback) == &fallback);
-    static_assert(std::is_same_v<decltype(std::as_const(root).find(bq::locator("a"))),
-                                 config_tree const*>);
+    static_assert(
+        std::is_same_v<decltype(std::as_const(root).find(bq::locator("a"))), config_tree const*>);
     BOOST_TEST(syntax_error_at([&] { (void)root.find(bq::locator("a/b#x")); }, 4));
     BOOST_TEST(root.find(bq::locator("x/b#x")) == nullptr);
 }
@@ -307,7 +317,8 @@ BOOST_AUTO_TEST_CASE(erase_with_malformed_text_removes_nothing) {
     auto const original = root;
     BOOST_TEST(syntax_error_at([&] { (void)root.erase(bq::locator("a/b#x")); }, 4));
     BOOST_TEST(syntax_error_at([&] { (void)root.erase(bq::locator("a/b/$")); }, 5));
-    BOOST_TEST(syntax_error_at([&] { (void)root.erase(bq::locator("a/b") / bq::locator("c~")); }, 1));
+    BOOST_TEST(
+        syntax_error_at([&] { (void)root.erase(bq::locator("a/b") / bq::locator("c~")); }, 1));
     BOOST_TEST((root == original));
     BOOST_TEST(!root.erase(bq::locator("x/$")));
 }
@@ -315,12 +326,14 @@ BOOST_AUTO_TEST_CASE(erase_with_malformed_text_removes_nothing) {
 BOOST_AUTO_TEST_CASE(subscript_resolves_or_creates_through_locators) {
     auto root = make_chain_sample();
     root[bq::locator("a/b/c/d")].payload() = 40;
-    BOOST_TEST(root.at(bq::single("a") / bq::single("b") / bq::single("c") / bq::single("d"))
-                   .payload() == 40);
+    BOOST_TEST(
+        root.at(bq::single("a") / bq::single("b") / bq::single("c") / bq::single("d")).payload() ==
+        40);
     root[bq::locator("a/b/x/y")].payload() = 7;
     BOOST_TEST(root.at(bq::locator("a/b")).children().size() == 2);
-    BOOST_TEST(root.at(bq::single("a") / bq::single("b") / bq::single("x") / bq::single("y"))
-                   .payload() == 7);
+    BOOST_TEST(
+        root.at(bq::single("a") / bq::single("b") / bq::single("x") / bq::single("y")).payload() ==
+        7);
     root[bq::locator("new~1key#") / bq::single("leaf")].payload() = 8;
     BOOST_TEST(root.at(bq::single("new/key") / bq::single("leaf")).payload() == 8);
     root[bq::single("p") / bq::locator("q") / bq::locator("") / bq::locator("r")].payload() = 9;
@@ -342,12 +355,14 @@ BOOST_AUTO_TEST_CASE(typed_creating_segments_compose_with_locators) {
 BOOST_AUTO_TEST_CASE(indexed_components_never_create_and_report_their_depth) {
     auto root = make_chain_sample();
     auto const original = root;
-    BOOST_TEST(fails_with([&] { root[bq::locator("a/b/z/q#0")]; }, 3, bq::resolution_errc::missing));
+    BOOST_TEST(
+        fails_with([&] { root[bq::locator("a/b/z/q#0")]; }, 3, bq::resolution_errc::missing));
     BOOST_TEST(fails_with([&] { root[bq::locator("a/z") / bq::locator("y/$0")]; }, 3,
                           bq::resolution_errc::out_of_range));
-    BOOST_TEST(fails_with([&] { root[bq::locator("a/b/$1")]; }, 2, bq::resolution_errc::out_of_range));
-    BOOST_TEST(fails_with([&] { root[bq::locator("a/b/c#2/x")]; }, 2,
-                          bq::resolution_errc::out_of_range));
+    BOOST_TEST(
+        fails_with([&] { root[bq::locator("a/b/$1")]; }, 2, bq::resolution_errc::out_of_range));
+    BOOST_TEST(
+        fails_with([&] { root[bq::locator("a/b/c#2/x")]; }, 2, bq::resolution_errc::out_of_range));
     BOOST_TEST((root == original));
 }
 
@@ -390,8 +405,8 @@ BOOST_AUTO_TEST_CASE(creation_reports_wide_syntax_errors_and_leaves_the_tree_unc
 BOOST_AUTO_TEST_CASE(creation_stops_at_an_indexed_miss_before_later_malformed_text) {
     auto root = make_chain_sample();
     auto const original = root;
-    BOOST_TEST(fails_with([&] { root[bq::locator("a/b/$5/k~9")]; }, 2,
-                          bq::resolution_errc::out_of_range));
+    BOOST_TEST(
+        fails_with([&] { root[bq::locator("a/b/$5/k~9")]; }, 2, bq::resolution_errc::out_of_range));
     BOOST_TEST(syntax_error_at([&] { root[bq::locator("a/b/$0/k~9")]; }, 8));
     BOOST_TEST((root == original));
 }
@@ -400,8 +415,7 @@ BOOST_AUTO_TEST_CASE(every_character_type_keeps_non_syntax_code_units) {
     check_character_type<char>("caf\xC3\xA9~1x/k~3#1", "caf\xC3\xA9/x", "k#");
     check_character_type<wchar_t>(L"\u00E9t\u00E9~0/\u4E2D#-1", L"\u00E9t\u00E9~", L"\u4E2D");
     check_character_type<char8_t>(u8"caf\u00E9~2/~3#1", u8"caf\u00E9$", u8"#");
-    check_character_type<char16_t>(u"\U0001F600ab/\U0001F600#1", u"\U0001F600ab",
-                                   u"\U0001F600");
+    check_character_type<char16_t>(u"\U0001F600ab/\U0001F600#1", u"\U0001F600ab", u"\U0001F600");
     check_character_type<char32_t>(U"\U0001F600ab/k\u0301#1", U"\U0001F600ab", U"k\u0301");
     bq::assoc_tree<std::u32string, int> wide;
     BOOST_TEST(syntax_error_at([&] { (void)wide.find(bq::locator(U"\u00E9~9")); }, 1));

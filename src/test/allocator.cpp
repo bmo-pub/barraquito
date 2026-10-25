@@ -691,9 +691,8 @@ BOOST_AUTO_TEST_CASE(byte_rebind_outside_the_family_is_rejected) {
         !bq::type_agnostic_allocator<probe_allocator<std::uint32_t, byte_alignment_differs>>);
     static_assert(
         !bq::type_agnostic_allocator<probe_allocator<std::uint32_t, no_rebind_conversion>>);
-    static_assert(
-        bq::detail::allocator::type_agnostic_instance<probe_allocator<std::uint32_t,
-                                                                      no_rebind_conversion>>);
+    static_assert(bq::detail::allocator::type_agnostic_instance<
+                  probe_allocator<std::uint32_t, no_rebind_conversion>>);
     static_assert(!bq::type_agnostic_allocator<one_way_allocator<std::uint32_t>>);
     static_assert(bq::type_agnostic_allocator<probe_allocator<std::byte, well_formed>>);
 }

@@ -1,4 +1,4 @@
-#include <bq/assoc_tree.hpp>
+#include <bq/doc.hpp>
 #include <bq/ordered_multimap.hpp>
 #include <bq/tree.hpp>
 
@@ -154,13 +154,22 @@ static_assert(!subscriptable<list_tree const&, bq::nth_segment>);
 static_assert(!subscriptable<map_tree const&, bq::any_segment<char const*>>);
 static_assert(!subscriptable<list_tree&, int>);
 static_assert(!subscriptable<bq::tree<no_default>&, bq::nth_segment>);
+static_assert(!std::is_default_constructible_v<bq::tree<no_default>>);
+static_assert(
+    !subscriptable<bq::assoc_tree<std::string, no_default>&, bq::any_segment<std::string_view>>);
+static_assert(
+    !subscriptable<bq::tree<no_default, string_ordered_map>&, bq::any_segment<std::string_view>>);
+static_assert(
+    !subscriptable<bq::tree<no_default, bq::test::string_map>&, bq::any_segment<std::string_view>>);
+static_assert(
+    !subscriptable<bq::tree<no_default, string_hash_map>&, bq::any_segment<std::string_view>>);
 
 static_assert(std::is_same_v<decltype(bq::append("a")), bq::append_segment<std::string_view>>);
 static_assert(
     std::is_same_v<decltype(bq::prepend(std::string("a"))), bq::prepend_segment<std::string>>);
-static_assert(std::is_same_v<
-              decltype(bq::any("a") / bq::append() / bq::prepend()),
-              bq::path<bq::any_segment<std::string_view>, bq::append_segment<>, bq::prepend_segment<>>>);
+static_assert(std::is_same_v<decltype(bq::any("a") / bq::append() / bq::prepend()),
+                             bq::path<bq::any_segment<std::string_view>, bq::append_segment<>,
+                                      bq::prepend_segment<>>>);
 
 static_assert(modifiable<config_tree, bq::append_segment<char const*>>);
 static_assert(modifiable<config_tree, bq::prepend_segment<char const*>>);
@@ -202,17 +211,19 @@ static_assert(!modifiable<transparent_map_tree,
                           bq::path<bq::any_segment<char const*>, bq::single_segment<label>>>);
 static_assert(modifiable<transparent_map_tree, bq::any_segment<char const*>>);
 
-static_assert(modifiable<config_tree, bq::path<bq::single_segment<std::string_view>,
-                                               bq::any_segment<std::string_view>,
-                                               bq::append_segment<std::string_view>,
-                                               bq::prepend_segment<std::string_view>>>);
+static_assert(
+    modifiable<
+        config_tree,
+        bq::path<bq::single_segment<std::string_view>, bq::any_segment<std::string_view>,
+                 bq::append_segment<std::string_view>, bq::prepend_segment<std::string_view>>>);
 static_assert(modifiable<map_tree, bq::path<bq::single_segment<std::string_view>,
                                             bq::append_segment<std::string_view>>>);
 static_assert(modifiable<hash_map_tree, bq::any_segment<std::string_view>>);
 static_assert(erasable<map_tree&, bq::single_segment<std::string_view>>);
 static_assert(resolvable<pointer_only_tree, bq::single_segment<char const*>>);
-static_assert(modifiable<pointer_only_tree, bq::path<bq::single_segment<std::string>,
-                                                     bq::append_segment<std::string>>>);
+static_assert(
+    modifiable<pointer_only_tree,
+               bq::path<bq::single_segment<std::string>, bq::append_segment<std::string>>>);
 static_assert(erasable<pointer_only_tree&, bq::single_segment<std::string>>);
 
 static_assert(!resolvable<config_tree, bq::append_segment<char const*>>);
@@ -332,8 +343,8 @@ BOOST_AUTO_TEST_CASE(nth_with_a_key_never_creates) {
 
 BOOST_AUTO_TEST_CASE(nth_below_a_created_entry_fails_and_creates_nothing) {
     auto root = make_config_sample();
-    BOOST_TEST(
-        fails_with([&] { root[bq::any("dns") / bq::nth(0)]; }, 1, bq::resolution_errc::out_of_range));
+    BOOST_TEST(fails_with([&] { root[bq::any("dns") / bq::nth(0)]; }, 1,
+                          bq::resolution_errc::out_of_range));
     BOOST_TEST(fails_with([&] { root[bq::any("dns") / bq::any("a") / bq::nth("b", -1)]; }, 2,
                           bq::resolution_errc::missing));
     BOOST_TEST((root == make_config_sample()));
@@ -542,8 +553,8 @@ BOOST_AUTO_TEST_CASE(modifying_with_a_one_segment_path_costs_the_same_as_its_seg
 BOOST_AUTO_TEST_CASE(owning_string_keys_work_where_a_comparator_rejects_views) {
     pointer_only_tree root(0);
     root[bq::single(std::string("net")) / bq::append(std::string("port"))].payload() = 80;
-    BOOST_TEST(root.at(bq::single(std::string("net")) / bq::single(std::string("port"))).payload() ==
-               80);
+    BOOST_TEST(
+        root.at(bq::single(std::string("net")) / bq::single(std::string("port"))).payload() == 80);
     char const* const pointer = "net";
     BOOST_TEST(root.find(bq::single_segment<char const*>(pointer)) != nullptr);
     BOOST_TEST(root.erase(bq::single(std::string("net"))));

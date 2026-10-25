@@ -38,17 +38,14 @@ using multimap = bq::ordered_multimap<std::string, int>;
 using map = bq::ordered_map<std::string, int>;
 
 template <std::size_t Threshold>
-using small_multimap = bq::ordered_multimap<std::string, int, std::hash<std::string>,
-                                            std::equal_to<std::string>,
-                                            std::allocator<std::pair<std::string const, int>>,
-                                            Threshold>;
+using small_multimap =
+    bq::ordered_multimap<std::string, int, std::hash<std::string>, std::equal_to<std::string>,
+                         std::allocator<std::pair<std::string const, int>>, Threshold>;
 
-using pmr_multimap =
-    bq::ordered_multimap<std::pmr::string, std::pmr::string, std::hash<std::pmr::string>,
-                         std::equal_to<std::pmr::string>,
-                         std::pmr::polymorphic_allocator<std::pair<std::pmr::string const,
-                                                                   std::pmr::string>>,
-                         4>;
+using pmr_multimap = bq::ordered_multimap<
+    std::pmr::string, std::pmr::string, std::hash<std::pmr::string>,
+    std::equal_to<std::pmr::string>,
+    std::pmr::polymorphic_allocator<std::pair<std::pmr::string const, std::pmr::string>>, 4>;
 
 struct string_hash {
     using is_transparent = void;
@@ -82,7 +79,8 @@ static_assert(std::ranges::random_access_range<multimap>);
 static_assert(std::is_convertible_v<multimap::iterator, multimap::const_iterator>);
 static_assert(!std::is_convertible_v<multimap::const_iterator, multimap::iterator>);
 static_assert(std::uses_allocator_v<pmr_multimap, std::pmr::polymorphic_allocator<>>);
-static_assert(std::is_same_v<decltype(std::declval<multimap&>().emplace_back("k", 1)), multimap::reference>);
+static_assert(
+    std::is_same_v<decltype(std::declval<multimap&>().emplace_back("k", 1)), multimap::reference>);
 static_assert(std::is_same_v<decltype(std::declval<map&>().emplace_back("k", 1)),
                              std::pair<map::iterator, bool>>);
 
@@ -196,7 +194,8 @@ BOOST_AUTO_TEST_CASE(recursive_type_supports_every_operation) {
     root.children.emplace(root.children.begin(), "a")->second.value = 1;
     root.children.insert(root.children.end(), {"c", recursive{}});
     root.children.push_back({"c", recursive{}});
-    root.children.insert(root.children.begin() + 1, {std::pair<std::string const, recursive>("x", {})});
+    root.children.insert(root.children.begin() + 1,
+                         {std::pair<std::string const, recursive>("x", {})});
     root.children.front().second.children.emplace_back("nested").second.value = 7;
     root.children.reserve(10);
     root.children.shrink_to_fit();
@@ -234,7 +233,8 @@ BOOST_AUTO_TEST_CASE(recursive_type_supports_every_operation) {
     root.children.erase(root.children.begin(), root.children.end());
     root.children.clear();
     BOOST_TEST(root.children.empty());
-    BOOST_TEST((root.children.get_allocator() == std::allocator<std::pair<std::string const, recursive>>()));
+    BOOST_TEST((root.children.get_allocator() ==
+                std::allocator<std::pair<std::string const, recursive>>()));
     BOOST_TEST(root.children.hash_function()("k") == std::hash<std::string>{}("k"));
     BOOST_TEST(root.children.key_eq()("k", "k"));
 
@@ -262,8 +262,8 @@ BOOST_AUTO_TEST_CASE(keeps_user_order_and_inserts_at_any_position) {
     map.emplace(map.begin(), "a", 1);
     map.emplace(map.end(), "d", 4);
     map.insert(map.begin() + 2, {"c", 3});
-    BOOST_TEST((contents(map) == std::vector<std::pair<std::string, int>>{
-                    {"a", 1}, {"b", 2}, {"c", 3}, {"d", 4}}));
+    BOOST_TEST((contents(map) ==
+                std::vector<std::pair<std::string, int>>{{"a", 1}, {"b", 2}, {"c", 3}, {"d", 4}}));
     BOOST_TEST((map.end() - map.begin() == 4));
     BOOST_TEST((map.begin() + 3)->first == "d");
     BOOST_TEST((map.begin()[1].first == "b"));
@@ -389,8 +389,8 @@ BOOST_AUTO_TEST_CASE(range_erase_and_pop_back) {
     auto next = map.erase(map.begin() + 2, map.begin() + 18);
     BOOST_TEST(next->first == "18");
     map.pop_back();
-    BOOST_TEST((contents(map) == std::vector<std::pair<std::string, int>>{
-                    {"0", 0}, {"1", 1}, {"18", 18}}));
+    BOOST_TEST((contents(map) ==
+                std::vector<std::pair<std::string, int>>{{"0", 0}, {"1", 1}, {"18", 18}}));
     BOOST_TEST((map.find("5") == map.end()));
     BOOST_TEST(map.find("18")->second == 18);
     BOOST_TEST((map.erase(map.begin(), map.begin()) == map.begin()));
@@ -402,7 +402,7 @@ BOOST_AUTO_TEST_CASE(range_insert_goes_to_position) {
     auto first = map.insert(map.begin() + 1, extra.begin(), extra.end());
     BOOST_TEST(first->first == "a");
     BOOST_TEST((contents(map) == std::vector<std::pair<std::string, int>>{
-                    {"0", 0}, {"a", 10}, {"b", 11}, {"1", 1}, {"2", 2}}));
+                                     {"0", 0}, {"a", 10}, {"b", 11}, {"1", 1}, {"2", 2}}));
     BOOST_TEST(map.find("b")->second == 11);
 }
 
@@ -438,7 +438,8 @@ BOOST_AUTO_TEST_CASE(ordered_map_rejects_duplicate_keys) {
     BOOST_TEST(unique.front().first == "c");
 
     map from_list{{"x", 1}, {"y", 2}, {"x", 3}};
-    BOOST_TEST((contents(from_list) == std::vector<std::pair<std::string, int>>{{"x", 1}, {"y", 2}}));
+    BOOST_TEST(
+        (contents(from_list) == std::vector<std::pair<std::string, int>>{{"x", 1}, {"y", 2}}));
     BOOST_TEST(from_list[0].second == 1);
 }
 
@@ -487,8 +488,9 @@ BOOST_AUTO_TEST_CASE(randomized_operations_match_a_vector_model) {
             }
             break;
         case 3:
-            BOOST_TEST(map.erase(key) == static_cast<std::size_t>(std::erase_if(
-                                             model, [&](auto const& e) { return e.first == key; })));
+            BOOST_TEST(map.erase(key) ==
+                       static_cast<std::size_t>(
+                           std::erase_if(model, [&](auto const& e) { return e.first == key; })));
             break;
         case 4:
             if (!model.empty()) {
@@ -621,7 +623,8 @@ BOOST_AUTO_TEST_CASE(memory_resource_reaches_keys_and_values) {
 
     pmr_multimap moved_across(std::move(stolen), &other);
     BOOST_TEST(moved_across.front().first.get_allocator().resource() == &other);
-    BOOST_TEST((moved_across.find(std::pmr::string(bq::test::long_text('k'))) != moved_across.end()));
+    BOOST_TEST(
+        (moved_across.find(std::pmr::string(bq::test::long_text('k'))) != moved_across.end()));
 
     stolen = std::move(moved_across);
     BOOST_TEST(stolen.get_allocator().resource() == &arena);
@@ -698,11 +701,9 @@ BOOST_AUTO_TEST_CASE(memory_is_released) {
 }
 
 BOOST_AUTO_TEST_CASE(failed_allocation_leaves_container_unchanged) {
-    using failing_map =
-        bq::ordered_multimap<std::pmr::string, int, std::hash<std::pmr::string>,
-                             std::equal_to<std::pmr::string>,
-                             std::pmr::polymorphic_allocator<std::pair<std::pmr::string const, int>>,
-                             4>;
+    using failing_map = bq::ordered_multimap<
+        std::pmr::string, int, std::hash<std::pmr::string>, std::equal_to<std::pmr::string>,
+        std::pmr::polymorphic_allocator<std::pair<std::pmr::string const, int>>, 4>;
     for (int size : {0, 1, 3, 4, 7, 8}) {
         for (std::size_t fail = 0;; ++fail) {
             failing_resource resource;

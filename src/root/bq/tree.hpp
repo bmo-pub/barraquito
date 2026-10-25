@@ -47,7 +47,9 @@ public:
     using payload_type = Payload;
     using children_type = Children<tree>;
 
-    tree() = default;
+    tree()
+        requires std::default_initializable<Payload>
+    = default;
 
     explicit tree(Payload payload) : payload_(std::move(payload)) {}
 
@@ -171,10 +173,9 @@ public:
         return std::forward<Self>(self);
     }
 
-    template <class Self, class Path, class Value>
+    template <class Self, detail::creating_path_for_tree<Self> Path, class Value>
         requires(!std::is_const_v<std::remove_reference_t<Self>>) &&
-                std::default_initializable<Payload> && detail::creating_path_for_tree<Path, Self> &&
-                detail::encodable<Payload, Value>
+                std::default_initializable<Payload> && detail::encodable<Payload, Value>
     auto&& put(this Self&& self, Path const& p, Value&& value) {
         return std::forward<Self>(self)[p].put(std::forward<Value>(value));
     }
