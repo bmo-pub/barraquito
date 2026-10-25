@@ -181,12 +181,40 @@ independent (the type is `bq::locator_segment<Text>`; `text()` returns the text)
   every operation, including `find` and `erase`. `offset()` is the code-unit offset of the error in
   the text of that Locator.
 - Validation is deferred: a Locator checks a component only when resolution reaches it. A miss
-  earlier in the Path can therefore leave malformed later text unexamined.
+  earlier in the Path can therefore leave malformed later text unexamined. A `_loc` literal is
+  also checked at compile time (see below).
 - Other failures are those of the equivalent typed Path: `resolution_error`, `nullptr` or the fallback,
   or `false`. `depth()` counts levels as in that typed Path: a Locator counts one level per
   component.
 - `t[p]` keeps its strong guarantee: Entries created for the missing part are attached only when
   the rest of the Path, including later Locators and typed Segments, has succeeded.
+
+**Literals.** `"text"_loc` makes a Locator whose syntax is checked at compile time. The suffix is
+in `bq::literals` (declared with `bq::locator`, available through `<bq/path.hpp>` and
+`<bq/tree.hpp>`); it is not global, so import it first:
+
+```cpp
+using namespace bq::literals;          // or: using bq::literals::operator""_loc;
+
+constexpr auto target = "users/alice"_loc;
+auto* port = config.find(bq::single("settings") / "network/ports#1"_loc);
+```
+
+- `"..."_loc`, `L"..."_loc`, `u8"..."_loc`, `u"..."_loc` and `U"..."_loc` give
+  `bq::locator_segment<std::basic_string_view<CharT>>` for `char`, `wchar_t`, `char8_t`,
+  `char16_t` and `char32_t`: the same type as `bq::locator` of a view. The view borrows the
+  literal's static storage. The result is one Locator with the original text, used and composed
+  like any other.
+- Every component is checked when the literal is compiled, including components that Resolution
+  might never reach. Malformed text, such as `"users/alice#x"_loc`, does not compile, also when
+  the variable is not `constexpr` or the expression is in a branch that is never taken. The
+  compiler reports a failed constant evaluation; no error offset is guaranteed.
+- Only syntax is checked. Whether the Entries exist, ambiguity and index bounds still depend on
+  the Tree, and Resolution parses the text again on each use, as for `bq::locator`. `bq::locator`
+  keeps its deferred validation.
+- The text is the full literal without the final null. Null code units in it are key content:
+  `"a\0b"_loc` is the three-unit key, like `bq::locator(std::string_view("a\0b", 3))`, but
+  `bq::locator("a\0b")` stops at the first null and is the key `a`.
 
 **Cost.** Constructing a Locator only stores the text. Resolution parses the components as it
 reaches them and allocates nothing for unescaped keys: a key is a view into the text. A component

@@ -167,6 +167,28 @@ constexpr decltype(auto) visit_locator_component(std::basic_string_view<CharT> t
     });
 }
 
+template <class CharT, class Visit>
+constexpr bool for_each_locator_component(std::basic_string_view<CharT> text, std::size_t offset,
+                                          Visit&& visit) {
+    for (;;) {
+        auto const next = visit_locator_component(
+            text, offset, [&](auto const& segment, std::size_t end) -> std::optional<std::size_t> {
+                auto const following = end == text.npos ? end : end + 1;
+                if (!visit(segment, offset, following)) {
+                    return std::nullopt;
+                }
+                return following;
+            });
+        if (!next) {
+            return false;
+        }
+        if (*next == text.npos) {
+            return true;
+        }
+        offset = *next;
+    }
+}
+
 } // namespace detail
 
 template <class Text>
@@ -189,24 +211,7 @@ private:
 
     template <class Visit>
     constexpr bool for_each_component(std::size_t offset, Visit&& visit) const {
-        for (;;) {
-            auto const next = detail::visit_locator_component(
-                text(), offset,
-                [&](auto const& segment, std::size_t end) -> std::optional<std::size_t> {
-                    auto const following = end == view_type::npos ? end : end + 1;
-                    if (!visit(segment, offset, following)) {
-                        return std::nullopt;
-                    }
-                    return following;
-                });
-            if (!next) {
-                return false;
-            }
-            if (*next == view_type::npos) {
-                return true;
-            }
-            offset = *next;
-        }
+        return detail::for_each_locator_component(text(), offset, std::forward<Visit>(visit));
     }
 
     constexpr std::size_t depth_at(std::size_t offset) const {
@@ -229,5 +234,46 @@ template <detail::locator_input Text>
     return locator_segment<detail::segment_key_t<Text>>(
         detail::make_segment_key(std::forward<Text>(text)));
 }
+
+namespace detail {
+
+template <class CharT>
+consteval locator_segment<std::basic_string_view<CharT>> validated_locator(CharT const* text,
+                                                                           std::size_t size) {
+    std::basic_string_view<CharT> const view(text, size);
+    for_each_locator_component(view, 0, [](auto const&, std::size_t, std::size_t) { return true; });
+    return locator_segment<std::basic_string_view<CharT>>(view);
+}
+
+} // namespace detail
+
+namespace literals {
+
+[[nodiscard]] consteval locator_segment<std::string_view> operator""_loc(char const* text,
+                                                                         std::size_t size) {
+    return detail::validated_locator(text, size);
+}
+
+[[nodiscard]] consteval locator_segment<std::wstring_view> operator""_loc(wchar_t const* text,
+                                                                          std::size_t size) {
+    return detail::validated_locator(text, size);
+}
+
+[[nodiscard]] consteval locator_segment<std::u8string_view> operator""_loc(char8_t const* text,
+                                                                           std::size_t size) {
+    return detail::validated_locator(text, size);
+}
+
+[[nodiscard]] consteval locator_segment<std::u16string_view> operator""_loc(char16_t const* text,
+                                                                            std::size_t size) {
+    return detail::validated_locator(text, size);
+}
+
+[[nodiscard]] consteval locator_segment<std::u32string_view> operator""_loc(char32_t const* text,
+                                                                            std::size_t size) {
+    return detail::validated_locator(text, size);
+}
+
+} // namespace literals
 
 } // namespace bq

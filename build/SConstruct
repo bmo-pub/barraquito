@@ -1,4 +1,7 @@
 import os
+import re
+import subprocess
+from concurrent.futures import ThreadPoolExecutor
 
 TOOLCHAINS = ('gcc', 'clang', 'clang-libcxx', 'msvc')
 VARIANTS = ('debug', 'release')
@@ -83,7 +86,42 @@ test_sources = objects.glob('test/*.cpp')
 test_binary = project.Dir(f'bin/{config}/test').File('barraquito_test' + env['PROGSUFFIX'])
 test_program = env.Program(test_binary, test_sources)
 
-run_tests = env.Alias('test', test_program, f'"{test_program[0].abspath}"')
+COMPILE_FAIL_CASE = re.compile(r'^#\s*(?:(?:el)?if\s+defined\s*\(\s*(\w+)\s*\)|ifdef\s+(\w+))',
+                               re.MULTILINE)
+
+
+def check_compile_failures(target, source, env):
+    syntax_only, define = ('/Zs', '/D') if toolchain == 'msvc' else ('-fsyntax-only', '-D')
+    command = f'{env.subst("$CXX $CXXFLAGS $_CCCOMCOM")} {syntax_only} "{source[0].abspath}"'
+
+    def try_compile(extra_flags=''):
+        return subprocess.run(f'{command} {extra_flags}', shell=True, env=env['ENV'],
+                              capture_output=True, text=True)
+
+    control = try_compile()
+    if control.returncode != 0:
+        print(f'{source[0]}: without a case it must compile:\n{control.stdout}{control.stderr}')
+        return 1
+    cases = [a or b for a, b in COMPILE_FAIL_CASE.findall(source[0].get_text_contents())]
+    with ThreadPoolExecutor() as pool:
+        results = pool.map(lambda case: try_compile(f'{define}{case}'), cases)
+        compiling = [case for case, result in zip(cases, results) if result.returncode == 0]
+    for case in compiling:
+        print(f'{source[0]}: {case} must not compile')
+    if compiling:
+        return 1
+    with open(target[0].abspath, 'w') as stamp:
+        stamp.write(f'{len(cases)} cases fail to compile\n')
+    return None
+
+
+compile_checks = [
+    env.Command(objects.File(f'test/compile_fail/{source.name}.passed'), source,
+                Action(check_compile_failures, 'Checking compile failures in $SOURCE'))
+    for source in objects.glob('test/compile_fail/*.cpp')
+]
+
+run_tests = env.Alias('test', [test_program, compile_checks], f'"{test_program[0].abspath}"')
 AlwaysBuild(run_tests)
 
-Default(test_program)
+Default(test_program, compile_checks)
