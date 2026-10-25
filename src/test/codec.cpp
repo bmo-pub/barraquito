@@ -508,6 +508,21 @@ BOOST_AUTO_TEST_CASE(path_write_returns_the_selected_descendant) {
     BOOST_TEST(bq::test::count(root.at(net).children()) == 2);
 }
 
+BOOST_AUTO_TEST_CASE(empty_path_reads_and_writes_the_receiving_payload) {
+    auto root = make_cell_sample();
+    auto const children = root.children();
+    auto& written = root.put(bq::self, 5);
+    BOOST_TEST(&written == &root);
+    BOOST_TEST(root.as<int>(bq::self) == 5);
+    BOOST_TEST(root.as<int>(bq::any("net") / bq::self) == 1);
+    BOOST_TEST((root.children() == children));
+
+    using fixed_tree = bq::assoc_tree<std::string, app::fixed>;
+    static_assert(writable<fixed_tree&, bq::path<>, int>);
+    static_assert(!writable<fixed_tree&, bq::path<child_segment>, int>);
+    static_assert(!writable<cell_tree const&, bq::path<>, int>);
+}
+
 BOOST_AUTO_TEST_CASE(path_write_failures_keep_resolution_errors_and_created_entries) {
     auto root = make_cell_sample();
     auto const original_keys = keys_of(root.children());

@@ -59,6 +59,11 @@ concept creating_path_for =
     path_like<P> &&
     subscripts_all_in<std::remove_cvref_t<decltype(segments_of(std::declval<P const&>()))>, Children>;
 
+template <class P>
+concept empty_path =
+    path_like<P> &&
+    std::tuple_size_v<std::remove_cvref_t<decltype(segments_of(std::declval<P const&>()))>> == 0;
+
 template <class Segment>
 constexpr std::size_t logical_length(Segment const& s) {
     return segment_access::depth_at(s, no_component) + 1;

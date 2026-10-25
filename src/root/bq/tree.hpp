@@ -38,6 +38,36 @@ concept path_for_tree = path_for<P, children_of<Tree>>;
 template <class P, class Tree>
 concept creating_path_for_tree = creating_path_for<P, children_of<Tree>>;
 
+template <class P, class Tree>
+concept subscript_path_for_tree =
+    creating_path_for_tree<P, Tree> && !std::is_const_v<std::remove_reference_t<Tree>> &&
+    (empty_path<P> || std::default_initializable<std::remove_cvref_t<payload_of<Tree>>>);
+
+template <class T>
+inline constexpr bool is_optional = false;
+
+template <class V>
+inline constexpr bool is_optional<std::optional<V>> = true;
+
+template <class Source, class Tree>
+concept tree_pointer =
+    std::is_pointer_v<std::remove_cvref_t<Source>> &&
+    std::same_as<std::remove_cv_t<std::remove_pointer_t<std::remove_cvref_t<Source>>>, Tree>;
+
+template <class Source, class Tree>
+concept conditional_source = is_optional<std::remove_cvref_t<Source>> || tree_pointer<Source, Tree>;
+
+template <class Tree, conditional_source<Tree> Source>
+constexpr decltype(auto) present_value(Source&& source) {
+    if constexpr (tree_pointer<Source, Tree>) {
+        return std::as_const(*source);
+    } else if constexpr (is_reference_wrapper<typename std::remove_cvref_t<Source>::value_type>) {
+        return source->get();
+    } else {
+        return *std::forward<Source>(source);
+    }
+}
+
 } // namespace detail
 
 template <class Payload, template <class> class Children = std::vector>
@@ -173,11 +203,43 @@ public:
         return std::forward<Self>(self);
     }
 
-    template <class Self, detail::creating_path_for_tree<Self> Path, class Value>
-        requires(!std::is_const_v<std::remove_reference_t<Self>>) &&
-                std::default_initializable<Payload> && detail::encodable<Payload, Value>
+    template <class Self, detail::subscript_path_for_tree<Self> Path, class Value>
+        requires detail::encodable<Payload, Value>
     auto&& put(this Self&& self, Path const& p, Value&& value) {
         return std::forward<Self>(self)[p].put(std::forward<Value>(value));
+    }
+
+    template <class Self, detail::subscript_path_for_tree<Self> Path>
+    auto&& operator()(this Self&& self, Path const& p) {
+        self[p];
+        return std::forward<Self>(self);
+    }
+
+    template <class Self, detail::subscript_path_for_tree<Self> Path, class Value>
+        requires(!std::same_as<std::remove_cvref_t<Value>, tree>) &&
+                (!detail::conditional_source<Value, tree>) && detail::encodable<Payload, Value>
+    auto&& operator()(this Self&& self, Path const& p, Value&& value) {
+        self.put(p, std::forward<Value>(value));
+        return std::forward<Self>(self);
+    }
+
+    template <class Self, detail::subscript_path_for_tree<Self> Path, class Replacement>
+        requires std::same_as<std::remove_cvref_t<Replacement>, tree> &&
+                 std::assignable_from<tree&, Replacement>
+    auto&& operator()(this Self&& self, Path const& p, Replacement&& replacement) {
+        self[p] = std::forward<Replacement>(replacement);
+        return std::forward<Self>(self);
+    }
+
+    template <class Self, class Path, detail::conditional_source<tree> Source>
+        requires requires(Self&& s, Path const& p, Source&& source) {
+            std::forward<Self>(s)(p, detail::present_value<tree>(std::forward<Source>(source)));
+        }
+    auto&& operator()(this Self&& self, Path const& p, Source&& source) {
+        if (source) {
+            self(p, detail::present_value<tree>(std::forward<Source>(source)));
+        }
+        return std::forward<Self>(self);
     }
 
     template <class Self, detail::path_for_tree<Self> Path>
@@ -196,15 +258,13 @@ public:
         return detail::resolve(self, detail::segments_of(p)).value_or(fallback);
     }
 
-    template <class Self, detail::creating_path_for_tree<Self> Path>
-        requires(!std::is_const_v<std::remove_reference_t<Self>> &&
-                 std::default_initializable<Payload>)
+    template <class Self, detail::subscript_path_for_tree<Self> Path>
     auto&& operator[](this Self&& self, Path const& p) {
         return std::forward_like<Self>(*detail::resolve_or_create(self, detail::segments_of(p)));
     }
 
     template <class Self, detail::path_for_tree<Self> Path>
-        requires(!std::is_const_v<std::remove_reference_t<Self>>)
+        requires(!std::is_const_v<std::remove_reference_t<Self>> && !detail::empty_path<Path>)
     bool erase(this Self&& self, Path const& p) {
         return detail::erase(self, detail::segments_of(p));
     }

@@ -2,10 +2,10 @@
 
 `#include <bq/tree.hpp>` (or `<bq/path.hpp>` for Paths alone)
 
-A **Path** is a sequence of **Segments** that leads from a **Tree** to one of its
-**Descendants**. Each Segment leads to one **Entry**: a typed Segment selects it among a Tree's
-**Children**, and a **Locator** can lead several levels down. To resolve a Path is to follow it to
-the Descendant, or to a miss.
+A **Path** is a sequence of zero or more **Segments** that leads from a **Tree** to itself or one
+of its **Descendants**. Each Segment leads to one **Entry**: a typed Segment selects it among a
+Tree's **Children**, and a **Locator** can lead several levels down. To resolve a Path is to follow
+it to the Tree it leads to, or to a miss. An empty Path leads to the starting Tree.
 
 ```cpp
 using namespace std::string_view_literals;
@@ -64,25 +64,28 @@ order.
   is defined only for `bq` Segments and Paths.
 - A Path owns its Segments. `operator/` and `bq::path{...}` copy lvalue operands and move rvalue
   operands, so a named Path or Segment stays usable and independent of the result.
-- A Path has at least one Segment: `bq::path<>` does not compile.
+- `bq::self` is the empty Path `bq::path<>{}`. It selects the Tree where Resolution starts, and
+  `bq::self / p` and `p / bq::self` have the same Segments as `p`: `p / bq::self` leads where `p`
+  leads, not back to the starting Tree.
 - Paths and Segments are `constexpr` and can be named constants.
 - The Path type is `bq::path<Segments...>`; its length is fixed at compile time.
 
 ## `at` and `find`
 
-- `t.at(p)` returns the Descendant and throws `bq::resolution_error` on a miss. The reference follows the
-  tree: `T&`, `T const&`, or `T&&` for a temporary tree, so `auto sub = make_tree().at(p);` moves
-  the Descendant out.
-- `t.find(p)` returns `T*`: the Descendant, or `nullptr` on a miss. `t.find(p, fallback)` returns
-  `fallback` instead; `&fallback` and (for a const tree) `&const_fallback` work. `find` is deleted
-  for a temporary tree, because the pointer would dangle; name the tree first.
+- `t.at(p)` returns the Tree that `p` leads to and throws `bq::resolution_error` on a miss. The
+  reference follows the tree: `T&`, `T const&`, or `T&&` for a temporary tree, so
+  `auto sub = make_tree().at(p);` moves the Descendant out.
+- `t.find(p)` returns `T*`: the Tree that `p` leads to, or `nullptr` on a miss.
+  `t.find(p, fallback)` returns `fallback` instead; `&fallback` and (for a const tree)
+  `&const_fallback` work. `find` is deleted for a temporary tree, because the pointer would
+  dangle; name the tree first.
 - Constness follows the tree. A Path that has a Segment the Children cannot do does not compile.
 
 ## `t[p]`: resolve or create
 
 `t[p]` resolves `p` and creates the Entries that are missing. It returns a reference to the Tree it
 reached, `T&`, or `T&&` for a temporary tree. It does not compile on a const tree, and it needs a
-default-constructible Payload.
+default-constructible Payload unless the Path is empty (an empty Path creates nothing).
 
 | Segment          | 0 matches          | 1 match | 2 or more matches |
 |------------------|--------------------|---------|-------------------|
@@ -113,7 +116,8 @@ default-constructible Payload.
 `bool t.erase(p)` removes the one Entry selected by the last Segment and returns `true`. On a miss
 at any depth (`missing`, `ambiguous`, `out_of_range`) it returns `false` and does not throw. With
 `any(k)` and duplicates it removes one of them (which one is unspecified). To remove every Entry
-with a key, use `children().erase(k)`. It does not compile on a const tree.
+with a key, use `children().erase(k)`. It does not compile on a const tree, or with an empty
+Path: the receiving Tree has no owning Entry. `t.erase(p / bq::self)` is `t.erase(p)`.
 
 ## References and copies
 

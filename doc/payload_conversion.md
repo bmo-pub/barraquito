@@ -60,7 +60,8 @@ an existing Tree with an empty Payload.
 `t.put(value)` returns `t`; `t.put(path, value)` returns the selected descendant. Both
 return `Tree&` for an lvalue receiver and `Tree&&` for an rvalue receiver. Writes require a
 non-const receiver. Path writes resolve like [`t[p]`](path.md), creating missing Entries,
-with its default-constructible Payload requirement and creating Segments such as `append`.
+with its default-constructible Payload requirement (waived for an empty Path) and creating
+Segments such as `append`. `t.put(bq::self, value)` writes the root Payload and returns `t`.
 
 Decoders receive the selected Payload with the receiver's constness and value category,
 also after path Resolution. Encoders always receive `Payload&`, even on an rvalue Tree;

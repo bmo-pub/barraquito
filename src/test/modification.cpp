@@ -31,6 +31,7 @@ using bq::test::make_counted_sample;
 using bq::test::make_list_sample;
 using bq::test::make_map_sample;
 using bq::test::map_tree;
+using bq::test::no_default;
 
 template <class T>
 using string_ordered_map = bq::ordered_map<std::string, T>;
@@ -98,10 +99,6 @@ template <class T>
 using pointer_only_map = std::map<std::string, T, pointer_only_less>;
 
 using pointer_only_tree = bq::tree<int, pointer_only_map>;
-
-struct no_default {
-    explicit no_default(int) {}
-};
 
 struct fragile {
     static inline int constructions_left = -1;
@@ -251,6 +248,20 @@ BOOST_AUTO_TEST_CASE(subscript_follows_the_value_category_of_the_tree) {
     auto const moved = make_list_sample()[bq::nth(1)];
     BOOST_TEST(moved.payload() == 2);
     BOOST_TEST(moved.children().size() == 2u);
+}
+
+BOOST_AUTO_TEST_CASE(subscript_with_empty_path_selects_the_tree_and_creates_nothing) {
+    auto root = make_list_sample();
+    BOOST_TEST(&root[bq::self] == &root);
+    BOOST_TEST(&root[bq::nth(1) / bq::self] == &root.children()[1]);
+    BOOST_TEST((root == make_list_sample()));
+    static_assert(std::is_same_v<decltype(std::move(root)[bq::self]), list_tree&&>);
+    static_assert(!subscriptable<list_tree const&, bq::path<>>);
+
+    bq::tree<no_default> fixed(no_default(1));
+    BOOST_TEST(&fixed[bq::self] == &fixed);
+    BOOST_TEST(&fixed[bq::self / bq::self] == &fixed);
+    static_assert(!subscriptable<bq::tree<no_default>&, bq::path<bq::nth_segment>>);
 }
 
 BOOST_AUTO_TEST_CASE(subscript_never_creates_for_nth) {
@@ -493,6 +504,17 @@ BOOST_AUTO_TEST_CASE(erase_removes_the_entry_selected_by_the_last_segment) {
     BOOST_TEST(root.erase(bq::nth(-1)));
     BOOST_TEST(root.children().size() == 2u);
     BOOST_TEST(root.at(bq::nth(-1)).payload() == 2);
+}
+
+BOOST_AUTO_TEST_CASE(erase_after_composing_with_empty_path_erases_the_selected_entry) {
+    auto root = make_list_sample();
+    BOOST_TEST(root.erase(bq::nth(1) / bq::self / bq::nth(0) / bq::self));
+    BOOST_TEST(root.at(bq::nth(1)).children().size() == 1u);
+    BOOST_TEST(root.at(bq::nth(1) / bq::nth(0)).payload() == 22);
+    BOOST_TEST(!root.erase(bq::self / bq::nth(5)));
+    static_assert(!erasable<list_tree&, bq::path<>>);
+    static_assert(!erasable<list_tree&, decltype(bq::self / bq::self)>);
+    static_assert(!erasable<config_tree&, decltype(bq::self)>);
 }
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(erase_works_on_map_like_children, Tree, map_like_trees) {

@@ -146,6 +146,10 @@ std::vector<std::string> keys_of(Children const& children) {
     return keys;
 }
 
+struct no_default {
+    explicit no_default(int) {}
+};
+
 using list_tree = bq::tree<int>;
 
 inline list_tree make_list_sample() {

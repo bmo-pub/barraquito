@@ -15,7 +15,6 @@
 namespace bq {
 
 template <class... Segments>
-    requires(sizeof...(Segments) > 0)
 class path {
 public:
     template <class... Args>
@@ -37,6 +36,8 @@ private:
 
 template <class... Segments>
 path(Segments...) -> path<Segments...>;
+
+inline constexpr path<> self{};
 
 namespace detail {
 

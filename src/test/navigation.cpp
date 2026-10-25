@@ -178,7 +178,18 @@ template <class... Segments>
 concept nameable_path = requires { typename bq::path<Segments...>; };
 
 static_assert(nameable_path<bq::nth_segment>);
-static_assert(!nameable_path<>);
+static_assert(nameable_path<>);
+static_assert(std::is_same_v<decltype(bq::self), bq::path<> const>);
+static_assert(std::is_same_v<decltype(bq::self / bq::self), bq::path<>>);
+static_assert(std::is_same_v<decltype(bq::self / bq::nth(0)), bq::path<bq::nth_segment>>);
+static_assert(std::is_same_v<decltype(bq::nth(0) / bq::self), bq::path<bq::nth_segment>>);
+static_assert(std::is_same_v<decltype(bq::nth(0) / bq::self / bq::single("a")),
+                             bq::path<bq::nth_segment, bq::single_segment<std::string_view>>>);
+static_assert([] {
+    std::array children{1, 2, 3};
+    return std::get<0>((bq::self / bq::nth(2) / bq::self).segments()).select(children) ==
+           std::next(children.begin(), 2);
+}());
 
 static_assert(std::is_base_of_v<std::out_of_range, bq::resolution_error>);
 
@@ -226,6 +237,16 @@ BOOST_AUTO_TEST_CASE(an_index_outside_the_children_throws_out_of_range_at_its_de
                           bq::resolution_errc::out_of_range));
     BOOST_TEST(fails_with([&] { (void)root.at(bq::nth(0) / bq::nth(0)); }, 1,
                           bq::resolution_errc::out_of_range));
+}
+
+BOOST_AUTO_TEST_CASE(empty_path_resolves_to_the_tree_where_resolution_starts) {
+    auto root = make_list_sample();
+    auto const& const_root = root;
+    BOOST_TEST(&root.at(bq::self) == &root);
+    BOOST_TEST(&const_root.at(bq::self) == &root);
+    BOOST_TEST(root.find(bq::self) == &root);
+    BOOST_TEST(&root.at(bq::nth(1) / bq::self) == &root.children()[1]);
+    BOOST_TEST(root.at(bq::self / bq::nth(1) / bq::self / bq::nth(0)).payload() == 21);
 }
 
 BOOST_AUTO_TEST_CASE(find_returns_a_null_pointer_on_a_miss_by_default) {

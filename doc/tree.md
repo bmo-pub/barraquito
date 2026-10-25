@@ -31,6 +31,50 @@ Read or replace a Payload with `as<T>()` and `put()`, at the root or at a Path.
 See [Payload conversion](payload_conversion.md) for read policies, built-in binary/text
 codecs, ownership and custom codecs.
 
+## Compose a Tree inline
+
+`t(path)` and `t(path, arg)` act at `path` and return `t` itself (`Tree&`, or
+`Tree&&` for a temporary), so successive calls write siblings:
+
+```cpp
+auto cfg = bq::doc{}
+    (bq::self, "configuration")
+    (bq::single("name"), "barraquito")
+    (bq::single("server"), bq::doc{}
+        (bq::self, "server settings")
+        (bq::single("port"), 8080))
+    (bq::append("item"), 1)
+    (bq::append("item"), 2);
+```
+
+| Call | Effect at the target |
+|---|---|
+| `t(p)` | `t[p]`: resolve or create; an existing target is unchanged |
+| `t(p, value)` | `t.put(p, value)`: encode the Payload; Children are kept |
+| `t(p, tree)` | `t[p] = tree`: replace Payload and Children; the Entry key is kept |
+| `t(p, opt)` | `std::optional`: `t(p, *opt)` if engaged, else nothing |
+| `t(p, ptr)` | `Tree*` or `Tree const*`: `t(p, *ptr)` as a copy if not null, else nothing |
+
+- The third form applies when the argument's type, without cv/ref, is exactly the Tree type, even if
+  a codec could encode it. Use `t.put(p, tree)` to encode a Tree. The argument is assigned by
+  ordinary assignment and its allocator rules: a mutable rvalue is moved, anything else is copied,
+  and the call compiles only if that assignment does. A move-only Tree needs a mutable rvalue.
+- The last two forms take the results of `as<T>(p, std::nullopt)` and `find(p)`, so a chain can
+  copy values that can be missing:
+  `t(bq::single("port"), user.as<int>(bq::single("port"), std::nullopt))`. They apply even if a
+  codec could encode the optional or the pointer.
+  - An engaged optional forwards its value with the optional's value category. An optional
+    `std::reference_wrapper` forwards the referred-to object. A pointee is always copied.
+  - An absent value does not resolve the Path: no Entry is created, and Locator text is not
+    checked.
+  - The call compiles only if the forwarded call compiles. Pointers to other types, for example
+    `char const*`, are encoded as values.
+- Each call has the guarantees of the operation it forwards to. Earlier calls in a chain stay
+  applied if a later one throws.
+- Write inputs, including a pointee, must stay valid during the call. To replace `t` with one of
+  its Descendants, detach it first: `auto d = std::move(t.at(p)); t(bq::self, std::move(d));`.
+- A reference bound to a chain on a temporary dangles; materialize it: `auto cfg = bq::doc{}(...);`.
+
 ## Which containers work
 
 | Children | Works |
