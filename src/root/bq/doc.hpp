@@ -4,11 +4,13 @@
 #include <bq/detail/config.hpp>
 #include <bq/flexarray.hpp>
 #include <bq/flexarray_codec.hpp>
+#include <bq/make_tree.hpp>
 #include <bq/ordered_multimap.hpp>
 #include <bq/tree.hpp>
 
 #include <cstddef>
 #include <functional>
+#include <initializer_list>
 #include <memory>
 #include <memory_resource>
 #include <string>
@@ -113,5 +115,10 @@ using basic_doc = bq::basic_doc<std::pmr::polymorphic_allocator<>, IndexThreshol
 } // namespace pmr
 
 using doc = basic_doc<std::allocator<void>, 16>;
+
+[[nodiscard]] inline doc
+make_doc(std::initializer_list<detail::tree_init_operation<doc>> operations) {
+    return make_tree<doc>(operations);
+}
 
 } // namespace bq

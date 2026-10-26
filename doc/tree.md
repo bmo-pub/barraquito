@@ -76,6 +76,68 @@ auto cfg = bq::doc{}
   its Descendants, detach it first: `auto d = std::move(t.at(p)); t(bq::self, std::move(d));`.
 - A reference bound to a chain on a temporary dangles; materialize it: `auto cfg = bq::doc{}(...);`.
 
+## Build a Tree from a description
+
+`#include <bq/make_tree.hpp>` (`bq::make_doc` is in `<bq/doc.hpp>`)
+
+A **Tree initializer** builds a Tree from nested braces. Each operation forwards to the
+call operator above. Encoding, replacement, optional sources, Resolution and failures are
+the same as in a chain.
+
+```cpp
+auto d = bq::make_doc({
+    {"server", {
+        {"host", "localhost"},
+        {"port", 8080}
+    }},
+    {"server", {
+        {"host", "backup"},
+        {"port", 8081}
+    }},
+    {"items"_loc, {
+        {bq::append(), "first"}
+    }},
+    {"defaults"_loc, other_doc},
+    {bq::self, ""}
+});
+
+auto t = bq::make_tree<Tree>({...});              // Tree must be default-constructible
+auto p = bq::make_tree<Tree>(alloc, {...});       // Tree(alloc), then the operations
+```
+
+```text
+description := operation...
+operation   := {selector}
+             | {selector, value}
+             | {selector, { description }}
+```
+
+| Operation | Effect |
+|---|---|
+| `{s, value}` | `t(s, value)` |
+| `{s, { ... }}` | resolve or create `t[s]` once, then apply the nested operations to it |
+| `{s}`, `{s, {}}` | `t[s]`: resolve or create, write nothing |
+
+- Operations apply in source order. `make_doc` is `make_tree<bq::doc>`. It has no allocator
+  overload; for a PMR Document use `make_tree<bq::pmr::basic_doc<N>>(alloc, {...})`.
+- A Path or Segment, including `bq::self`, is used as written. Any other first element is a
+  **Key** and means `bq::append(key)`. Bare text is one Key, never Locator syntax: `"a/b"`
+  appends one Entry with key `a/b`. `"a/b"_loc` navigates.
+- A Key appends, so repeated `{"item", ...}` operations create separate Entries.
+  Repeated `{"item"_loc, ...}` operations update one Entry. A later operation keeps the
+  content that it does not mention. Unique-key Children reject a duplicate append with
+  `bq::resolution_errc::exists`. Sequences take only a keyless `bq::append()`.
+- A second element written as braces is always a nested description. To pass a value written
+  as a brace list, name its type: `{"a", std::vector<int>{1, 2}}`. `{"a", {1, 2}}` does not
+  compile.
+- An operation that the call operator would reject does not compile. Examples: a Path that
+  cannot be resolved for writing, a value without a codec, or a creating Path on a Tree
+  without a default-initializable Payload.
+- The description is used during the call only. Arguments, including borrowed keys, must stay
+  valid until the call returns. Do not keep a description to apply it later.
+- If an operation throws, the exception propagates unchanged and the partly built Tree is
+  destroyed.
+
 ## Merge a Tree
 
 `destination.merge(source)` combines `source` into `destination` and returns `destination`
