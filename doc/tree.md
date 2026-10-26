@@ -76,6 +76,62 @@ auto cfg = bq::doc{}
   its Descendants, detach it first: `auto d = std::move(t.at(p)); t(bq::self, std::move(d));`.
 - A reference bound to a chain on a temporary dangles; materialize it: `auto cfg = bq::doc{}(...);`.
 
+## Merge a Tree
+
+`destination.merge(source)` combines `source` into `destination` and returns `destination`
+(`Tree&`). A **Merge** replaces the Payload and combines **Children** by key, recursively:
+
+```cpp
+// destination = D[a: A[x: X], b: B]
+// source      = S[a: Q[y: Y], c: C]
+destination.merge(source);              // S[a: Q[x: X, y: Y], b: B, c: C]
+destination.merge(std::move(source));   // the same, moving from source
+destination.at(bq::single("a")).merge(source);    // into an existing Descendant
+destination[bq::single("n")].merge(source);       // resolve or create, then merge
+```
+
+At each pair of Trees being merged:
+
+1. The destination Payload is assigned from the source Payload, also at the receiving Tree and
+   when the Tree has Children. Empty Payloads are values: they replace, too.
+2. Source Entries are processed in the source's iteration order. For each one, the destination
+   Children are searched with their own key equivalence:
+   - no match: the whole source Entry (key, Payload, Children) is inserted;
+   - one match: the source child is merged into it, and the destination key is kept;
+   - several matches: `bq::merge_error` with `bq::merge_errc::ambiguous_destination`.
+3. Destination-only Entries are kept. An empty source does not clear destination Children.
+
+- **Validation stops where merging stops.** Repeated equivalent keys in source Children that are
+  merged throw `bq::merge_errc::repeated_source_key`, even when the destination has no such key.
+  A branch inserted whole is not inspected, so it may contain duplicate keys. Destination
+  duplicates throw only when a source Entry matches them.
+- **Errors.** `bq::merge_error` (a `std::runtime_error`) has `reason()` and `depth()`: the depth
+  of the Children being processed, `0` for the receiving Tree's Children. Keys are not part of the
+  message.
+- **Not transactional.** Merge changes the destination as it goes. After any exception, including
+  allocation, Payload assignment and key operations, earlier replacements and insertions remain;
+  a Payload can already be replaced when an ambiguity in its Children is found. A moved-from
+  source can be partly consumed.
+- **Ownership.** An lvalue source is copied and not changed. An rvalue source stays valid, but its
+  contents are unspecified. Entries are added through the destination Children's own insertion,
+  so they use the destination's allocator, as with assignment.
+- **Order follows the Children.** Sequence-ordered Children (`bq::ordered_multimap`,
+  `bq::ordered_map`) keep existing positions and append new Entries in source order. `std::map`
+  keeps comparator order. Unordered containers keep their own unspecified order and rehash rules.
+- **Requirements.** Merge compiles for keyed Children that have `key_type` and `equal_range`
+  and can append an Entry (`emplace_back` or `emplace_hint`), when the Payload is assignable and
+  the Tree constructible from the source. Sequence-only Children such
+  as `std::vector` are not supported. A default-constructible Payload is not required, but
+  `t[p].merge(s)` keeps the requirements of `t[p]`.
+- **Preconditions.** Source and destination must not overlap: to merge a Tree into itself, into a
+  Descendant, or from a Descendant, merge a copy. Source and destination Children must agree on
+  which keys are equivalent; their comparator or hash objects need not be identical. Neither is
+  checked.
+- **Cost.** Each traversed level does one destination lookup per source Entry, and one source
+  lookup too unless the Children have unique keys, plus Payload assignments and the copies or
+  moves of inserted branches. With hashed Children that is linear in the source Entries; `std::map` lookups are logarithmic, and small unindexed
+  `bq::ordered_multimap`s scan.
+
 ## Which containers work
 
 | Children | Works |
@@ -134,7 +190,7 @@ bq::tree<std::pmr::string, pvec> doc(&arena);   // every child and payload alloc
 - **Creation is not transactional.** `t[p]` and Path writes insert missing Entries as they go. If
   they throw, the Entries created before the failure stay, and those insertions follow the
   Children's invalidation rules (see [`t[p]`](path.md#tp-resolve-or-create)).
-- **Depth is limited by the stack.** Destruction, copy and `==` recurse once per level. Code that
-  builds trees from untrusted input must limit depth.
+- **Depth is limited by the stack.** Destruction, copy, `==` and `merge` recurse once per level.
+  Code that builds trees from untrusted input must limit depth.
 - **No ordering.** Trees support `==` and `!=` only.
 - **No parent links.** A tree knows neither its parent nor its own key or index.

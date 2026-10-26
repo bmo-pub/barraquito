@@ -4,6 +4,7 @@
 #include <bq/codec.hpp>
 #include <bq/doc.hpp>
 #include <bq/flexarray.hpp>
+#include <bq/merge_error.hpp>
 #include <bq/tree.hpp>
 
 #include <boost/mpl/list.hpp>
@@ -249,6 +250,16 @@ bool fails_with(Resolve resolve, std::size_t depth, bq::resolution_errc reason) 
     try {
         resolve();
     } catch (bq::resolution_error const& error) {
+        return error.depth() == depth && error.reason() == reason;
+    }
+    return false;
+}
+
+template <class Merge>
+bool fails_with(Merge merge, std::size_t depth, bq::merge_errc reason) {
+    try {
+        merge();
+    } catch (bq::merge_error const& error) {
         return error.depth() == depth && error.reason() == reason;
     }
     return false;

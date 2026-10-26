@@ -3,6 +3,7 @@
 #include <bq/codec.hpp>
 #include <bq/detail/codec.hpp>
 #include <bq/detail/config.hpp>
+#include <bq/detail/merge.hpp>
 #include <bq/detail/resolve.hpp>
 
 #include <concepts>
@@ -271,6 +272,13 @@ public:
         requires(!std::is_const_v<std::remove_reference_t<Self>> && !detail::empty_path<Path>)
     bool erase(this Self&& self, Path const& p) {
         return detail::resolve<detail::resolution_mode::erase>(self, detail::segments_of(p));
+    }
+
+    template <class Source>
+        requires detail::mergeable_from<tree, Source>
+    tree& merge(Source&& source) {
+        detail::merge_into(*this, std::forward<Source>(source), 0);
+        return *this;
     }
 
     template <class Self, detail::path_for_tree<Self> Path>
