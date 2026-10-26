@@ -11,27 +11,15 @@ interpretation through the built-in codecs (see `payload_conversion.md`), which 
 includes.
 
 ```cpp
-template <class Allocator, std::size_t IndexThreshold>
-using bq::basic_doc = bq::assoc_tree<Key, bq::flexarray<std::byte, void, PayloadAllocator>,
-                                     KeyHash, KeyEqual, Allocator, IndexThreshold>;
-
-template <std::size_t IndexThreshold>
-using bq::pmr::basic_doc = bq::basic_doc<std::pmr::polymorphic_allocator<>, IndexThreshold>;
-
-using bq::doc = bq::basic_doc<std::allocator<void>, 16>;
-// = bq::assoc_tree<std::string, bq::flexarray<std::byte>, KeyHash, KeyEqual>
+using bq::doc = bq::assoc_tree<std::string, bq::flexarray<std::byte>, KeyHash, KeyEqual>;
 ```
 
-- `Key` is `std::basic_string<char>` with `Allocator` rebound to `char`.
 - `KeyHash` and `KeyEqual` are transparent and take `std::string_view`: lookup by any text
-  (`std::string_view`, a literal, a `std::string` with another allocator) does not build a `Key`,
-  so it never allocates. `KeyHash` gives the same value as `std::hash<std::string_view>`. Name them
-  as `bq::doc::children_type::hasher` and `key_equal`.
-- `PayloadAllocator` is the type-agnostic allocator for the Payload (see `allocator.md`):
-  `bq::aligned_allocator<std::byte>` for `std::allocator`,
-  `bq::pmr::aligned_allocator<std::byte>` for `std::pmr::polymorphic_allocator`, otherwise
-  `Allocator` rebound to `std::byte` (which must then be type-agnostic).
-- `IndexThreshold` is forwarded to `bq::assoc_tree`.
+  (`std::string_view`, a literal, a `std::string` with another allocator) does not build a
+  `std::string`, so it never allocates. `KeyHash` gives the same value as
+  `std::hash<std::string_view>`. Name them as `bq::doc::children_type::hasher` and `key_equal`.
+- The Payload uses `bq::aligned_allocator<std::byte>`, the type-agnostic default of
+  `bq::flexarray` (see `allocator.md`).
 
 ```cpp
 using namespace std::string_view_literals;
@@ -52,11 +40,14 @@ bq::doc& server = root.at(bq::single("server"sv));               // a Sub-docume
 
 ### Allocators
 
-`bq::pmr::basic_doc` (a `bq::basic_doc` with `std::pmr::polymorphic_allocator<>`) takes a memory
-resource at the root. Keys, Payloads and nested Entries all allocate from it:
+`bq::doc` uses `std::allocator`. For a Document in a memory resource, spell the
+`bq::pmr::assoc_tree` with the same parts. Keys, Payloads and nested Entries all allocate from the
+resource given to the root:
 
 ```cpp
-using pmr_doc = bq::pmr::basic_doc<16>;
+using pmr_doc = bq::pmr::assoc_tree<std::pmr::string, bq::pmr::flexarray<std::byte>,
+                                    bq::doc::children_type::hasher,
+                                    bq::doc::children_type::key_equal>;
 
 std::pmr::monotonic_buffer_resource arena;
 pmr_doc root(&arena);

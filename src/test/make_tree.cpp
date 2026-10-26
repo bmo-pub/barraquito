@@ -65,7 +65,7 @@ using number_map = bq::tree<app::number, bq::test::string_map>;
 using number_list = bq::tree<app::number>;
 using owner_tree = bq::tree<std::unique_ptr<int>>;
 using fixed_tree = bq::assoc_tree<std::string, no_default>;
-using pmr_doc = bq::pmr::basic_doc<16>;
+using bq::test::pmr_doc;
 using labelled_tree = bq::tree<std::string, bq::test::string_map>;
 
 template <class Tree, class... Args>

@@ -104,7 +104,7 @@ private:
 
     void const* selector_;
     void const* value_ = nullptr;
-    std::initializer_list<tree_init_operation> operations_{};
+    std::initializer_list<tree_init_operation> operations_;
     apply_function apply_;
 };
 

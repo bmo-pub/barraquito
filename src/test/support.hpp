@@ -19,6 +19,10 @@
 
 namespace bq::test {
 
+using pmr_doc = bq::pmr::assoc_tree<std::pmr::string, bq::pmr::flexarray<std::byte>,
+                                    bq::doc::children_type::hasher,
+                                    bq::doc::children_type::key_equal>;
+
 struct resource_call {
     std::size_t bytes;
     std::size_t alignment;

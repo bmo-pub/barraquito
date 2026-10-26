@@ -88,7 +88,7 @@ using counter_tree = bq::assoc_tree<std::string, app::counter>;
 
 using note_tree = bq::assoc_tree<std::string, app::note>;
 
-using pmr_doc = bq::pmr::basic_doc<16>;
+using bq::test::pmr_doc;
 
 using owner_tree = bq::tree<std::unique_ptr<int>>;
 

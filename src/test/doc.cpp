@@ -18,17 +18,11 @@ namespace {
 
 using namespace std::string_view_literals;
 
-using pmr_doc = bq::pmr::basic_doc<16>;
+using bq::test::pmr_doc;
 
-static_assert(
-    std::is_same_v<bq::pmr::basic_doc<4>, bq::basic_doc<std::pmr::polymorphic_allocator<>, 4>>);
 static_assert(std::is_same_v<bq::doc, bq::assoc_tree<std::string, bq::flexarray<std::byte>,
                                                      bq::doc::children_type::hasher,
                                                      bq::doc::children_type::key_equal>>);
-static_assert(std::is_same_v<pmr_doc,
-                             bq::pmr::assoc_tree<std::pmr::string, bq::pmr::flexarray<std::byte>,
-                                                 pmr_doc::children_type::hasher,
-                                                 pmr_doc::children_type::key_equal>>);
 static_assert(std::is_same_v<bq::doc::children_type::mapped_type, bq::doc>);
 static_assert(std::is_same_v<pmr_doc::children_type::mapped_type, pmr_doc>);
 static_assert(std::is_nothrow_move_constructible_v<bq::doc>);

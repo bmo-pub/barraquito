@@ -176,7 +176,7 @@ struct throwing_assignment {
 
 using throwing_tree = bq::assoc_tree<std::string, throwing_assignment>;
 using no_default_tree = bq::assoc_tree<std::string, bq::test::no_default>;
-using pmr_doc = bq::pmr::basic_doc<16>;
+using bq::test::pmr_doc;
 
 template <class Tree, class Source>
 concept mergeable = requires(Tree&& tree, Source&& source) {

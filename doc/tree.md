@@ -119,7 +119,7 @@ operation   := {selector}
 | `{s}`, `{s, {}}` | `t[s]`: resolve or create, write nothing |
 
 - Operations apply in source order. `make_doc` is `make_tree<bq::doc>`. It has no allocator
-  overload; for a PMR Document use `make_tree<bq::pmr::basic_doc<N>>(alloc, {...})`.
+  overload; for a PMR Document use `make_tree<pmr_doc>(alloc, {...})` (see `doc.md`).
 - A Path or Segment, including `bq::self`, is used as written. Any other first element is a
   **Key** and means `bq::append(key)`. Bare text is one Key, never Locator syntax: `"a/b"`
   appends one Entry with key `a/b`. `"a/b"_loc` navigates.
