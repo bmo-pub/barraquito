@@ -7,7 +7,6 @@
 
 #include <cstddef>
 #include <expected>
-#include <optional>
 #include <ranges>
 #include <tuple>
 #include <type_traits>
@@ -82,155 +81,77 @@ constexpr std::size_t logical_depth(std::tuple<Segments...> const& p, std::size_
 }
 
 template <std::size_t Index, class... Segments, class Visit>
-constexpr bool for_each_selection(std::tuple<Segments...> const& p, std::size_t offset,
-                                  Visit&& visit) {
-    return segment_access::for_each_component(std::get<Index>(p), offset,
-                                               std::forward<Visit>(visit));
+constexpr bool for_each_selection(std::tuple<Segments...> const& p, Visit&& visit) {
+    return segment_access::for_each_component(std::get<Index>(p), 0, std::forward<Visit>(visit));
 }
 
-template <std::size_t Count, class Tree, class... Segments>
-constexpr std::expected<Tree*, resolution_failure> resolve_prefix(Tree& root,
-                                                            std::tuple<Segments...> const& p) {
-    Tree* current = &root;
-    resolution_failure failure{};
-    bool const found = [&]<std::size_t... Index>(std::index_sequence<Index...>) {
-        [[maybe_unused]] auto resolve_segment = [&]<std::size_t I>() {
-            return for_each_selection<I>(
-                p, 0, [&](auto const& segment, std::size_t offset, std::size_t) {
-                    auto const selected = segment.select(current->children());
-                    if (!selected) {
-                        failure = {logical_depth<I>(p, offset), selected.error()};
-                        return false;
-                    }
-                    current = &entry_tree<Tree>(*selected);
-                    return true;
-                });
-        };
-        return (resolve_segment.template operator()<Index>() && ...);
-    }(std::make_index_sequence<Count>{});
-    if (!found) {
-        return std::unexpected(failure);
-    }
-    return current;
-}
+enum class resolution_mode { read, erase, create };
 
-template <class Tree, class... Segments>
-constexpr std::expected<Tree*, resolution_failure> resolve(Tree& root,
-                                                     std::tuple<Segments...> const& p) {
-    return resolve_prefix<sizeof...(Segments)>(root, p);
-}
-
-template <class Tree, class... Segments>
-constexpr bool erase(Tree& root, std::tuple<Segments...> const& p) {
-    constexpr auto last = sizeof...(Segments) - 1;
-    auto const parent = resolve_prefix<last>(root, p);
-    if (!parent) {
-        return false;
-    }
-    Tree* current = *parent;
-    return for_each_selection<last>(
-        p, 0, [&](auto const& segment, std::size_t, std::size_t next) {
-            auto& children = current->children();
-            auto const selected = segment.select(children);
-            if (!selected) {
-                return false;
-            }
-            if (next == no_component) {
-                children.erase(*selected);
-            } else {
-                current = &entry_tree<Tree>(*selected);
-            }
-            return true;
-        });
-}
-
-template <class Segment, class Children, class Depth>
-constexpr auto select_existing_or_new(Segment const& segment, Children& children, Depth depth)
-    -> std::optional<std::ranges::iterator_t<Children>> {
-    if constexpr (creates_in<Segment, Children>) {
+template <class Tree, class Segment, class Depth>
+constexpr Tree* select_or_insert(Tree* current, Segment const& segment, Depth depth) {
+    auto& children = current->children();
+    using children_type = std::remove_reference_t<decltype(children)>;
+    if constexpr (creates_in<Segment, children_type>) {
         if (auto const checked = segment.check_creation(children); !checked) {
             throw resolution_error(depth(), checked.error());
         }
-        return std::nullopt;
+        return &entry_tree<Tree>(segment.insert(children, detached_child(*current)));
     } else {
         auto const selected = segment.select(children);
         if (selected) {
-            return *selected;
+            return &entry_tree<Tree>(*selected);
         }
-        if (selected.error() == resolution_errc::missing && inserts_in<Segment, Children>) {
-            return std::nullopt;
+        if constexpr (inserts_in<Segment, children_type>) {
+            if (selected.error() == resolution_errc::missing) {
+                return &entry_tree<Tree>(segment.insert(children, detached_child(*current)));
+            }
         }
         throw resolution_error(depth(), selected.error());
     }
 }
 
-template <std::size_t Index, class Tree, class... Segments>
-constexpr void build_chain(Tree& current, std::tuple<Segments...> const& p,
-                           std::size_t offset = 0) {
-    if constexpr (Index < sizeof...(Segments)) {
-        Tree* tip = &current;
-        bool const built = for_each_selection<Index>(
-            p, offset, [&](auto const& segment, std::size_t component, std::size_t) {
-                auto& children = tip->children();
-                select_existing_or_new(segment, children,
-                                       [&] { return logical_depth<Index>(p, component); });
-                if constexpr (inserts_in<std::remove_cvref_t<decltype(segment)>,
-                                         std::remove_reference_t<decltype(children)>>) {
-                    tip = &entry_tree<Tree>(segment.insert(children, detached_child(*tip)));
-                    return true;
-                } else {
-                    return false;
-                }
-            });
-        if (built) {
-            build_chain<Index + 1>(*tip, p);
-        }
-    }
-}
-
-template <class Tree>
-constexpr Tree* chain_end(Tree* tree) {
-    while (!std::ranges::empty(tree->children())) {
-        tree = &entry_tree<Tree>(std::ranges::begin(tree->children()));
-    }
-    return tree;
-}
-
-template <std::size_t Index = 0, class Tree, class... Segments>
-constexpr Tree* resolve_or_create(Tree& current, std::tuple<Segments...> const& p) {
-    if constexpr (Index == sizeof...(Segments)) {
-        return &current;
-    } else {
-        Tree* tip = &current;
-        Tree* created = nullptr;
-        for_each_selection<Index>(
-            p, 0, [&](auto const& segment, std::size_t component, std::size_t next) {
-                auto& children = tip->children();
-                auto const located = select_existing_or_new(
-                    segment, children, [&] { return logical_depth<Index>(p, component); });
-                if constexpr (inserts_in<std::remove_cvref_t<decltype(segment)>,
-                                         std::remove_reference_t<decltype(children)>>) {
-                    if (!located) {
-                        auto chain = detached_child(*tip);
-                        if (next == no_component) {
-                            build_chain<Index + 1>(chain, p);
-                        } else {
-                            build_chain<Index>(chain, p, next);
+template <resolution_mode Mode, class Tree, class... Segments>
+constexpr auto resolve(Tree& root, std::tuple<Segments...> const& p) {
+    Tree* current = &root;
+    [[maybe_unused]] resolution_failure failure{};
+    bool const reached = [&]<std::size_t... Index>(std::index_sequence<Index...>) {
+        [[maybe_unused]] auto resolve_segment = [&]<std::size_t I>() {
+            return for_each_selection<I>(
+                p, [&](auto const& segment, std::size_t offset, [[maybe_unused]] std::size_t next) {
+                    auto const depth = [&] { return logical_depth<I>(p, offset); };
+                    if constexpr (Mode == resolution_mode::create) {
+                        current = select_or_insert(current, segment, depth);
+                        return true;
+                    } else {
+                        auto& children = current->children();
+                        auto const selected = segment.select(children);
+                        if (!selected) {
+                            if constexpr (Mode == resolution_mode::read) {
+                                failure = {depth(), selected.error()};
+                            }
+                            return false;
                         }
-                        // Children may relocate elements on move, so pointers into the chain
-                        // are stale; a new chain has one Entry per level.
-                        created = chain_end(
-                            &entry_tree<Tree>(segment.insert(children, std::move(chain))));
-                        return false;
+                        if constexpr (Mode == resolution_mode::erase &&
+                                      I + 1 == sizeof...(Segments)) {
+                            if (next == no_component) {
+                                children.erase(*selected);
+                                return true;
+                            }
+                        }
+                        current = &entry_tree<Tree>(*selected);
+                        return true;
                     }
-                }
-                tip = &entry_tree<Tree>(*located);
-                return true;
-            });
-        if (created) {
-            return created;
-        }
-        return resolve_or_create<Index + 1>(*tip, p);
+                });
+        };
+        return (resolve_segment.template operator()<Index>() && ...);
+    }(std::index_sequence_for<Segments...>{});
+    if constexpr (Mode == resolution_mode::read) {
+        return reached ? std::expected<Tree*, resolution_failure>(current)
+                       : std::expected<Tree*, resolution_failure>(std::unexpect, failure);
+    } else if constexpr (Mode == resolution_mode::erase) {
+        return reached;
+    } else {
+        return current;
     }
 }
 

@@ -70,7 +70,8 @@ auto cfg = bq::doc{}
   - The call compiles only if the forwarded call compiles. Pointers to other types, for example
     `char const*`, are encoded as values.
 - Each call has the guarantees of the operation it forwards to. Earlier calls in a chain stay
-  applied if a later one throws.
+  applied if a later one throws. A failing call can leave Entries that its Resolution created
+  before the failure (see [`t[p]`](path.md#tp-resolve-or-create)).
 - Write inputs, including a pointee, must stay valid during the call. To replace `t` with one of
   its Descendants, detach it first: `auto d = std::move(t.at(p)); t(bq::self, std::move(d));`.
 - A reference bound to a chain on a temporary dangles; materialize it: `auto cfg = bq::doc{}(...);`.
@@ -130,6 +131,9 @@ bq::tree<std::pmr::string, pvec> doc(&arena);   // every child and payload alloc
   |---|---|---|---|
   | `std::vector`, `std::forward_list` | nothrow | nothrow | nothrow |
   | `std::list`, `std::map`, `std::unordered_map` | nothrow | nothrow | **may throw** |
+- **Creation is not transactional.** `t[p]` and Path writes insert missing Entries as they go. If
+  they throw, the Entries created before the failure stay, and those insertions follow the
+  Children's invalidation rules (see [`t[p]`](path.md#tp-resolve-or-create)).
 - **Depth is limited by the stack.** Destruction, copy and `==` recurse once per level. Code that
   builds trees from untrusted input must limit depth.
 - **No ordering.** Trees support `==` and `!=` only.

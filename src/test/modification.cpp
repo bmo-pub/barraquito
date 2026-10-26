@@ -11,6 +11,7 @@
 #include <iterator>
 #include <memory>
 #include <memory_resource>
+#include <new>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -46,7 +47,7 @@ using sequence_map_like_trees = std::tuple<config_tree, ordered_map_tree>;
 using unique_key_trees = std::tuple<ordered_map_tree, map_tree, hash_map_tree>;
 
 template <class Tree>
-Tree& add_entry(Tree& parent, std::string key, int payload) {
+Tree& add_entry(Tree& parent, std::string key, typename Tree::payload_type payload) {
     auto& children = parent.children();
     if constexpr (requires { children.emplace_back(std::move(key), Tree(payload)).second; }) {
         auto&& added = children.emplace_back(std::move(key), Tree(payload));
@@ -99,6 +100,30 @@ template <class T>
 using pointer_only_map = std::map<std::string, T, pointer_only_less>;
 
 using pointer_only_tree = bq::tree<int, pointer_only_map>;
+
+class budget_resource : public std::pmr::memory_resource {
+public:
+    explicit budget_resource(std::size_t allocations) noexcept : allocations_(allocations) {}
+
+private:
+    void* do_allocate(std::size_t bytes, std::size_t alignment) override {
+        if (allocations_ == 0) {
+            throw std::bad_alloc();
+        }
+        --allocations_;
+        return std::pmr::new_delete_resource()->allocate(bytes, alignment);
+    }
+
+    void do_deallocate(void* p, std::size_t bytes, std::size_t alignment) override {
+        std::pmr::new_delete_resource()->deallocate(p, bytes, alignment);
+    }
+
+    bool do_is_equal(memory_resource const& other) const noexcept override {
+        return this == &other;
+    }
+
+    std::size_t allocations_;
+};
 
 struct fragile {
     static inline int constructions_left = -1;
@@ -325,7 +350,7 @@ BOOST_AUTO_TEST_CASE(any_reaches_one_of_several_duplicates_without_creating) {
     BOOST_TEST(root.children().size() == 4u);
 }
 
-BOOST_AUTO_TEST_CASE(single_throws_ambiguous_on_duplicates_and_changes_nothing) {
+BOOST_AUTO_TEST_CASE(single_throws_ambiguous_on_duplicates_and_creates_nothing_there) {
     auto root = make_config_sample();
     BOOST_TEST(fails_with([&] { root[bq::single("item")]; }, 0, bq::resolution_errc::ambiguous));
     BOOST_TEST(fails_with(
@@ -335,6 +360,7 @@ BOOST_AUTO_TEST_CASE(single_throws_ambiguous_on_duplicates_and_changes_nothing) 
     BOOST_TEST(fails_with([&] { root[bq::any("net") / bq::single("timeout") / bq::any("x")]; }, 1,
                           bq::resolution_errc::ambiguous));
     auto expected = make_config_sample();
+    add_entry(expected.at(bq::any("net") / bq::any("timeout")), "x", 0);
     add_entry(expected.at(bq::any("net")), "timeout", 31);
     BOOST_TEST((root == expected));
 }
@@ -352,13 +378,17 @@ BOOST_AUTO_TEST_CASE(nth_with_a_key_never_creates) {
     BOOST_TEST((root == make_config_sample()));
 }
 
-BOOST_AUTO_TEST_CASE(nth_below_a_created_entry_fails_and_creates_nothing) {
+BOOST_AUTO_TEST_CASE(nth_below_a_created_entry_fails_and_keeps_the_created_prefix) {
     auto root = make_config_sample();
     BOOST_TEST(fails_with([&] { root[bq::any("dns") / bq::nth(0)]; }, 1,
                           bq::resolution_errc::out_of_range));
+    auto expected = make_config_sample();
+    auto& dns = add_entry(expected, "dns", 0);
+    BOOST_TEST((root == expected));
     BOOST_TEST(fails_with([&] { root[bq::any("dns") / bq::any("a") / bq::nth("b", -1)]; }, 2,
                           bq::resolution_errc::missing));
-    BOOST_TEST((root == make_config_sample()));
+    add_entry(dns, "a", 0);
+    BOOST_TEST((root == expected));
 }
 
 BOOST_AUTO_TEST_CASE(a_created_tree_uses_the_parent_allocator) {
@@ -459,28 +489,83 @@ BOOST_AUTO_TEST_CASE(a_resolution_error_names_the_exists_reason) {
                "bq::resolution_error: exists at depth 2");
 }
 
-BOOST_AUTO_TEST_CASE_TEMPLATE(a_throwing_payload_leaves_the_tree_unchanged, Tree, fragile_trees) {
-    Tree root(fragile(0));
-    root[bq::append("net")].payload() = fragile(1);
-    auto const original = root;
+BOOST_AUTO_TEST_CASE_TEMPLATE(a_throwing_payload_keeps_the_entries_created_before_it, Tree,
+                              fragile_trees) {
+    Tree original(fragile(0));
+    original[bq::append("net")].payload() = fragile(1);
     for (int failing = 0; failing < 3; ++failing) {
+        auto root = original;
         fragile::constructions_left = failing;
         BOOST_CHECK_THROW((root[bq::any("net") / bq::append("a") / bq::any("b") / bq::single("c")]),
                           std::runtime_error);
-        BOOST_TEST((root == original));
+        fragile::constructions_left = -1;
+        auto expected = original;
+        auto* tip = &expected.at(bq::any("net"));
+        char const* const created[] = {"a", "b"};
+        for (int level = 0; level < failing; ++level) {
+            tip = &add_entry(*tip, created[level], fragile(0));
+        }
+        BOOST_TEST((root == expected));
     }
-    fragile::constructions_left = -1;
+    auto root = original;
     BOOST_TEST(root[bq::any("net") / bq::append("a") / bq::any("b")].children().empty());
 }
 
-BOOST_AUTO_TEST_CASE(a_throwing_payload_leaves_a_list_tree_unchanged) {
+BOOST_AUTO_TEST_CASE(a_throwing_payload_keeps_the_entries_created_before_it_in_a_list_tree) {
     using fragile_list = bq::tree<fragile>;
     fragile_list list(fragile(0), {fragile_list(fragile(1))});
-    auto const original_list = list;
     fragile::constructions_left = 1;
     BOOST_CHECK_THROW((list[bq::nth(0) / bq::prepend() / bq::append()]), std::runtime_error);
-    BOOST_TEST((list == original_list));
     fragile::constructions_left = -1;
+    BOOST_TEST(list.children().size() == 1u);
+    BOOST_TEST(list.at(bq::nth(0)).payload().value == 1);
+    BOOST_TEST(list.at(bq::nth(0)).children().size() == 1u);
+    BOOST_TEST(list.at(bq::nth(0) / bq::nth(0)).children().empty());
+}
+
+BOOST_AUTO_TEST_CASE(failures_before_the_first_insertion_change_nothing) {
+    auto root = make_config_sample();
+    BOOST_TEST(fails_with([&] { root[bq::single("item") / bq::any("x")]; }, 0,
+                          bq::resolution_errc::ambiguous));
+    BOOST_TEST(fails_with([&] { root[bq::any("net") / bq::nth("x", 0) / bq::any("y")]; }, 1,
+                          bq::resolution_errc::missing));
+    using fragile_tree = bq::assoc_tree<std::string, fragile>;
+    fragile_tree fragile_root(fragile(0));
+    fragile::constructions_left = 0;
+    BOOST_CHECK_THROW((fragile_root[bq::any("a") / bq::any("b")]), std::runtime_error);
+    fragile::constructions_left = -1;
+    BOOST_TEST(fragile_root.children().empty());
+    BOOST_TEST((root == make_config_sample()));
+}
+
+BOOST_AUTO_TEST_CASE(allocation_failure_after_an_insertion_keeps_the_created_prefix) {
+    using pmr_tree = bq::pmr::assoc_tree<std::pmr::string, int>;
+    auto const path = bq::any("a") / bq::any("b") / bq::any("c");
+    auto const created_depth = [](pmr_tree const& root) {
+        std::size_t depth = 0;
+        for (auto const* tree = &root; !tree->children().empty();
+             tree = &tree->children().begin()->second) {
+            BOOST_TEST(tree->children().size() == 1u);
+            ++depth;
+        }
+        return depth;
+    };
+    bool failed_after_an_insertion = false;
+    for (std::size_t budget = 0;; ++budget) {
+        budget_resource resource(budget);
+        pmr_tree root(0, &resource);
+        try {
+            root[path].payload() = 7;
+        } catch (std::bad_alloc const&) {
+            auto const depth = created_depth(root);
+            BOOST_TEST(depth < 3u);
+            failed_after_an_insertion = failed_after_an_insertion || depth > 0;
+            continue;
+        }
+        BOOST_TEST(root.at(path).payload() == 7);
+        break;
+    }
+    BOOST_TEST(failed_after_an_insertion);
 }
 
 BOOST_AUTO_TEST_CASE(prepend_into_node_based_children_does_not_move_existing_entries) {

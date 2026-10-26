@@ -659,8 +659,14 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(equal_allocator_transfers_make_no_allocator_calls,
     BOOST_TEST(source.empty());
 
     using payload_type = bq::pmr::flexarray<std::byte, Tag>;
-    static_assert(noexcept(bq::detail::flexarray_codec::adopt(
-        std::declval<payload_type&>(), std::declval<bq::pmr::flexarray<int>&>())));
+    static_assert(!noexcept(
+        std::declval<payload_type&>().assign_storage(std::declval<bq::pmr::flexarray<int>>())));
+    static_assert(noexcept(std::declval<bq::flexarray<std::byte, Tag>&>().assign_storage(
+        std::declval<bq::flexarray<int>>())));
+    static_assert(noexcept(
+        std::declval<propagating_bytes<Tag>&>().assign_storage(std::declval<propagating_ints>())));
+    static_assert(!noexcept(
+        std::declval<payload_type&>().assign_storage(std::declval<bq::flexarray<int>>())));
 }
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(rvalue_array_writes_copy_into_unequal_or_incompatible_allocators, Tag,

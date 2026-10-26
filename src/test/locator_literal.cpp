@@ -201,10 +201,11 @@ BOOST_AUTO_TEST_CASE(subscript_creates_through_literals) {
     root["net/servers"_loc / bq::append("server") / "port"_loc].payload() = 80;
     root["net/servers"_loc / bq::append("server") / "port"_loc].payload() = 81;
     BOOST_TEST(root.at("net/servers/server#-1/port"_loc).payload() == 81);
-    auto const original = root;
+    auto expected = root;
     BOOST_TEST(
         fails_with([&] { root["a/n/m"_loc / bq::nth(0)]; }, 3, bq::resolution_errc::out_of_range));
-    BOOST_TEST((root == original));
+    expected.at("a"_loc).children().emplace_back("n", 0).second.children().emplace_back("m", 0);
+    BOOST_TEST((root == expected));
 }
 
 BOOST_AUTO_TEST_CASE(erase_removes_the_entry_a_literal_selects) {

@@ -29,7 +29,11 @@ Allocator = std::allocator<std::pair<const Key, Mapped>>, std::size_t IndexThres
   `reserve`, `capacity`, `shrink_to_fit`, `clear`.
 - **By key**: `find` returns a positional iterator (or `end()`); `equal_range` returns a
   `std::ranges::subrange` of forward `key_iterator`s, which convert explicitly to positional
-  iterators (`iterator(key_it)`, O(1); `key_it` must not be the end of the range); `count`,
+  iterators (`iterator(key_it)`, O(1); `key_it` must not be the end of the range);
+  `find_nth(key, n)` returns a positional iterator to the `n`th element with `key` in sequence
+  order, or `end()` if the key is absent or has too few elements (`n` is a signed
+  `difference_type`: `0` is the first, `-1` the last, other negative values count from the end);
+  `count`,
   `contains`, `erase(key)` returning the number erased, `rekey(pos, key)`. With transparent
   `Hash` and `KeyEqual` these accept any key type the functors accept (for example
   `std::string_view` for `std::string` keys).
@@ -79,7 +83,10 @@ Each element stores the hash of its key. Up to `IndexThreshold` elements, lookup
 that compares hashes first. The insert that takes the size past the threshold builds a hash index
 (Boost.Intrusive); it is kept until `clear()`, also when erasing brings the size back down. Which
 duplicate `find` returns may change when the index is built; the order within `equal_range` is
-unspecified.
+unspecified. `find_nth(key, n)` always counts in sequence order. When the hash index exists,
+`n == 0` and `n == -1` visit only the elements with `key`. Other values of `n`, and all values
+without the hash index, scan the sequence: forward for `n >= 0`, backward for `n < 0`. It
+allocates nothing.
 
 ## Memory
 

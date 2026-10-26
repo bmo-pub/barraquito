@@ -320,9 +320,11 @@ rules. Establish that a view survives Resolution from the Children and Payload c
 do not assume all same-Tree views survive. Alias-safe encoding applies once Resolution
 finishes with a valid input.
 
-Whole-path writes are not transactional: Entries created by Resolution are not removed when
-encoding fails. Extraction before Resolution is not rolled back. Custom codecs specify their
-own mutation guarantees.
+Whole-path writes are not transactional. Resolution creates Entries as it goes: when a later
+Segment, Locator or allocation fails, the Entries created before the failure remain, and their
+insertions can already have invalidated references. Entries created by Resolution are not
+removed when encoding fails. Extraction before Resolution is not rolled back. Custom codecs
+specify their own mutation guarantees.
 
 ## Custom codecs
 

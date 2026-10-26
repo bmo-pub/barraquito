@@ -12,6 +12,7 @@
 #include <iterator>
 #include <limits>
 #include <memory>
+#include <memory_resource>
 #include <ostream>
 #include <stdexcept>
 #include <string>
@@ -52,6 +53,23 @@ flat_tree make_flat_sample() {
 using indexed_config_tree = bq::assoc_tree<std::string, int, std::hash<std::string>,
                                            std::equal_to<std::string>, std::allocator<void>, 2>;
 using config_trees = std::tuple<config_tree, indexed_config_tree>;
+
+template <std::size_t IndexThreshold>
+struct scan_only {
+    template <class T>
+    struct multimap
+        : bq::ordered_multimap<std::string, T, std::hash<std::string>, std::equal_to<std::string>,
+                               std::allocator<std::pair<std::string const, T>>, IndexThreshold> {
+        using bq::ordered_multimap<
+            std::string, T, std::hash<std::string>, std::equal_to<std::string>,
+            std::allocator<std::pair<std::string const, T>>, IndexThreshold>::ordered_multimap;
+
+        void find_nth() = delete;
+    };
+};
+
+using scanning_trees =
+    std::tuple<bq::tree<int, scan_only<16>::multimap>, bq::tree<int, scan_only<0>::multimap>>;
 
 template <class Tree = config_tree>
 Tree make_config_sample() {
@@ -353,6 +371,30 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(nth_with_a_key_reports_missing_keys_and_bad_indice
                           bq::resolution_errc::out_of_range));
 }
 
+BOOST_AUTO_TEST_CASE_TEMPLATE(nth_with_a_key_scans_children_without_find_nth, Tree,
+                              scanning_trees) {
+    static_assert(!requires(Tree::children_type& children) { children.find_nth("item", 0); });
+    auto root = make_config_sample<Tree>();
+    root.children().emplace(root.children().begin(), "item", 9);
+    auto const& const_root = root;
+    for (auto const& [index, payload] :
+         {std::pair{0, 9}, {1, 10}, {3, 12}, {-1, 12}, {-2, 11}, {-4, 9}}) {
+        BOOST_TEST(const_root.at(bq::nth("item", index)).payload() == payload);
+    }
+    BOOST_TEST(&root.at(bq::nth("log", -1)) == &root.children()[3].second);
+    BOOST_TEST(root.at(bq::nth("net", 0) / bq::nth("timeout", -1)).payload() == 30);
+    auto const lowest = std::numeric_limits<std::ptrdiff_t>::min();
+    for (std::ptrdiff_t const index :
+         {std::ptrdiff_t{0}, std::ptrdiff_t{-1}, std::ptrdiff_t{2}, lowest}) {
+        BOOST_TEST(fails_with([&] { (void)root.at(bq::nth("dns", index)); }, 0,
+                              bq::resolution_errc::missing));
+    }
+    for (std::ptrdiff_t const index : {std::ptrdiff_t{4}, std::ptrdiff_t{-5}, lowest}) {
+        BOOST_TEST(fails_with([&] { (void)root.at(bq::nth("item", index)); }, 0,
+                              bq::resolution_errc::out_of_range));
+    }
+}
+
 BOOST_AUTO_TEST_CASE(nth_with_a_key_indexes_into_sorted_duplicates) {
     auto root = make_flat_sample();
     BOOST_TEST(root.at(bq::nth("item", 0)).payload() == 10);
@@ -379,6 +421,37 @@ BOOST_AUTO_TEST_CASE(a_named_constant_path_resolves_with_heterogeneous_keys) {
     BOOST_TEST(root.at(second_item).payload() == 11);
     BOOST_TEST(root.at(bq::any("log"sv)).payload() == 2);
     BOOST_TEST(root.at(first_entry / bq::any("timeout"sv)).payload() == 30);
+}
+
+BOOST_AUTO_TEST_CASE(a_converted_text_key_is_converted_once_per_selection) {
+    bq::pmr::assoc_tree<std::pmr::string, int> root(0);
+    auto const key = bq::test::long_text('k');
+    auto const other = bq::test::long_text('m');
+    root.children().emplace_back(key, 1);
+    root.children().emplace_back(key, 2);
+    bq::test::counting_resource resource;
+    bq::test::default_resource_scope const scope(&resource);
+    auto const per_conversion = [&] {
+        std::pmr::string const converted(std::string_view{key});
+        return resource.allocations.size();
+    }();
+    resource.allocations.clear();
+    BOOST_TEST_REQUIRE(per_conversion != 0u);
+    BOOST_TEST(root.at(bq::nth(std::string_view(key), -1)).payload() == 2);
+    BOOST_TEST(resource.allocations.size() == 1 * per_conversion);
+    BOOST_TEST(root.at(bq::nth(std::string_view(key), 1)).payload() == 2);
+    BOOST_TEST(resource.allocations.size() == 2 * per_conversion);
+    BOOST_TEST(fails_with([&] { (void)root.at(bq::nth(std::string_view(key), 2)); }, 0,
+                          bq::resolution_errc::out_of_range));
+    BOOST_TEST(resource.allocations.size() == 3 * per_conversion);
+    BOOST_TEST(fails_with([&] { (void)root.at(bq::nth(std::string_view(other), 0)); }, 0,
+                          bq::resolution_errc::missing));
+    BOOST_TEST(resource.allocations.size() == 4 * per_conversion);
+    BOOST_TEST(fails_with([&] { (void)root.at(bq::single(std::string_view(key))); }, 0,
+                          bq::resolution_errc::ambiguous));
+    BOOST_TEST(resource.allocations.size() == 5 * per_conversion);
+    BOOST_TEST(root.find(bq::any(std::string_view(other))) == nullptr);
+    BOOST_TEST(resource.allocations.size() == 6 * per_conversion);
 }
 
 BOOST_AUTO_TEST_CASE(keys_may_be_passed_by_reference) {

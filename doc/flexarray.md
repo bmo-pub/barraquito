@@ -73,7 +73,8 @@ explicitly.
   Standard containers have no `size_bytes`; it is provided because the owner, the ref and the view
   describe the same byte storage.
 - Modification: `resize(n)`, `resize(n, value)`, `assign(n, value)`, `assign_range(range)`,
-  `fill(value)`, `clear`, `swap`, and copy and move assignment.
+  `fill(value)`, `clear`, `swap`, and copy and move assignment. Byte owners also have
+  `assign_storage(owner)` (see below).
 
 There is no capacity, `reserve`, append or `push_back`. Storage holds exactly `size()`
 elements.
@@ -93,7 +94,53 @@ elements.
   iteration or conversion can throw. If it throws, the owner keeps its size and storage, but the
   values of its elements are unspecified. Through a retyped ref, the owner's elements are then
   objects of the ref's element type (see Lifetimes).
-- `assign_range` requires that the range does not refer to the owner's own elements.
+- `assign_range` requires that the range does not refer to the owner's own elements, except for
+  a matching-element span (below).
+
+### Span assignment
+
+`assign_range(span)` with a `std::span<T, N>` or `std::span<T const, N>` of the owner's own
+element type `T` (any extent) copies the object representations. It is valid if the span refers
+to the owner's own elements, including self-assignment and an overlapping subspan.
+
+- At the same size it writes in place with `std::memmove` and does not allocate. At another
+  size it copies into new storage while the span is still valid, then releases the old storage.
+  An empty span releases the storage without reading the span or allocating.
+- The count is checked against `max_size()` before any change. If the allocation fails, the
+  owner is unchanged.
+- The destination allocator is always kept.
+- Spans of another element type, including `std::span<T volatile>`, and all other ranges keep the
+  element-by-element conversion and the non-overlap requirement.
+- To copy the representation of other types into a byte owner, pass the bytes explicitly:
+  `bytes.assign_range(std::as_bytes(std::span(values)))`. `assign_range` never reinterprets a
+  typed range by itself.
+
+The same applies through a writable ref.
+
+### Storage assignment
+
+A byte owner, `bq::flexarray<std::byte, Tag, A>`, has `assign_storage(source)`. It replaces its
+contents with the object representation of another owner, `bq::flexarray<U, SourceTag, B>`, of
+any supported element type, tag and allocator. The destination keeps its element type and tag.
+No numeric or endianness conversion takes place. Refs stay bound to their own owners.
+
+| Source | Result |
+| --- | --- |
+| `const&`, or a const rvalue | Copy. If `B` rebinds to `A`'s byte allocator, copy-assignment propagation applies; otherwise the destination allocator is kept |
+| Non-const rvalue, `B` rebinds to `A`'s byte allocator | Transfer if `propagate_on_container_move_assignment` is true (the allocator moves too) or the allocators compare equal; otherwise copy with the destination allocator |
+| Non-const rvalue, other allocator family | Copy with the destination allocator |
+
+- A transfer allocates nothing and leaves the source empty. A copy from a non-const rvalue leaves
+  the source valid; its contents and size are unspecified.
+- At the same byte size, with the allocator kept, a copy writes in place without allocating.
+- Assigning an owner to itself, by copy or by move, changes nothing.
+- If an allocation fails, the destination's contents and allocator and the source are unchanged.
+- The rvalue overload is `noexcept` only when the allocator types guarantee a transfer: same
+  allocator family and `propagate_on_container_move_assignment` or `is_always_equal`. Allocators
+  that are equal at run time, for example two PMR allocators with the same resource, still
+  transfer without allocating, but the operation is not `noexcept`.
+- `assign_storage` accepts owners only. For refs, views and spans, use `assign_range` with
+  `std::as_bytes`. `assign`, `operator=` and `flexarray_cast` are unchanged.
 
 ### Range construction and assignment
 

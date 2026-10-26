@@ -248,6 +248,15 @@ struct storage {
     }
 
     template <class T>
+    void assign_overlapping(void const* source, std::size_t count) {
+        rebuild<T>(count, [&](T* out) {
+            if (count != 0) {
+                std::memmove(out, source, count * sizeof(T));
+            }
+        });
+    }
+
+    template <class T>
     void start_element_lifetimes() noexcept {
         if (auto const count = size<T>(); count != 0) {
             start_lifetimes<T>(address(), count);
@@ -294,6 +303,10 @@ private:
     }
 };
 
+template <class Allocator>
+using storage_for =
+    storage<typename std::allocator_traits<Allocator>::template rebind_alloc<std::byte>>;
+
 struct adopt_t {};
 struct bind_t {};
 
@@ -316,6 +329,15 @@ struct access {
 
 template <class Self>
 using self_value_t = std::remove_cvref_t<Self>::value_type;
+
+template <class R, class T>
+constexpr bool matching_span = false;
+
+template <class T, std::size_t Extent>
+constexpr bool matching_span<std::span<T, Extent>, T> = true;
+
+template <class T, std::size_t Extent>
+constexpr bool matching_span<std::span<T const, Extent>, T> = true;
 
 template <class Self>
 using self_element_t =
@@ -440,7 +462,12 @@ public:
     template <writable_self Self, class R>
         requires source_range<R, self_value_t<Self>, typename std::remove_cvref_t<Self>::tag_type>
     void assign_range(this Self&& self, R&& range) {
-        access::storage_of(self).template assign_range<self_value_t<Self>>(range);
+        if constexpr (matching_span<std::remove_cvref_t<R>, self_value_t<Self>>) {
+            access::storage_of(self).template assign_overlapping<self_value_t<Self>>(range.data(),
+                                                                                     range.size());
+        } else {
+            access::storage_of(self).template assign_range<self_value_t<Self>>(range);
+        }
     }
 
     template <writable_self Self>
@@ -513,7 +540,7 @@ public:
 
     flexarray(flexarray const& other, std::type_identity_t<Allocator> const& allocator)
         : flexarray(allocator) {
-        copy_from(other);
+        copy_from(other.storage_);
     }
 
     flexarray(flexarray&& other) noexcept : storage_{.allocator = std::move(other.storage_.allocator)} {
@@ -525,7 +552,7 @@ public:
         if (storage_.allocator == other.storage_.allocator) {
             storage_.take(other.storage_);
         } else {
-            copy_from(other);
+            copy_from(other.storage_);
         }
     }
 
@@ -538,36 +565,26 @@ public:
     ~flexarray() { storage_.release(); }
 
     flexarray& operator=(flexarray const& other) {
-        if (this == &other) {
-            return *this;
-        }
-        if constexpr (byte_traits::propagate_on_container_copy_assignment::value) {
-            if (storage_.allocator != other.storage_.allocator) {
-                flexarray replacement(other, other.get_allocator());
-                storage_.take_with_allocator(replacement.storage_);
-                return *this;
-            }
-            storage_.allocator = other.storage_.allocator;
-        }
-        copy_from(other);
+        copy_assign_storage(other.storage_);
         return *this;
     }
 
-    flexarray& operator=(flexarray&& other) noexcept(
-        byte_traits::propagate_on_container_move_assignment::value ||
-        byte_traits::is_always_equal::value) {
-        if (this == &other) {
-            return *this;
-        }
-        if constexpr (byte_traits::propagate_on_container_move_assignment::value) {
-            storage_.take_with_allocator(other.storage_);
-        } else if (byte_traits::is_always_equal::value ||
-                    storage_.allocator == other.storage_.allocator) {
-            storage_.take(other.storage_);
-        } else {
-            copy_from(other);
-        }
+    flexarray& operator=(flexarray&& other) noexcept(transfers_from<storage_type>) {
+        move_assign_storage(other.storage_);
         return *this;
+    }
+
+    template <class U, class SourceTag, class SourceAllocator>
+        requires std::same_as<T, std::byte>
+    void assign_storage(flexarray<U, SourceTag, SourceAllocator> const& source) {
+        copy_assign_storage(detail::flexarray::access::storage_of(source));
+    }
+
+    template <class U, class SourceTag, class SourceAllocator>
+        requires std::same_as<T, std::byte>
+    void assign_storage(flexarray<U, SourceTag, SourceAllocator>&& source) noexcept(
+        transfers_from<detail::flexarray::storage_for<SourceAllocator>>) {
+        move_assign_storage(detail::flexarray::access::storage_of(source));
     }
 
     void swap(flexarray& other) noexcept {
@@ -590,8 +607,56 @@ private:
     storage_type& storage() noexcept { return storage_; }
     storage_type const& storage() const noexcept { return storage_; }
 
-    void copy_from(flexarray const& other) {
-        storage_.template assign_elements<T>(other.storage_.address(), other.size());
+    template <class Source>
+    static constexpr bool transfers_from =
+        std::same_as<Source, storage_type> &&
+        (byte_traits::propagate_on_container_move_assignment::value ||
+         byte_traits::is_always_equal::value);
+
+    template <class Source>
+    bool is_own_storage(Source const& source) const noexcept {
+        return static_cast<void const*>(&source) == static_cast<void const*>(&storage_);
+    }
+
+    template <class Source>
+    void copy_from(Source const& source) {
+        storage_.template assign_elements<T>(source.address(), source.template size<T>());
+    }
+
+    template <class Source>
+    void copy_assign_storage(Source const& source) {
+        if (is_own_storage(source)) {
+            return;
+        }
+        if constexpr (std::same_as<Source, storage_type> &&
+                      byte_traits::propagate_on_container_copy_assignment::value) {
+            if (storage_.allocator != source.allocator) {
+                storage_type staged{.allocator = source.allocator};
+                staged.template assign_elements<T>(source.address(), source.template size<T>());
+                storage_.take_with_allocator(staged);
+                return;
+            }
+            copy_from(source);
+            storage_.allocator = source.allocator;
+        } else {
+            copy_from(source);
+        }
+    }
+
+    template <class Source>
+    void move_assign_storage(Source& source) noexcept(transfers_from<Source>) {
+        if (is_own_storage(source)) {
+            return;
+        }
+        if constexpr (!std::same_as<Source, storage_type>) {
+            copy_from(source);
+        } else if constexpr (byte_traits::propagate_on_container_move_assignment::value) {
+            storage_.take_with_allocator(source);
+        } else if (byte_traits::is_always_equal::value || storage_.allocator == source.allocator) {
+            storage_.take(source);
+        } else {
+            copy_from(source);
+        }
     }
 
     storage_type storage_;
@@ -825,10 +890,6 @@ concept view_cast = is_view<Target> && borrowable_source<Source> &&
 
 template <class Source>
 using storage_t = std::remove_cvref_t<decltype(access::storage_of(std::declval<Source&>()))>;
-
-template <class Allocator>
-using storage_for =
-    storage<typename std::allocator_traits<Allocator>::template rebind_alloc<std::byte>>;
 
 template <class Target, class Source>
 concept shares_storage = has_storage<Source> &&

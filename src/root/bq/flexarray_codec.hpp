@@ -91,81 +91,6 @@ inline constexpr bool is_borrowed_handle<flexarray_ref<T, Tag, Allocator>> = tru
 template <class V>
 concept borrowed_handle = is_borrowed_handle<std::remove_cvref_t<V>>;
 
-template <class Source, class Allocator>
-concept rebinds_to =
-    std::same_as<typename std::allocator_traits<Source>::template rebind_alloc<std::byte>,
-                 Allocator>;
-
-template <class Tag, class Allocator, class Source>
-void adopt(bq::flexarray<std::byte, Tag, Allocator>& payload, Source& source) noexcept {
-    auto& target = flexarray::access::storage_of(payload);
-    auto& donor = flexarray::access::storage_of(source);
-    if (&target == &donor) {
-        return;
-    }
-    if constexpr (std::allocator_traits<Allocator>::propagate_on_container_move_assignment::value) {
-        target.take_with_allocator(donor);
-    } else {
-        target.take(donor);
-    }
-}
-
-template <class Tag, class Allocator>
-void replace(bq::flexarray<std::byte, Tag, Allocator>& payload, std::span<std::byte const> source,
-             Allocator const& allocator) {
-    using traits = std::allocator_traits<Allocator>;
-    auto& storage = flexarray::access::storage_of(payload);
-    if (source.size() == storage.bytes && allocator == storage.allocator) {
-        if (!source.empty()) {
-            std::memmove(storage.address(), source.data(), source.size());
-        }
-        if constexpr (traits::propagate_on_container_copy_assignment::value) {
-            storage.allocator = allocator;
-        }
-        return;
-    }
-    bq::flexarray<std::byte, Tag, Allocator> staged(source.size(), allocator);
-    if (!source.empty()) {
-        std::memcpy(staged.data(), source.data(), source.size());
-    }
-    storage.take_with_allocator(flexarray::access::storage_of(staged));
-}
-
-template <class Tag, class Allocator>
-void replace(bq::flexarray<std::byte, Tag, Allocator>& payload, std::span<std::byte const> source) {
-    replace(payload, source, payload.get_allocator());
-}
-
-template <class Source>
-std::span<std::byte const> raw_bytes(Source const& value) noexcept {
-    return {flexarray::access::storage_of(value).address(), value.size_bytes()};
-}
-
-template <class Tag, class Allocator, class Source>
-bool can_adopt(bq::flexarray<std::byte, Tag, Allocator> const& payload,
-               Source const& source) noexcept {
-    using traits = std::allocator_traits<Allocator>;
-    if constexpr (!rebinds_to<Source, Allocator>) {
-        return false;
-    } else if constexpr (traits::propagate_on_container_move_assignment::value ||
-                         traits::is_always_equal::value) {
-        return true;
-    } else {
-        return Allocator(source) == payload.get_allocator();
-    }
-}
-
-template <class Tag, class Allocator, class Source>
-Allocator copy_assignment_allocator(bq::flexarray<std::byte, Tag, Allocator> const& payload,
-                                    Source const& source) {
-    if constexpr (rebinds_to<Source, Allocator> &&
-                  std::allocator_traits<Allocator>::propagate_on_container_copy_assignment::value) {
-        return Allocator(source);
-    } else {
-        return payload.get_allocator();
-    }
-}
-
 template <class T, class... Types>
 concept one_of = (std::same_as<T, Types> || ...);
 
@@ -272,7 +197,7 @@ template <numeric_text T, class Tag, class Allocator>
 void format(bq::flexarray<std::byte, Tag, Allocator>& payload, T value) {
     if constexpr (std::same_as<T, bool>) {
         auto const text = std::string_view(value ? "true" : "false");
-        replace(payload, std::as_bytes(std::span(text)));
+        payload.assign_range(std::as_bytes(std::span(text)));
     } else {
         char text[text_capacity];
         auto const end =
@@ -285,7 +210,7 @@ void format(bq::flexarray<std::byte, Tag, Allocator>& payload, T value) {
                 }
             }()
                 .ptr;
-        replace(payload, std::as_bytes(std::span(text, end)));
+        payload.assign_range(std::as_bytes(std::span(text, end)));
     }
 }
 
@@ -385,7 +310,7 @@ template <class PayloadTag, class Allocator, class C, class Traits>
 auto encode_payload(flexarray<std::byte, PayloadTag, Allocator>& payload,
                     std::basic_string_view<C, Traits> value)
     -> std::expected<void, conversion_failure> {
-    detail::flexarray_codec::replace(payload, std::as_bytes(std::span(value)));
+    payload.assign_range(std::as_bytes(std::span(value)));
     return {};
 }
 
@@ -427,15 +352,14 @@ auto encode_payload(flexarray<std::byte, PayloadTag, Allocator>& payload, V&& va
 template <class PayloadTag, class Allocator, detail::flexarray::element T>
 auto encode_payload(flexarray<std::byte, PayloadTag, Allocator>& payload, bin<T> const& value)
     -> std::expected<void, conversion_failure> {
-    detail::flexarray_codec::replace(payload,
-                                     std::as_bytes(std::span(std::addressof(value.value), 1)));
+    payload.assign_range(std::as_bytes(std::span(std::addressof(value.value), 1)));
     return {};
 }
 
 template <class PayloadTag, class Allocator, detail::flexarray_codec::borrowed_handle V>
 auto encode_payload(flexarray<std::byte, PayloadTag, Allocator>& payload, V&& value)
     -> std::expected<void, conversion_failure> {
-    detail::flexarray_codec::replace(payload, std::as_bytes(std::span(value.data(), value.size())));
+    payload.assign_range(std::as_bytes(std::span(value.data(), value.size())));
     return {};
 }
 
@@ -443,9 +367,7 @@ template <class PayloadTag, class Allocator, class T, class Tag, class SourceAll
 auto encode_payload(flexarray<std::byte, PayloadTag, Allocator>& payload,
                     flexarray<T, Tag, SourceAllocator> const& value)
     -> std::expected<void, conversion_failure> {
-    detail::flexarray_codec::replace(
-        payload, detail::flexarray_codec::raw_bytes(value),
-        detail::flexarray_codec::copy_assignment_allocator(payload, value.get_allocator()));
+    payload.assign_storage(value);
     return {};
 }
 
@@ -453,13 +375,7 @@ template <class PayloadTag, class Allocator, class T, class Tag, class SourceAll
 auto encode_payload(flexarray<std::byte, PayloadTag, Allocator>& payload,
                     flexarray<T, Tag, SourceAllocator>&& value)
     -> std::expected<void, conversion_failure> {
-    if constexpr (detail::flexarray_codec::rebinds_to<SourceAllocator, Allocator>) {
-        if (detail::flexarray_codec::can_adopt(payload, value.get_allocator())) {
-            detail::flexarray_codec::adopt(payload, value);
-            return {};
-        }
-    }
-    detail::flexarray_codec::replace(payload, detail::flexarray_codec::raw_bytes(value));
+    payload.assign_storage(std::move(value));
     return {};
 }
 

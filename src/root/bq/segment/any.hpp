@@ -17,17 +17,10 @@ class any_segment : public detail::appending_key_segment<Key> {
 public:
     using detail::appending_key_segment<Key>::appending_key_segment;
 
-    template <class Children>
-        requires requires(Children& children, Key const& key) {
-            children.find(detail::lookup_key_in<Children>(key));
-        }
+    template <detail::find_lookup<Key> Children>
     constexpr auto select(Children& children) const
         -> std::expected<std::ranges::iterator_t<Children>, resolution_errc> {
-        auto const found = children.find(detail::lookup_key_in<Children>(this->key_));
-        if (found == std::ranges::end(children)) {
-            return std::unexpected(resolution_errc::missing);
-        }
-        return found;
+        return detail::find_entry(children, this->key_);
     }
 };
 

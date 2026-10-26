@@ -8,7 +8,6 @@
 
 #include <concepts>
 #include <expected>
-#include <ranges>
 #include <utility>
 
 namespace bq {
@@ -24,20 +23,19 @@ public:
 
     constexpr explicit creating_segment(Key key) : key_(std::move(key)) {}
 
-    template <insertable<std::unwrap_reference_t<Key>, End> Children>
+    template <insertable<Key, End> Children>
     constexpr std::expected<void, resolution_errc> check_creation(Children& children) const {
         if constexpr (unique_keys<Children>) {
-            if (children.find(lookup_key_in<Children>(entry_key<Children>(lookup_key(key_)))) !=
-                std::ranges::end(children)) {
+            if (contains_entry_key(children, key_)) {
                 return std::unexpected(resolution_errc::exists);
             }
         }
         return {};
     }
 
-    template <insertable<std::unwrap_reference_t<Key>, End> Children, class Tree>
+    template <insertable<Key, End> Children, class Tree>
     constexpr auto insert(Children& children, Tree&& tree) const {
-        return insert_entry<End>(children, lookup_key(key_), std::forward<Tree>(tree));
+        return insert_entry<End>(children, key_, std::forward<Tree>(tree));
     }
 
 private:

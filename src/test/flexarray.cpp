@@ -259,6 +259,17 @@ concept structurally_mutable = requires(Ref ref, std::vector<int>& range) {
 template <class Ref>
 concept extractable = requires(Ref ref) { ref.extract(); };
 
+template <class Destination, class Source>
+concept storage_assignable = requires(Destination& destination, Source&& source) {
+    destination.assign_storage(std::forward<Source>(source));
+};
+
+template <class Array>
+std::vector<std::byte> bytes_of(Array const& array) {
+    auto const bytes = std::as_bytes(std::span(array.data(), array.size()));
+    return {bytes.begin(), bytes.end()};
+}
+
 template <class Source>
 concept view_deducible =
     requires(Source&& source) { bq::flexarray_view(std::forward<Source>(source)); };
@@ -829,6 +840,276 @@ BOOST_AUTO_TEST_CASE(assign_range_replaces_contents_with_checked_count) {
 
     array.assign_range(std::vector<int>{});
     BOOST_TEST(array.data() == nullptr);
+}
+
+BOOST_AUTO_TEST_CASE(matching_span_assignment_reuses_storage_and_allows_aliasing) {
+    counting_resource resource;
+    bq::pmr::flexarray<int> array(4, 0, pmr_allocator<int>(&resource));
+    int const* address = array.data();
+    std::array<int, 4> const values{1, 2, 3, 4};
+
+    array.assign_range(std::span(values));
+    BOOST_TEST((elements(array) == std::vector<int>{1, 2, 3, 4}));
+    BOOST_TEST(array.data() == address);
+    BOOST_TEST(resource.allocations.size() == 1u);
+
+    array.assign_range(std::span<int, 4>(array.data(), 4));
+    BOOST_TEST((elements(array) == std::vector<int>{1, 2, 3, 4}));
+    BOOST_TEST(array.data() == address);
+
+    array.assign_range(std::span<int const>(array.data() + 1, 3));
+    BOOST_TEST((elements(array) == std::vector<int>{2, 3, 4}));
+    BOOST_TEST((resource.allocations.back() == resource_call{12, 64}));
+    BOOST_TEST((resource.deallocations == std::vector<resource_call>{{16, 64}}));
+    BOOST_TEST(array.get_allocator().resource() == &resource);
+
+    array.assign_range(std::span<int const, 2>(array.data(), 2));
+    BOOST_TEST((elements(array) == std::vector<int>{2, 3}));
+
+    auto const allocations = resource.allocations.size();
+    array.assign_range(std::span(array).first(0));
+    BOOST_TEST(array.empty());
+    BOOST_TEST(array.data() == nullptr);
+    array.assign_range(std::span<int const, 0>());
+    BOOST_TEST(array.empty());
+    BOOST_TEST(resource.allocations.size() == allocations);
+}
+
+BOOST_AUTO_TEST_CASE(matching_span_assignment_through_a_ref_updates_the_owner) {
+    counting_resource resource;
+    bq::pmr::flexarray<float> owner(3, 1.5f, pmr_allocator<float>(&resource));
+    owner[2] = 2.5f;
+    bq::pmr::flexarray_ref<float> ref(owner);
+
+    ref.assign_range(std::span(owner).last(2));
+    BOOST_TEST((elements(owner) == std::vector<float>{1.5f, 2.5f}));
+    BOOST_TEST(ref.data() == owner.data());
+    ref.assign_range(std::span<float const>(ref.data(), 2));
+    BOOST_TEST((elements(owner) == std::vector<float>{1.5f, 2.5f}));
+    BOOST_TEST(owner.get_allocator().resource() == &resource);
+}
+
+BOOST_AUTO_TEST_CASE(byte_representations_are_assigned_through_explicit_byte_spans) {
+    std::array<std::int16_t, 3> const values{1, -2, 3};
+    bq::flexarray<std::byte, position> bytes;
+    bytes.assign_range(std::as_bytes(std::span(values)));
+    BOOST_TEST(bytes.size() == sizeof(values));
+    BOOST_TEST(std::memcmp(bytes.data(), values.data(), sizeof(values)) == 0);
+
+    bytes.assign_range(std::span(bytes).subspan(2));
+    BOOST_TEST(bytes.size() == 4u);
+    BOOST_TEST(std::memcmp(bytes.data(), values.data() + 1, 4) == 0);
+    static_assert(!range_assignable<bq::flexarray<std::byte>, std::span<std::int16_t const>>);
+}
+
+BOOST_AUTO_TEST_CASE(other_spans_keep_element_wise_conversion) {
+    std::array<short, 3> const shorts{1, 2, 3};
+    bq::flexarray<int> array;
+    array.assign_range(std::span(shorts));
+    BOOST_TEST((elements(array) == std::vector<int>{1, 2, 3}));
+
+    int volatile sources[2] = {7, 8};
+    array.assign_range(std::span(sources));
+    BOOST_TEST((elements(array) == std::vector<int>{7, 8}));
+}
+
+BOOST_AUTO_TEST_CASE(failed_span_assignment_leaves_the_owner_unchanged) {
+    alignas(64) std::byte buffer[128];
+    std::pmr::monotonic_buffer_resource limited(buffer, sizeof(buffer),
+                                                std::pmr::null_memory_resource());
+    bq::pmr::flexarray<int> owner(3, 4, pmr_allocator<int>(&limited));
+    int const* address = owner.data();
+    std::vector<int> const large(100, 1);
+
+    BOOST_CHECK_THROW(owner.assign_range(std::span(large)), std::bad_alloc);
+    BOOST_CHECK_THROW(bq::pmr::flexarray_ref<int>(owner).assign_range(std::span(large)),
+                      std::bad_alloc);
+    BOOST_TEST(owner.data() == address);
+    BOOST_TEST((elements(owner) == std::vector<int>{4, 4, 4}));
+}
+
+BOOST_AUTO_TEST_CASE(assign_storage_copies_the_representation_of_any_owner) {
+    counting_resource resource;
+    bq::pmr::flexarray<std::byte, position> bytes(6, pmr_allocator<std::byte>(&resource));
+    std::byte const* address = bytes.data();
+    bq::flexarray<std::int16_t, normal> const values(3, std::int16_t{-3});
+
+    bytes.assign_storage(values);
+    BOOST_TEST((bytes_of(bytes) == bytes_of(values)));
+    BOOST_TEST(bytes.data() == address);
+    BOOST_TEST(bytes.get_allocator().resource() == &resource);
+    BOOST_TEST(resource.allocations.size() == 1u);
+
+    bq::flexarray<double> const wider(2, 0.5);
+    bytes.assign_storage(wider);
+    BOOST_TEST((bytes_of(bytes) == bytes_of(wider)));
+    BOOST_TEST((resource.allocations.back() == resource_call{16, 64}));
+
+    bq::flexarray<int> movable(1, 9);
+    bytes.assign_storage(std::move(std::as_const(movable)));
+    BOOST_TEST((bytes_of(bytes) == bytes_of(movable)));
+    BOOST_TEST((elements(movable) == std::vector<int>{9}));
+    BOOST_TEST(bytes.get_allocator().resource() == &resource);
+
+    bytes.assign_storage(bq::flexarray<int>());
+    BOOST_TEST(bytes.empty());
+}
+
+BOOST_AUTO_TEST_CASE(assign_storage_copies_follow_copy_assignment_propagation) {
+    counting_resource source_resource;
+    counting_resource target_resource;
+    bq::pmr::flexarray<int> pmr_source(2, 4, pmr_allocator<int>(&source_resource));
+    bq::pmr::flexarray<std::byte> pmr_target(8, pmr_allocator<std::byte>(&target_resource));
+    pmr_target.assign_storage(pmr_source);
+    BOOST_TEST(pmr_target.get_allocator().resource() == &target_resource);
+    BOOST_TEST((bytes_of(pmr_target) == bytes_of(pmr_source)));
+
+    using propagating_bytes = bq::flexarray<std::byte, void, propagating_allocator<std::byte>>;
+    using propagating_ints = bq::flexarray<int, void, propagating_allocator<int>>;
+    propagating_ints source(2, 4, propagating_allocator<int>(source_resource));
+    propagating_bytes target(8, propagating_allocator<std::byte>(target_resource));
+    target.assign_storage(source);
+    BOOST_TEST(target.get_allocator().resource() == &source_resource);
+    BOOST_TEST((bytes_of(target) == bytes_of(source)));
+    BOOST_TEST((target_resource.deallocations.back() == resource_call{8, 64}));
+    BOOST_TEST((elements(source) == std::vector<int>{4, 4}));
+}
+
+BOOST_AUTO_TEST_CASE(assign_storage_transfers_compatible_allocations) {
+    counting_resource resource;
+    bq::pmr::flexarray<int, normal> source(3, 4, pmr_allocator<int>(&resource));
+    auto const* address = static_cast<void const*>(source.data());
+    bq::pmr::flexarray<std::byte, position> bytes(2, pmr_allocator<std::byte>(&resource));
+    bq::pmr::flexarray_ref<std::byte, position> bytes_ref(bytes);
+    bq::pmr::flexarray_ref<int, normal> source_ref(source);
+    auto const allocations = resource.allocations.size();
+
+    bytes.assign_storage(std::move(source));
+    BOOST_TEST(static_cast<void const*>(bytes.data()) == address);
+    BOOST_TEST(bytes.size() == 3 * sizeof(int));
+    BOOST_TEST(source.empty());
+    BOOST_TEST(resource.allocations.size() == allocations);
+    BOOST_TEST((resource.deallocations == std::vector<resource_call>{{2, 64}}));
+    BOOST_TEST(bytes_ref.data() == bytes.data());
+    BOOST_TEST(bytes_ref.size() == bytes.size());
+    BOOST_TEST(source_ref.empty());
+
+    using propagating_bytes = bq::flexarray<std::byte, void, propagating_allocator<std::byte>>;
+    using propagating_ints = bq::flexarray<int, void, propagating_allocator<int>>;
+    counting_resource source_resource;
+    counting_resource target_resource;
+    propagating_ints propagating(2, 4, propagating_allocator<int>(source_resource));
+    address = propagating.data();
+    propagating_bytes target{propagating_allocator<std::byte>(target_resource)};
+    target.assign_storage(std::move(propagating));
+    BOOST_TEST(static_cast<void const*>(target.data()) == address);
+    BOOST_TEST(target.get_allocator().resource() == &source_resource);
+    BOOST_TEST(propagating.empty());
+
+    bq::flexarray<int> stateless(2, 4);
+    address = stateless.data();
+    bq::flexarray<std::byte> stateless_bytes;
+    stateless_bytes.assign_storage(std::move(stateless));
+    BOOST_TEST(static_cast<void const*>(stateless_bytes.data()) == address);
+}
+
+BOOST_AUTO_TEST_CASE(assign_storage_copies_moved_owners_it_cannot_transfer) {
+    counting_resource source_resource;
+    counting_resource target_resource;
+    bq::pmr::flexarray<int> unequal(2, 4, pmr_allocator<int>(&source_resource));
+    bq::pmr::flexarray<std::byte> bytes{pmr_allocator<std::byte>(&target_resource)};
+    bytes.assign_storage(std::move(unequal));
+    BOOST_TEST(bytes.get_allocator().resource() == &target_resource);
+    BOOST_TEST(bytes.size() == 2 * sizeof(int));
+    BOOST_TEST(static_cast<void const*>(bytes.data()) != static_cast<void const*>(unequal.data()));
+    BOOST_TEST(source_resource.live() == 1u);
+
+    bq::flexarray<std::int16_t> incompatible(3, std::int16_t{5});
+    bytes.assign_storage(std::move(incompatible));
+    BOOST_TEST(bytes.size() == 3 * sizeof(std::int16_t));
+    BOOST_TEST(bytes.get_allocator().resource() == &target_resource);
+}
+
+BOOST_AUTO_TEST_CASE(assign_storage_to_itself_changes_nothing) {
+    counting_resource resource;
+    bq::pmr::flexarray<std::byte> bytes(4, std::byte{7}, pmr_allocator<std::byte>(&resource));
+    std::byte const* address = bytes.data();
+    auto& self = bytes;
+    bytes.assign_storage(self);
+    bytes.assign_storage(std::move(self));
+    BOOST_TEST(bytes.data() == address);
+    BOOST_TEST((bytes_of(bytes) == std::vector<std::byte>(4, std::byte{7})));
+    BOOST_TEST(resource.allocations.size() == 1u);
+}
+
+BOOST_AUTO_TEST_CASE(failed_assign_storage_leaves_both_owners_unchanged) {
+    switchable_resource failing;
+    bq::pmr::flexarray<std::byte> bytes(2, std::byte{1}, pmr_allocator<std::byte>(&failing));
+    std::byte const* address = bytes.data();
+    counting_resource resource;
+    bq::pmr::flexarray<int> source(3, 4, pmr_allocator<int>(&resource));
+    int const* source_address = source.data();
+    failing.failing = true;
+
+    BOOST_CHECK_THROW(bytes.assign_storage(source), std::bad_alloc);
+    BOOST_CHECK_THROW(bytes.assign_storage(std::move(source)), std::bad_alloc);
+    BOOST_CHECK_THROW(bytes.assign_storage(bq::flexarray<int>(1, 2)), std::bad_alloc);
+    BOOST_TEST(bytes.data() == address);
+    BOOST_TEST((bytes_of(bytes) == std::vector<std::byte>(2, std::byte{1})));
+    BOOST_TEST(bytes.get_allocator().resource() == &failing);
+    BOOST_TEST(source.data() == source_address);
+    BOOST_TEST((elements(source) == std::vector<int>{4, 4, 4}));
+}
+
+BOOST_AUTO_TEST_CASE(failed_propagating_assign_storage_keeps_the_destination_allocator) {
+    struct switchable_counting_resource : counting_resource {
+        bool failing = false;
+
+        void* do_allocate(std::size_t bytes, std::size_t alignment) override {
+            if (failing) {
+                throw std::bad_alloc();
+            }
+            return std::pmr::new_delete_resource()->allocate(bytes, alignment);
+        }
+    };
+    counting_resource target_resource;
+    switchable_counting_resource source_resource;
+    using propagating_bytes = bq::flexarray<std::byte, void, propagating_allocator<std::byte>>;
+    propagating_bytes target(2, std::byte{1}, propagating_allocator<std::byte>(target_resource));
+    std::byte const* address = target.data();
+    bq::flexarray<std::int16_t, void, propagating_allocator<std::int16_t>> source(
+        3, std::int16_t{3}, propagating_allocator<std::int16_t>(source_resource));
+    source_resource.failing = true;
+
+    BOOST_CHECK_THROW(target.assign_storage(source), std::bad_alloc);
+    BOOST_TEST(target.data() == address);
+    BOOST_TEST((bytes_of(target) == std::vector<std::byte>(2, std::byte{1})));
+    BOOST_TEST(target.get_allocator().resource() == &target_resource);
+    BOOST_TEST((elements(source) == std::vector<std::int16_t>(3, std::int16_t{3})));
+    source_resource.failing = false;
+}
+
+BOOST_AUTO_TEST_CASE(assign_storage_is_a_byte_owner_operation_on_owners) {
+    using bytes = bq::flexarray<std::byte, position>;
+    static_assert(storage_assignable<bytes, bq::flexarray<int, normal> const&>);
+    static_assert(storage_assignable<bytes, bq::pmr::flexarray<float>>);
+    static_assert(!storage_assignable<bq::flexarray<int>, bq::flexarray<int> const&>);
+    static_assert(!storage_assignable<bytes const, bq::flexarray<int>>);
+    static_assert(!storage_assignable<bytes, bq::flexarray_ref<int>>);
+    static_assert(!storage_assignable<bytes, bq::flexarray_view<int const>>);
+    static_assert(!storage_assignable<bytes, std::span<std::byte const>>);
+    static_assert(!storage_assignable<bq::flexarray_ref<std::byte>, bq::flexarray<int>>);
+
+    using pmr_bytes = bq::pmr::flexarray<std::byte>;
+    using propagating_bytes = bq::flexarray<std::byte, void, propagating_allocator<std::byte>>;
+    static_assert(noexcept(std::declval<bytes&>().assign_storage(bq::flexarray<int>())));
+    static_assert(noexcept(std::declval<propagating_bytes&>().assign_storage(
+        bq::flexarray<int, void, propagating_allocator<int>>(
+            std::declval<propagating_allocator<int>>()))));
+    static_assert(!noexcept(std::declval<pmr_bytes&>().assign_storage(bq::pmr::flexarray<int>())));
+    static_assert(!noexcept(std::declval<bytes&>().assign_storage(bq::pmr::flexarray<int>())));
+    static_assert(!noexcept(
+        std::declval<bytes&>().assign_storage(std::declval<bq::flexarray<int> const&>())));
 }
 
 BOOST_AUTO_TEST_CASE(same_tag_owners_compare_elementwise_across_types_and_allocators) {

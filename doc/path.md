@@ -100,14 +100,16 @@ default-constructible Payload unless the Path is empty (an empty Path creates no
   otherwise `t[p]` does not compile.
 - A created Tree has a value-initialised Payload, empty Children and the parent's allocator.
 - `t[p] = x` creates or replaces.
-- **Strong guarantee for the creation.** `t[p]` resolves as far as the Path goes, builds the missing
-  part as a detached chain of Trees, and attaches it with one insertion at the deepest existing
-  Tree. If a Segment fails or a Payload constructor throws, the tree is unchanged. The final
-  insertion has the Children's own guarantee: strong for node-based Children (`std::list`,
-  `std::map`, `bq::ordered_multimap`) and at the end of a `std::vector`, but an insertion before the
-  end of vector-like Children (`prepend`) is strong only when the Payload's move operations do not
-  throw. The assignment in `t[p] = x` is not covered: if it throws, the new Entry keeps a
-  value-initialised Tree.
+- **Partial creation.** `t[p]` inserts each missing Entry into the tree as soon as it reaches it,
+  then continues from the new Entry. If a later Segment fails, a Locator has a syntax error, or a
+  Payload constructor or an allocation throws, the Entries created before the failure stay in the
+  tree; nothing is rolled back. A failure before the first insertion changes nothing.
+- Each insertion has only the Children's own exception guarantee: strong for node-based Children
+  (`std::list`, `std::map`, `bq::ordered_multimap`) and at the end of a `std::vector`, but an
+  insertion before the end of vector-like Children (`prepend`) is strong only when the Payload's
+  move operations do not throw.
+- Resolution and assignment are separate steps. The assignment in `t[p] = x` is not covered: if it
+  throws, the new Entry keeps a value-initialised Tree.
 - `t[p]` can throw `bq::resolution_error` (`ambiguous`, `out_of_range`, `missing`, `exists`), unlike
   `std::map::operator[]`.
 
@@ -123,7 +125,8 @@ Path: the receiving Tree has no owning Entry. `t.erase(p / bq::self)` is `t.eras
 
 - **Stability.** There is no guarantee beyond the Children's own invalidation rules. For example,
   `t[p]` or `erase` on `std::vector` Children can invalidate references to sibling Trees and their
-  Descendants.
+  Descendants. A `t[p]` that throws can also have invalidated references through the insertions it
+  made before the failure.
 - **Copy** a Descendant through a temporary: `auto v = t.at(p); t[q] = std::move(v);`.
   **Move** it: the same, then `t.erase(p)`.
 - `t[q] = t.at(p)` is undefined behaviour with `std::vector` Children: creating along `q` can
@@ -186,8 +189,8 @@ independent (the type is `bq::locator_segment<Text>`; `text()` returns the text)
 - Other failures are those of the equivalent typed Path: `resolution_error`, `nullptr` or the fallback,
   or `false`. `depth()` counts levels as in that typed Path: a Locator counts one level per
   component.
-- `t[p]` keeps its strong guarantee: Entries created for the missing part are attached only when
-  the rest of the Path, including later Locators and typed Segments, has succeeded.
+- `t[p]` creates as it goes, also through Locators: Entries created before a later failure,
+  including a syntax error in a later component or Locator, stay in the tree.
 
 **Literals.** `"text"_loc` makes a Locator whose syntax is checked at compile time. The suffix is
 in `bq::literals` (declared with `bq::locator`, available through `<bq/path.hpp>` and

@@ -186,7 +186,8 @@ public:
                 }
     [[nodiscard]] auto as(this Self&& self, Path const& p, Policy&& policy)
         -> decltype(std::forward<Self>(self).template as<T>(std::forward<Policy>(policy))) {
-        if (auto const found = detail::resolve(self, detail::segments_of(p))) {
+        if (auto const found =
+                detail::resolve<detail::resolution_mode::read>(self, detail::segments_of(p))) {
             return std::forward_like<Self>(**found).template as<T>(std::forward<Policy>(policy));
         }
         return std::forward<Policy>(policy);
@@ -244,7 +245,8 @@ public:
 
     template <class Self, detail::path_for_tree<Self> Path>
     [[nodiscard]] auto&& at(this Self&& self, Path const& p) {
-        auto const found = detail::resolve(self, detail::segments_of(p));
+        auto const found =
+            detail::resolve<detail::resolution_mode::read>(self, detail::segments_of(p));
         if (!found) {
             throw resolution_error(found.error());
         }
@@ -255,18 +257,20 @@ public:
     [[nodiscard]] std::remove_reference_t<Self>*
     find(this Self&& self, Path const& p,
          std::type_identity_t<std::remove_reference_t<Self>>* fallback = nullptr) {
-        return detail::resolve(self, detail::segments_of(p)).value_or(fallback);
+        return detail::resolve<detail::resolution_mode::read>(self, detail::segments_of(p))
+            .value_or(fallback);
     }
 
     template <class Self, detail::subscript_path_for_tree<Self> Path>
     auto&& operator[](this Self&& self, Path const& p) {
-        return std::forward_like<Self>(*detail::resolve_or_create(self, detail::segments_of(p)));
+        return std::forward_like<Self>(
+            *detail::resolve<detail::resolution_mode::create>(self, detail::segments_of(p)));
     }
 
     template <class Self, detail::path_for_tree<Self> Path>
         requires(!std::is_const_v<std::remove_reference_t<Self>> && !detail::empty_path<Path>)
     bool erase(this Self&& self, Path const& p) {
-        return detail::erase(self, detail::segments_of(p));
+        return detail::resolve<detail::resolution_mode::erase>(self, detail::segments_of(p));
     }
 
     template <class Self, detail::path_for_tree<Self> Path>

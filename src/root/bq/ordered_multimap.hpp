@@ -634,6 +634,26 @@ public:
         return equal_range_impl<const_key_iterator>(key);
     }
 
+    [[nodiscard]] iterator find_nth(key_type const& key, difference_type index) {
+        return iterator(find_nth_impl(key, index));
+    }
+
+    [[nodiscard]] const_iterator find_nth(key_type const& key, difference_type index) const {
+        return const_iterator(find_nth_impl(key, index));
+    }
+
+    template <class K>
+        requires transparent_lookup
+    [[nodiscard]] iterator find_nth(K const& key, difference_type index) {
+        return iterator(find_nth_impl(key, index));
+    }
+
+    template <class K>
+        requires transparent_lookup
+    [[nodiscard]] const_iterator find_nth(K const& key, difference_type index) const {
+        return const_iterator(find_nth_impl(key, index));
+    }
+
     [[nodiscard]] size_type count(key_type const& key) const { return count_impl(key); }
 
     template <class K>
@@ -1049,6 +1069,39 @@ private:
     node_base* find_impl(K const& key) const {
         node* const found = find_node(key, hash_(key));
         return found ? found : end_node();
+    }
+
+    template <class K>
+    node_base* find_nth_impl(K const& key, difference_type index) const {
+        std::size_t const hash = hash_(key);
+        if (index_ && (index == 0 || index == -1)) {
+            node* best = find_node(key, hash);
+            if (!best) {
+                return end_node();
+            }
+            for (node* n = next_match(best); n; n = next_match(n)) {
+                if (index == 0 ? n->position < best->position : best->position < n->position) {
+                    best = n;
+                }
+            }
+            return best;
+        }
+        if (index >= 0) {
+            for (slot* s = positions_; s != header_.position; ++s) {
+                node* const n = as_node(s->node);
+                if (matches(*n, hash, key) && index-- == 0) {
+                    return n;
+                }
+            }
+        } else {
+            for (slot* s = header_.position; s != positions_;) {
+                node* const n = as_node((--s)->node);
+                if (matches(*n, hash, key) && ++index == 0) {
+                    return n;
+                }
+            }
+        }
+        return end_node();
     }
 
     template <class It, class K>

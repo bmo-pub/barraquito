@@ -8,6 +8,7 @@
 #include <boost/test/unit_test.hpp>
 
 #include <cstddef>
+#include <initializer_list>
 #include <limits>
 #include <memory_resource>
 #include <stdexcept>
@@ -117,6 +118,16 @@ static_assert(!locatable<int>);
 static_assert(!locatable<signed char const*>);
 static_assert(!locatable<std::vector<char>>);
 static_assert(!locatable<bq::single_segment<std::string_view>>);
+
+config_tree with_created(config_tree root, std::initializer_list<std::string_view> paths) {
+    for (auto const path : paths) {
+        auto const split = path.rfind('/');
+        auto& parent = split == path.npos ? root : root.at(bq::locator(path.substr(0, split)));
+        parent.children().emplace_back(
+            std::string(split == path.npos ? path : path.substr(split + 1)), 0);
+    }
+    return root;
+}
 
 template <class CharT>
 void check_character_type(std::basic_string_view<CharT> path, std::basic_string<CharT> first,
@@ -354,52 +365,75 @@ BOOST_AUTO_TEST_CASE(typed_creating_segments_compose_with_locators) {
 
 BOOST_AUTO_TEST_CASE(indexed_components_never_create_and_report_their_depth) {
     auto root = make_chain_sample();
-    auto const original = root;
     BOOST_TEST(
         fails_with([&] { root[bq::locator("a/b/z/q#0")]; }, 3, bq::resolution_errc::missing));
+    BOOST_TEST((root == with_created(make_chain_sample(), {"a/b/z"})));
+    root = make_chain_sample();
     BOOST_TEST(fails_with([&] { root[bq::locator("a/z") / bq::locator("y/$0")]; }, 3,
                           bq::resolution_errc::out_of_range));
+    BOOST_TEST((root == with_created(make_chain_sample(), {"a/z", "a/z/y"})));
+    root = make_chain_sample();
     BOOST_TEST(
         fails_with([&] { root[bq::locator("a/b/$1")]; }, 2, bq::resolution_errc::out_of_range));
     BOOST_TEST(
         fails_with([&] { root[bq::locator("a/b/c#2/x")]; }, 2, bq::resolution_errc::out_of_range));
-    BOOST_TEST((root == original));
+    BOOST_TEST((root == make_chain_sample()));
 }
 
-BOOST_AUTO_TEST_CASE(failing_suffixes_leave_the_tree_unchanged) {
-    auto root = make_chain_sample();
-    root.children().emplace_back("dup", 0);
-    root.children().emplace_back("dup", 0);
-    auto const original = root;
+BOOST_AUTO_TEST_CASE(failing_suffixes_keep_the_created_prefix) {
+    auto const sample = [] {
+        auto root = make_chain_sample();
+        root.children().emplace_back("dup", 0);
+        root.children().emplace_back("dup", 0);
+        return root;
+    };
+    auto root = sample();
     BOOST_TEST(syntax_error_at([&] { root[bq::locator("n/x/$")]; }, 5));
+    BOOST_TEST((root == with_created(sample(), {"n", "n/x"})));
+    root = sample();
     BOOST_TEST(syntax_error_at([&] { root[bq::locator("a/n") / bq::locator("m/k~9")]; }, 3));
+    BOOST_TEST((root == with_created(sample(), {"a/n", "a/n/m"})));
+    root = sample();
     BOOST_TEST(fails_with([&] { root[bq::locator("a/n/m") / bq::nth(0)]; }, 3,
                           bq::resolution_errc::out_of_range));
+    BOOST_TEST((root == with_created(sample(), {"a/n", "a/n/m"})));
+    root = sample();
     BOOST_TEST(fails_with([&] { root[bq::single("n") / bq::locator("m/k#1")]; }, 2,
                           bq::resolution_errc::missing));
+    BOOST_TEST((root == with_created(sample(), {"n", "n/m"})));
+    root = sample();
     BOOST_TEST(fails_with([&] { root[bq::locator("dup/x")]; }, 0, bq::resolution_errc::ambiguous));
-    BOOST_TEST((root == original));
+    BOOST_TEST((root == sample()));
 }
 
-BOOST_AUTO_TEST_CASE(failing_locators_after_typed_creating_segments_leave_the_tree_unchanged) {
+BOOST_AUTO_TEST_CASE(failing_locators_after_typed_creating_segments_keep_the_created_prefix) {
     auto root = make_chain_sample();
-    auto const original = root;
     BOOST_TEST(fails_with([&] { root[bq::locator("a/n") / bq::append("y") / bq::locator("z/$0")]; },
                           4, bq::resolution_errc::out_of_range));
+    BOOST_TEST((root == with_created(make_chain_sample(), {"a/n", "a/n/y", "a/n/y/z"})));
+    root = make_chain_sample();
     BOOST_TEST(syntax_error_at(
         [&] { root[bq::locator("a/b") / bq::prepend("y") / bq::locator("z/k~9")]; }, 3));
+    auto expected = make_chain_sample();
+    auto& b = expected.at(bq::locator("a/b"));
+    b.children().emplace(b.children().begin(), "y", 0)->second.children().emplace_back("z", 0);
+    BOOST_TEST((root == expected));
+    root = make_chain_sample();
     BOOST_TEST(fails_with([&] { root[bq::single("n") / bq::append() / bq::locator("x#1")]; }, 2,
                           bq::resolution_errc::missing));
-    BOOST_TEST((root == original));
+    BOOST_TEST((root == with_created(make_chain_sample(), {"n", "n/"})));
 }
 
-BOOST_AUTO_TEST_CASE(creation_reports_wide_syntax_errors_and_leaves_the_tree_unchanged) {
+BOOST_AUTO_TEST_CASE(creation_reports_wide_syntax_errors_and_keeps_the_created_prefix) {
     wide_tree root(0);
     root.children().emplace_back(L"a", 1);
     auto const original = root;
     BOOST_TEST(syntax_error_at([&] { root[bq::locator(L"a/b~9")]; }, 3));
-    BOOST_TEST(syntax_error_at([&] { root[bq::locator(L"n/$")]; }, 3));
     BOOST_TEST((root == original));
+    BOOST_TEST(syntax_error_at([&] { root[bq::locator(L"n/$")]; }, 3));
+    auto expected = original;
+    expected.children().emplace_back(L"n", 0);
+    BOOST_TEST((root == expected));
 }
 
 BOOST_AUTO_TEST_CASE(creation_stops_at_an_indexed_miss_before_later_malformed_text) {

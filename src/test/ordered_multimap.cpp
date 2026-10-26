@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <functional>
 #include <iterator>
+#include <limits>
 #include <memory>
 #include <memory_resource>
 #include <new>
@@ -18,6 +19,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -183,6 +185,28 @@ struct throws_on_construction {
 template <class T>
 using forest = bq::ordered_multimap<std::string, T>;
 
+template <class Map, class Key>
+void check_find_nth(Map& map, Key const& key) {
+    std::vector<typename Map::iterator> occurrences;
+    for (auto it = map.begin(); it != map.end(); ++it) {
+        if (it->first == key) {
+            occurrences.push_back(it);
+        }
+    }
+    auto const count = std::ssize(occurrences);
+    auto const& const_map = map;
+    auto const lowest = std::numeric_limits<std::ptrdiff_t>::min();
+    auto const highest = std::numeric_limits<std::ptrdiff_t>::max();
+    for (std::ptrdiff_t index : {lowest, -count - 1, -count, std::ptrdiff_t{-2}, std::ptrdiff_t{-1},
+                                 std::ptrdiff_t{0}, std::ptrdiff_t{1}, count - 1, count, highest}) {
+        auto const expected = index >= 0 && index < count    ? occurrences[index]
+                              : index < 0 && index >= -count ? occurrences[count + index]
+                                                             : map.end();
+        BOOST_TEST((map.find_nth(key, index) == expected));
+        BOOST_TEST((const_map.find_nth(key, index) == typename Map::const_iterator(expected)));
+    }
+}
+
 } // namespace
 
 BOOST_AUTO_TEST_SUITE(ordered_multimap)
@@ -344,6 +368,82 @@ BOOST_AUTO_TEST_CASE(key_iterators_convert_explicitly_to_positional_iterators) {
             BOOST_TEST(&*map_type::const_iterator(it) == &*it);
         }
     }
+}
+
+BOOST_AUTO_TEST_CASE(find_nth_follows_sequence_order_below_and_above_the_threshold) {
+    small_multimap<4> map;
+    static_assert(std::is_same_v<decltype(map.find_nth("x", 0)), small_multimap<4>::iterator>);
+    static_assert(std::is_same_v<decltype(std::as_const(map).find_nth("x", 0)),
+                                 small_multimap<4>::const_iterator>);
+    check_find_nth(map, std::string("x"));
+    for (int i = 0; i < 24; ++i) {
+        auto const position = map.begin() + (i * 7) % (std::ssize(map) + 1);
+        map.emplace(position, i % 3 == 0 ? "x" : (i % 3 == 1 ? "y" : "z"), i);
+        for (auto const* key : {"x", "y", "z", "missing"}) {
+            check_find_nth(map, std::string(key));
+        }
+    }
+    map.rekey(map.begin() + 3, "x");
+    map.erase(map.begin() + 5);
+    map.erase(map.find_nth("x", -1));
+    map.emplace(map.begin(), "x", 99);
+    for (auto const* key : {"x", "y", "z"}) {
+        check_find_nth(map, std::string(key));
+    }
+    BOOST_TEST(map.find_nth("x", 0)->second == 99);
+}
+
+BOOST_AUTO_TEST_CASE(find_nth_ignores_the_order_of_hash_collisions) {
+    colliding_multimap map;
+    for (int i = 0; i < 12; ++i) {
+        map.emplace(map.begin() + (i % 2 == 0 ? 0 : std::ssize(map)), "k" + std::to_string(i % 3),
+                    i);
+        for (int key = 0; key < 3; ++key) {
+            check_find_nth(map, "k" + std::to_string(key));
+        }
+    }
+    BOOST_TEST(map.find_nth("k0", 0)->second == 6);
+    BOOST_TEST(map.find_nth("k0", -1)->second == 9);
+}
+
+BOOST_AUTO_TEST_CASE(find_nth_returns_end_on_an_empty_container) {
+    small_multimap<0> indexed;
+    multimap plain;
+    for (std::ptrdiff_t index : {std::numeric_limits<std::ptrdiff_t>::min(), std::ptrdiff_t{-1},
+                                 std::ptrdiff_t{0}, std::numeric_limits<std::ptrdiff_t>::max()}) {
+        BOOST_TEST((indexed.find_nth("a", index) == indexed.end()));
+        BOOST_TEST((std::as_const(plain).find_nth("a", index) == plain.cend()));
+    }
+    indexed.emplace_back("a", 1);
+    indexed.clear();
+    BOOST_TEST((indexed.find_nth("a", 0) == indexed.end()));
+}
+
+BOOST_AUTO_TEST_CASE(find_nth_accepts_heterogeneous_keys) {
+    transparent_multimap map;
+    for (int i = 0; i < 10; ++i) {
+        map.emplace_back(std::to_string(i % 4), i);
+    }
+    std::string_view const key = "2";
+    check_find_nth(map, key);
+    BOOST_TEST(map.find_nth(key, 1)->second == 6);
+    BOOST_TEST(std::as_const(map).find_nth(key, -2)->second == 2);
+    BOOST_TEST((map.find_nth(std::string_view("9"), 0) == map.end()));
+}
+
+BOOST_AUTO_TEST_CASE(find_nth_on_unique_keys_has_one_occurrence) {
+    bq::ordered_map<std::string, int, std::hash<std::string>, std::equal_to<std::string>,
+                    std::allocator<std::pair<std::string const, int>>, 2>
+        map;
+    for (int i = 0; i < 6; ++i) {
+        map.emplace(map.begin(), std::to_string(i), i);
+        check_find_nth(map, std::to_string(i));
+        check_find_nth(map, std::to_string(i / 2));
+    }
+    BOOST_TEST((map.find_nth("3", 0) == map.find("3")));
+    BOOST_TEST((map.find_nth("3", -1) == map.find("3")));
+    BOOST_TEST((map.find_nth("3", 1) == map.end()));
+    BOOST_TEST((map.find_nth("3", -2) == map.end()));
 }
 
 BOOST_AUTO_TEST_CASE(index_is_built_from_the_first_insert_when_threshold_is_zero) {
