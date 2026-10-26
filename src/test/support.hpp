@@ -4,7 +4,6 @@
 #include <bq/codec.hpp>
 #include <bq/doc.hpp>
 #include <bq/flexarray.hpp>
-#include <bq/merge_error.hpp>
 #include <bq/tree.hpp>
 
 #include <boost/mpl/list.hpp>

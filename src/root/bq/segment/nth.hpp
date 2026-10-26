@@ -3,7 +3,6 @@
 #include <bq/detail/children.hpp>
 #include <bq/detail/segment_base.hpp>
 #include <bq/detail/segment_key.hpp>
-#include <bq/resolution_error.hpp>
 
 #include <cstddef>
 #include <expected>

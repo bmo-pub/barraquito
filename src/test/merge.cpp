@@ -1,5 +1,4 @@
 #include <bq/doc.hpp>
-#include <bq/merge_error.hpp>
 #include <bq/ordered_multimap.hpp>
 #include <bq/tree.hpp>
 
