@@ -20,6 +20,7 @@
 #include <tuple>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 namespace {
 
@@ -78,6 +79,15 @@ std::basic_string<C> sample_units() {
         units += static_cast<C>(0xE9);
     }
     units += C{};
+    return units;
+}
+
+template <class C>
+std::basic_string<C> heap_sample_units() {
+    std::basic_string<C> units;
+    while (units.size() * sizeof(C) <= bq::test::inline_capacity_bytes) {
+        units += sample_units<C>();
+    }
     return units;
 }
 
@@ -315,7 +325,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(every_character_family_reads_owning_strings_and_vi
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(string_reads_check_divisibility_and_views_check_alignment, C,
                               character_types) {
-    auto const units = sample_units<C>();
+    auto const units = heap_sample_units<C>();
     auto misaligned =
         holding<void>(std::basic_string_view<C>(units), misaligned_allocator<std::byte>());
     BOOST_TEST((misaligned.template as<std::basic_string<C>>() == units));
@@ -564,13 +574,18 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(text_writes_keep_the_payload_allocator, Tag, paylo
     auto t = on_resource<Tag>(resource);
     t.put("text");
     t.put(-42);
-    t.put(std::wstring(L"wide"));
+    t.put(std::u32string(U"wide"));
     t.put(u'x');
     t.put(false);
     BOOST_TEST(t.payload().get_allocator().resource() == &resource);
-    BOOST_TEST(resource.allocations.size() == 5u);
-    BOOST_TEST(resource.live() == 1u);
+    constexpr auto wide_bytes = 4 * sizeof(char32_t);
+    static_assert(wide_bytes > bq::test::inline_capacity_bytes);
+    BOOST_TEST((resource.allocations == std::vector<bq::test::resource_call>{{wide_bytes, 64}}));
+    BOOST_TEST(resource.live() == 0u);
     BOOST_TEST(stored(t) == "false");
+    t.put(bq::test::long_text('t'));
+    BOOST_TEST(resource.allocations.size() == 2u);
+    BOOST_TEST(resource.live() == 1u);
 }
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(failed_text_writes_leave_the_payload_unchanged, Tag, payload_tags) {
@@ -578,11 +593,10 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(failed_text_writes_leave_the_payload_unchanged, Ta
     auto t = on_resource<Tag>(resource);
     t.put("old");
     resource.failing = true;
-    BOOST_CHECK_THROW(t.put("longer"), std::bad_alloc);
-    BOOST_CHECK_THROW(t.put(123456), std::bad_alloc);
-    BOOST_CHECK_THROW(t.put(std::u16string(u"x")), std::bad_alloc);
-    BOOST_CHECK_THROW(t.put(true), std::bad_alloc);
-    BOOST_CHECK_THROW(t.put(U'x'), std::bad_alloc);
+    BOOST_CHECK_THROW(t.put(bq::test::long_text('l')), std::bad_alloc);
+    BOOST_CHECK_THROW(t.put(std::numeric_limits<std::int64_t>::min()), std::bad_alloc);
+    BOOST_CHECK_THROW(t.put(std::u16string(bq::test::inline_capacity_bytes, u'x')), std::bad_alloc);
+    BOOST_CHECK_THROW(t.put(std::u32string(U"wide")), std::bad_alloc);
     BOOST_TEST(stored(t) == "old");
     BOOST_TEST(t.payload().get_allocator().resource() == &resource);
     t.put("new");

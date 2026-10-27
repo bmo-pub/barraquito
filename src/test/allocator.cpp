@@ -30,6 +30,7 @@
 
 namespace {
 
+using bq::test::aligned_to;
 using bq::test::counting_resource;
 using bq::test::default_resource_scope;
 using bq::test::resource_call;
@@ -39,10 +40,6 @@ constexpr bool address_sanitized = true;
 #else
 constexpr bool address_sanitized = false;
 #endif
-
-bool aligned_to(void const* p, std::size_t alignment) {
-    return reinterpret_cast<std::uintptr_t>(p) % alignment == 0;
-}
 
 bool all_aligned_to(std::vector<resource_call> const& calls, std::size_t alignment) {
     return !calls.empty() && std::ranges::all_of(calls, [alignment](resource_call const& call) {

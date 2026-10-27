@@ -9,6 +9,7 @@
 #include <boost/mpl/list.hpp>
 
 #include <cstddef>
+#include <cstdint>
 #include <iterator>
 #include <map>
 #include <memory_resource>
@@ -122,6 +123,23 @@ public:
 
 inline std::string long_text(char c) {
     return std::string(64, c);
+}
+
+inline constexpr std::size_t inline_capacity_bytes = sizeof(void*) + sizeof(std::size_t) - 1;
+
+template <class T>
+inline constexpr std::size_t heap_count = inline_capacity_bytes / sizeof(T) + 1;
+
+inline std::vector<int> counting_from(int first, std::size_t count) {
+    std::vector<int> values(count);
+    for (auto& value : values) {
+        value = first++;
+    }
+    return values;
+}
+
+inline bool aligned_to(void const* address, std::size_t alignment) {
+    return reinterpret_cast<std::uintptr_t>(address) % alignment == 0;
 }
 
 template <class Children, class... Args>

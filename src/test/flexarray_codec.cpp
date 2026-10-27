@@ -27,6 +27,7 @@
 namespace {
 
 using bq::test::byte_tree;
+using bq::test::counting_from;
 using bq::test::counting_resource;
 using bq::test::default_resource_scope;
 using bq::test::has_reason;
@@ -84,6 +85,10 @@ class equal_counting_resource : public counting_resource {
     }
 };
 
+struct reading {
+    std::int32_t values[bq::test::heap_count<std::int32_t>];
+};
+
 template <class Array>
 std::vector<typename Array::value_type> elements(Array const& array) {
     return {array.begin(), array.end()};
@@ -94,14 +99,22 @@ bq::pmr::aligned_allocator<std::byte> pmr_bytes(std::pmr::memory_resource& resou
 }
 
 template <class Tag = void, class T, class Allocator = bq::aligned_allocator<std::byte>>
-bq::flexarray<std::byte, Tag, Allocator> parsed(std::initializer_list<T> values,
+bq::flexarray<std::byte, Tag, Allocator> parsed(std::vector<T> const& values,
                                                 Allocator const& allocator = Allocator()) {
     bq::flexarray<std::byte, Tag, Allocator> bytes(values.size() * sizeof(T), allocator);
     if (!bytes.empty()) {
-        std::memcpy(bytes.data(), std::data(values), bytes.size());
+        std::memcpy(bytes.data(), values.data(), bytes.size());
     }
     return bytes;
 }
+
+template <class Tag = void, class T, class Allocator = bq::aligned_allocator<std::byte>>
+bq::flexarray<std::byte, Tag, Allocator> parsed(std::initializer_list<T> values,
+                                                Allocator const& allocator = Allocator()) {
+    return parsed<Tag>(std::vector<T>(values), allocator);
+}
+
+constexpr std::size_t heap_ints = bq::test::heap_count<int>;
 
 } // namespace
 
@@ -174,12 +187,12 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(binary_reference_reads_borrow_the_written_object, 
 BOOST_AUTO_TEST_CASE_TEMPLATE(binary_reads_check_reference_alignment_but_not_value_alignment, Tag,
                               payload_tags) {
     misaligned_byte_tree<Tag> t;
-    t.put(bq::bin(42));
-    BOOST_TEST(t.template as<bq::bin<int>>() == 42);
-    BOOST_CHECK_EXCEPTION(std::ignore = t.template as<int&>(), bq::conversion_error,
+    t.put(bq::bin(reading{{42}}));
+    BOOST_TEST(t.template as<bq::bin<reading>>().values[0] == 42);
+    BOOST_CHECK_EXCEPTION(std::ignore = t.template as<reading&>(), bq::conversion_error,
                           has_reason(bq::conversion_reason::insufficient_alignment));
-    BOOST_TEST(t.template as<bq::bin<int&>>(nullptr) == nullptr);
-    BOOST_TEST(!t.template as<int const&>(std::nullopt).has_value());
+    BOOST_TEST(t.template as<bq::bin<reading&>>(nullptr) == nullptr);
+    BOOST_TEST(!t.template as<reading const&>(std::nullopt).has_value());
 }
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(binary_reference_reads_need_exactly_one_object_of_bytes, Tag,
@@ -227,11 +240,13 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(span_reads_check_divisibility_and_alignment, Tag, 
                           has_reason(bq::conversion_reason::incompatible_size));
     BOOST_TEST(!t.template as<std::span<int>>(std::nullopt).has_value());
 
-    misaligned_byte_tree<Tag> misaligned(parsed<Tag>({1, 2}, misaligned_allocator<std::byte>()));
+    misaligned_byte_tree<Tag> misaligned(
+        parsed<Tag>(counting_from(1, heap_ints), misaligned_allocator<std::byte>()));
     BOOST_CHECK_EXCEPTION(std::ignore = misaligned.template as<std::span<int>>(),
                           bq::conversion_error,
                           has_reason(bq::conversion_reason::insufficient_alignment));
-    BOOST_TEST(misaligned.template as<std::span<std::byte const>>().size() == 2 * sizeof(int));
+    BOOST_TEST(misaligned.template as<std::span<std::byte const>>().size() ==
+               heap_ints * sizeof(int));
     misaligned_byte_tree<Tag> misaligned_empty;
     BOOST_TEST(misaligned_empty.template as<std::span<int>>().empty());
 }
@@ -293,8 +308,9 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(fixed_extent_span_reads_reject_extents_whose_byte_
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(fixed_extent_span_reads_check_alignment_and_borrowing, Tag,
                               payload_tags) {
-    misaligned_byte_tree<Tag> misaligned(parsed<Tag>({1, 2}, misaligned_allocator<std::byte>()));
-    BOOST_CHECK_EXCEPTION((std::ignore = misaligned.template as<std::span<int, 2>>()),
+    misaligned_byte_tree<Tag> misaligned(
+        parsed<Tag>(counting_from(1, heap_ints), misaligned_allocator<std::byte>()));
+    BOOST_CHECK_EXCEPTION((std::ignore = misaligned.template as<std::span<int, heap_ints>>()),
                           bq::conversion_error,
                           has_reason(bq::conversion_reason::insufficient_alignment));
     misaligned_byte_tree<Tag> misaligned_empty;
@@ -320,7 +336,8 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(view_reads_borrow_elements_with_the_requested_tag,
     t.payload().resize(7);
     BOOST_CHECK_EXCEPTION(std::ignore = t.template as<positions>(), bq::conversion_error,
                           has_reason(bq::conversion_reason::incompatible_size));
-    misaligned_byte_tree<Tag> misaligned(parsed<Tag>({1.0f}, misaligned_allocator<std::byte>()));
+    misaligned_byte_tree<Tag> misaligned(parsed<Tag>(
+        std::vector<float>(bq::test::heap_count<float>, 1.0f), misaligned_allocator<std::byte>()));
     BOOST_TEST(!misaligned.template as<bq::flexarray_view<float>>(std::nullopt).has_value());
 
     static_assert(readable_under_no_policy<byte_tree<Tag> const&, positions>);
@@ -392,11 +409,11 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(lvalue_owning_reads_copy_with_the_source_resource,
 BOOST_AUTO_TEST_CASE_TEMPLATE(rvalue_owning_reads_transfer_compatible_allocations, Tag,
                               payload_tags) {
     counting_resource source;
-    pmr_byte_tree<Tag> t(parsed<Tag>({1, 2}, pmr_bytes(source)));
+    pmr_byte_tree<Tag> t(parsed<Tag>(counting_from(1, heap_ints), pmr_bytes(source)));
     auto const* storage = static_cast<void const*>(t.payload().data());
 
     auto const moved = std::move(t).template as<bq::pmr::flexarray<int>>();
-    BOOST_TEST(elements(moved) == (std::vector{1, 2}));
+    BOOST_TEST(elements(moved) == counting_from(1, heap_ints));
     BOOST_TEST(static_cast<void const*>(moved.data()) == storage);
     BOOST_TEST(source.allocations.size() == 1u);
     BOOST_TEST(t.payload().empty());
@@ -444,21 +461,21 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(borrowed_handle_writes_copy_bytes_with_the_destina
     counting_resource destination;
     counting_resource other;
     auto t = on_resource<Tag>(destination);
-    bq::pmr::flexarray<int, position> source(2, 4, bq::pmr::aligned_allocator<int>(&other));
+    bq::pmr::flexarray<int, position> source(heap_ints, 4, bq::pmr::aligned_allocator<int>(&other));
     int const numbers[] = {1, 2, 3};
 
     BOOST_TEST(&t.put(std::span(numbers)) == &t);
     BOOST_TEST(elements(t.template as<bq::flexarray_view<int const>>()) == (std::vector{1, 2, 3}));
     t.put(bq::flexarray_view<int, position>(source));
-    BOOST_TEST(elements(t.template as<std::span<int const>>()) == (std::vector{4, 4}));
+    BOOST_TEST(elements(t.template as<std::span<int const>>()) == std::vector<int>(heap_ints, 4));
     t.put(std::span<int const, 1>(numbers + 2, 1));
     BOOST_TEST(t.template as<bq::bin<int>>() == 3);
 
     bq::pmr::flexarray_ref<int, position> ref = source;
     t.put(std::move(ref));
-    BOOST_TEST(elements(t.template as<std::span<int const>>()) == (std::vector{4, 4}));
-    BOOST_TEST(elements(source) == (std::vector{4, 4}));
-    BOOST_TEST(ref.size() == 2u);
+    BOOST_TEST(elements(t.template as<std::span<int const>>()) == std::vector<int>(heap_ints, 4));
+    BOOST_TEST(elements(source) == std::vector<int>(heap_ints, 4));
+    BOOST_TEST(ref.size() == heap_ints);
     t.put(bq::flexarray_ref<int const, position, bq::pmr::aligned_allocator<int>>(source));
 
     BOOST_TEST(t.payload().get_allocator().resource() == &destination);
@@ -483,53 +500,55 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(same_size_binary_writes_reuse_the_payload_storage,
                               payload_tags) {
     counting_resource resource;
     auto counter = on_resource<Tag>(resource);
-    counter.put(bq::bin(0));
+    counter.put(bq::bin(reading{}));
     for (int i = 1; i <= 3; ++i) {
-        counter.put(bq::bin(i));
+        counter.put(bq::bin(reading{{i}}));
     }
-    BOOST_TEST(counter.template as<int&>() == 3);
+    BOOST_TEST(counter.template as<reading&>().values[0] == 3);
     BOOST_TEST(resource.allocations.size() == 1u);
     BOOST_TEST(resource.deallocations.empty());
 }
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(same_size_array_writes_reuse_the_payload_storage, Tag, payload_tags) {
     counting_resource resource;
-    pmr_byte_tree<Tag> t(parsed<Tag>({0, 0}, pmr_bytes(resource)));
-    bq::flexarray<int, position> owner(2, 4);
+    pmr_byte_tree<Tag> t(parsed<Tag>(std::vector<int>(heap_ints, 0), pmr_bytes(resource)));
+    bq::flexarray<int, position> owner(heap_ints, 4);
     owner[0] = 3;
-    int const numbers[] = {1, 2};
+    auto const numbers = counting_from(1, heap_ints);
 
     t.put(std::span(numbers));
-    BOOST_TEST(elements(t.template as<std::span<int const>>()) == (std::vector{1, 2}));
+    BOOST_TEST(elements(t.template as<std::span<int const>>()) == numbers);
+    auto owner_values = std::vector<int>(heap_ints, 4);
+    owner_values.front() = 3;
     t.put(bq::flexarray_view<int, position>(owner));
-    BOOST_TEST(elements(t.template as<std::span<int const>>()) == (std::vector{3, 4}));
+    BOOST_TEST(elements(t.template as<std::span<int const>>()) == owner_values);
     t.put(bq::flexarray_ref<int, position>(owner));
     t.put(owner);
-    BOOST_TEST(elements(t.template as<std::span<int>>()) == (std::vector{3, 4}));
+    BOOST_TEST(elements(t.template as<std::span<int>>()) == owner_values);
     t.put(t.template as<std::span<std::byte const>>());
-    BOOST_TEST(elements(t.template as<std::span<int const>>()) == (std::vector{3, 4}));
+    BOOST_TEST(elements(t.template as<std::span<int const>>()) == owner_values);
     BOOST_TEST(resource.allocations.size() == 1u);
     BOOST_TEST(resource.deallocations.empty());
 
     t.put(std::span(numbers).first(1));
     BOOST_TEST(t.template as<int&>() == 1);
-    BOOST_TEST(resource.allocations.size() == 2u);
+    BOOST_TEST(resource.allocations.size() == 1u);
     BOOST_TEST(resource.deallocations.size() == 1u);
 }
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(allocation_failures_leave_the_payload_and_allocator_unchanged, Tag,
                               payload_tags) {
     switchable_resource resource;
-    pmr_byte_tree<Tag> t(parsed<Tag>({1, 2}, pmr_bytes(resource)));
+    pmr_byte_tree<Tag> t(parsed<Tag>(counting_from(1, heap_ints + 1), pmr_bytes(resource)));
     auto const* storage = static_cast<void const*>(t.payload().data());
-    int const numbers[] = {5, 6, 7};
+    auto const numbers = counting_from(5, heap_ints + 2);
     resource.failing = true;
 
     BOOST_CHECK_THROW(t.put(std::span(numbers)), std::bad_alloc);
-    BOOST_CHECK_THROW(t.put(bq::bin(8)), std::bad_alloc);
-    BOOST_CHECK_THROW(t.put(t.template as<std::span<int>>().first(1)), std::bad_alloc);
+    BOOST_CHECK_THROW(t.put(bq::bin(reading{{8}})), std::bad_alloc);
+    BOOST_CHECK_THROW(t.put(t.template as<std::span<int>>().first(heap_ints)), std::bad_alloc);
     BOOST_TEST(static_cast<void const*>(t.payload().data()) == storage);
-    BOOST_TEST(elements(t.template as<std::span<int const>>()) == (std::vector{1, 2}));
+    BOOST_TEST(elements(t.template as<std::span<int const>>()) == counting_from(1, heap_ints + 1));
     BOOST_TEST(t.payload().get_allocator().resource() == &resource);
 }
 
@@ -538,12 +557,13 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(lvalue_array_writes_copy_bytes_and_keep_the_destin
     counting_resource destination;
     counting_resource other;
     auto t = on_resource<Tag>(destination);
-    bq::pmr::flexarray<int, position> same_family(2, 4, bq::pmr::aligned_allocator<int>(&other));
+    bq::pmr::flexarray<int, position> same_family(heap_ints, 4,
+                                                  bq::pmr::aligned_allocator<int>(&other));
     bq::flexarray<std::int16_t> other_family(3, std::int16_t{5});
 
     BOOST_TEST(&t.put(same_family) == &t);
-    BOOST_TEST(elements(t.template as<std::span<int const>>()) == (std::vector{4, 4}));
-    BOOST_TEST(elements(same_family) == (std::vector{4, 4}));
+    BOOST_TEST(elements(t.template as<std::span<int const>>()) == std::vector<int>(heap_ints, 4));
+    BOOST_TEST(elements(same_family) == std::vector<int>(heap_ints, 4));
     t.put(std::as_const(other_family));
     BOOST_TEST(elements(t.template as<std::span<std::int16_t const>>()) ==
                (std::vector<std::int16_t>{5, 5, 5}));
@@ -557,39 +577,41 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(lvalue_array_writes_follow_copy_assignment_propaga
     counting_resource destination;
     counting_resource source_resource;
     propagating_tree<Tag> t(parsed<Tag>({1}, propagating_allocator<std::byte>(destination)));
-    propagating_ints source(2, 4, propagating_allocator<int>(source_resource));
+    propagating_ints source(heap_ints, 4, propagating_allocator<int>(source_resource));
 
     t.put(source);
-    BOOST_TEST(elements(t.template as<std::span<int const>>()) == (std::vector{4, 4}));
+    BOOST_TEST(elements(t.template as<std::span<int const>>()) == std::vector<int>(heap_ints, 4));
     BOOST_TEST(t.payload().get_allocator().resource() == &source_resource);
     BOOST_TEST(destination.live() == 0u);
     BOOST_TEST(source_resource.live() == 2u);
-    BOOST_TEST(elements(source) == (std::vector{4, 4}));
+    BOOST_TEST(elements(source) == std::vector<int>(heap_ints, 4));
 }
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(same_size_writes_stage_only_for_a_different_selected_allocator, Tag,
                               payload_tags) {
     counting_resource destination;
     counting_resource source_resource;
-    propagating_tree<Tag> t(parsed<Tag>({0, 0}, propagating_allocator<std::byte>(destination)));
-    propagating_ints shared(2, 5, propagating_allocator<int>(destination));
-    propagating_ints other(2, 4, propagating_allocator<int>(source_resource));
+    propagating_tree<Tag> t(
+        parsed<Tag>(std::vector<int>(heap_ints, 0), propagating_allocator<std::byte>(destination)));
+    propagating_ints shared(heap_ints, 5, propagating_allocator<int>(destination));
+    propagating_ints other(heap_ints, 4, propagating_allocator<int>(source_resource));
 
     t.put(shared);
-    BOOST_TEST(elements(t.template as<std::span<int const>>()) == (std::vector{5, 5}));
+    BOOST_TEST(elements(t.template as<std::span<int const>>()) == std::vector<int>(heap_ints, 5));
     BOOST_TEST(destination.allocations.size() == 2u);
     BOOST_TEST(destination.live() == 2u);
 
     t.put(other);
-    BOOST_TEST(elements(t.template as<std::span<int const>>()) == (std::vector{4, 4}));
+    BOOST_TEST(elements(t.template as<std::span<int const>>()) == std::vector<int>(heap_ints, 4));
     BOOST_TEST(t.payload().get_allocator().resource() == &source_resource);
     BOOST_TEST(destination.live() == 1u);
     BOOST_TEST(source_resource.live() == 2u);
 
     counting_resource resource;
-    pmr_byte_tree<Tag> copied(parsed<Tag>({0, 0}, pmr_bytes(resource)));
-    copied.put(bq::flexarray<int>(2, 6));
-    BOOST_TEST(elements(copied.template as<std::span<int const>>()) == (std::vector{6, 6}));
+    pmr_byte_tree<Tag> copied(parsed<Tag>(std::vector<int>(heap_ints, 0), pmr_bytes(resource)));
+    copied.put(bq::flexarray<int>(heap_ints, 6));
+    BOOST_TEST(elements(copied.template as<std::span<int const>>()) ==
+               std::vector<int>(heap_ints, 6));
     BOOST_TEST(resource.allocations.size() == 1u);
     BOOST_TEST(resource.deallocations.empty());
 }
@@ -612,7 +634,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(array_writes_copy_bytes_left_by_a_retyped_ref, Tag
 BOOST_AUTO_TEST_CASE_TEMPLATE(rvalue_array_writes_transfer_to_equal_or_propagating_allocators, Tag,
                               payload_tags) {
     byte_tree<Tag> t(parsed<Tag>({1}));
-    bq::flexarray<int, position> source(2, 4);
+    bq::flexarray<int, position> source(heap_ints, 4);
     auto const* storage = static_cast<void const*>(source.data());
     BOOST_TEST(&t.put(std::move(source)) == &t);
     BOOST_TEST(static_cast<void const*>(t.payload().data()) == storage);
@@ -620,10 +642,12 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(rvalue_array_writes_transfer_to_equal_or_propagati
 
     counting_resource shared;
     pmr_byte_tree<Tag> pmr_tree(parsed<Tag>({1}, pmr_bytes(shared)));
-    bq::pmr::flexarray<int> pmr_source(2, 4, bq::pmr::aligned_allocator<int>(&shared));
+    bq::pmr::flexarray<int> pmr_source(heap_ints, 4, bq::pmr::aligned_allocator<int>(&shared));
     pmr_tree.put(std::move(pmr_source));
-    BOOST_TEST(elements(pmr_tree.template as<std::span<int const>>()) == (std::vector{4, 4}));
-    BOOST_TEST(shared.allocations.size() == 2u);
+    BOOST_TEST(elements(pmr_tree.template as<std::span<int const>>()) ==
+               std::vector<int>(heap_ints, 4));
+    static_assert(sizeof(int) <= bq::test::inline_capacity_bytes);
+    BOOST_TEST(shared.allocations.size() == 1u);
     BOOST_TEST(shared.live() == 1u);
     BOOST_TEST(pmr_source.empty());
     BOOST_TEST(pmr_source.get_allocator().resource() == &shared);
@@ -632,9 +656,10 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(rvalue_array_writes_transfer_to_equal_or_propagati
     counting_resource source_resource;
     propagating_tree<Tag> propagating(
         parsed<Tag>({1}, propagating_allocator<std::byte>(destination)));
-    propagating_ints moved(2, 4, propagating_allocator<int>(source_resource));
+    propagating_ints moved(heap_ints, 4, propagating_allocator<int>(source_resource));
     propagating.put(std::move(moved));
-    BOOST_TEST(elements(propagating.template as<std::span<int const>>()) == (std::vector{4, 4}));
+    BOOST_TEST(elements(propagating.template as<std::span<int const>>()) ==
+               std::vector<int>(heap_ints, 4));
     BOOST_TEST(propagating.payload().get_allocator().resource() == &source_resource);
     BOOST_TEST(source_resource.allocations.size() == 1u);
     BOOST_TEST(destination.live() == 0u);
@@ -646,7 +671,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(equal_allocator_transfers_make_no_allocator_calls,
     equal_counting_resource destination;
     equal_counting_resource source_resource;
     auto t = on_resource<Tag>(destination);
-    bq::pmr::flexarray<int> source(2, 4, bq::pmr::aligned_allocator<int>(&source_resource));
+    bq::pmr::flexarray<int> source(heap_ints, 4, bq::pmr::aligned_allocator<int>(&source_resource));
     auto const* storage = static_cast<void const*>(source.data());
     source_resource.allocations.clear();
     t.put(std::move(source));
@@ -674,9 +699,9 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(rvalue_array_writes_copy_into_unequal_or_incompati
     counting_resource destination;
     counting_resource other;
     pmr_byte_tree<Tag> t(parsed<Tag>({1}, pmr_bytes(destination)));
-    bq::pmr::flexarray<int> unequal(2, 4, bq::pmr::aligned_allocator<int>(&other));
+    bq::pmr::flexarray<int> unequal(heap_ints, 4, bq::pmr::aligned_allocator<int>(&other));
     t.put(std::move(unequal));
-    BOOST_TEST(elements(t.template as<std::span<int const>>()) == (std::vector{4, 4}));
+    BOOST_TEST(elements(t.template as<std::span<int const>>()) == std::vector<int>(heap_ints, 4));
     BOOST_TEST(t.payload().get_allocator().resource() == &destination);
     BOOST_TEST(other.live() == 1u);
 
@@ -691,17 +716,17 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(failed_copying_fallbacks_keep_the_source_and_desti
     switchable_resource destination;
     counting_resource other;
     pmr_byte_tree<Tag> t(parsed<Tag>({1}, pmr_bytes(destination)));
-    bq::pmr::flexarray<int> unequal(2, 4, bq::pmr::aligned_allocator<int>(&other));
+    bq::pmr::flexarray<int> unequal(heap_ints, 4, bq::pmr::aligned_allocator<int>(&other));
     destination.failing = true;
     BOOST_CHECK_THROW(t.put(std::move(unequal)), std::bad_alloc);
-    BOOST_TEST(elements(unequal) == (std::vector{4, 4}));
+    BOOST_TEST(elements(unequal) == std::vector<int>(heap_ints, 4));
     BOOST_TEST(t.template as<bq::bin<int>>() == 1);
     BOOST_TEST(t.payload().get_allocator().resource() == &destination);
 
     switchable_resource source_resource;
     counting_resource kept;
     propagating_tree<Tag> propagating(parsed<Tag>({1}, propagating_allocator<std::byte>(kept)));
-    propagating_ints source(2, 4, propagating_allocator<int>(source_resource));
+    propagating_ints source(heap_ints, 4, propagating_allocator<int>(source_resource));
     source_resource.failing = true;
     BOOST_CHECK_THROW(propagating.put(source), std::bad_alloc);
     BOOST_TEST(propagating.template as<bq::bin<int>>() == 1);
@@ -778,12 +803,13 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(failed_insertion_after_extraction_keeps_the_extrac
     switchable_resource fallback;
     default_resource_scope scope(&fallback);
     keyed root;
-    root.children().emplace_back("a", keyed(parsed<Tag>({1, 2}, pmr_bytes(source))));
+    root.children().emplace_back(
+        "a", keyed(parsed<Tag>(counting_from(1, heap_ints), pmr_bytes(source))));
 
     auto extracted = root.template as<bq::pmr::flexarray_ref<int>>(bq::any("a")).extract();
     fallback.failing = true;
     BOOST_CHECK_THROW(root.put(bq::append("b"), std::move(extracted)), std::bad_alloc);
-    BOOST_TEST(elements(extracted) == (std::vector{1, 2}));
+    BOOST_TEST(elements(extracted) == counting_from(1, heap_ints));
     BOOST_TEST(root.at(bq::any("a")).payload().empty());
     auto const* created = root.find(bq::any("b"));
     BOOST_TEST_REQUIRE(created != nullptr);

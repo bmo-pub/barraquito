@@ -4,6 +4,7 @@
 #include <bq/detail/config.hpp>
 
 #include <algorithm>
+#include <bit>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
@@ -151,58 +152,164 @@ T* typed_pointer(S* address) noexcept {
 }
 
 template <class ByteAllocator>
-struct storage {
+class storage {
     using traits = std::allocator_traits<ByteAllocator>;
     using pointer = traits::pointer;
 
-    pointer handle{};
-    std::size_t bytes = 0;
-    BQ_NO_UNIQUE_ADDRESS ByteAllocator allocator;
+    static_assert(std::endian::native == std::endian::little ||
+                  std::endian::native == std::endian::big);
+
+    static constexpr bool little_endian = std::endian::native == std::endian::little;
+    static constexpr std::size_t word_bits = std::numeric_limits<std::size_t>::digits;
+    static constexpr unsigned size_shift = little_endian ? 0 : 1;
+    static constexpr std::size_t heap_flag = little_endian ? std::size_t{1} << (word_bits - 1) : 1;
+    static constexpr unsigned heap_mode =
+        static_cast<unsigned>(little_endian ? heap_flag >> (word_bits - 8) : heap_flag);
+    static constexpr bool trivial_handle = std::is_trivially_copyable_v<pointer>;
+
+    static constexpr std::size_t alignment = std::max(alignof(pointer), alignof(std::size_t));
+    static constexpr std::size_t extent =
+        (sizeof(pointer) + sizeof(std::size_t) + alignment - 1) / alignment * alignment;
+    static constexpr std::size_t inline_bytes = extent - 1;
+    static constexpr std::size_t max_bytes = std::numeric_limits<std::size_t>::max() >> 1;
+
+    static_assert(inline_bytes <= 0x7f);
+
+    template <class T>
+    static constexpr std::size_t inline_capacity =
+        alignof(T) <= alignment ? inline_bytes / sizeof(T) : 0;
+
+public:
+    template <class Source>
+    static constexpr bool transfers_from =
+        std::same_as<Source, storage> &&
+        (traits::propagate_on_container_move_assignment::value || traits::is_always_equal::value);
+
+    storage() = default;
+
+    explicit storage(ByteAllocator const& allocator) noexcept : allocator_(allocator) {}
+
+    storage(storage&& source) noexcept : allocator_(std::move(source.allocator_)) {
+        move_buffer_from(source);
+    }
+
+    storage& operator=(storage const&) = delete;
+    storage& operator=(storage&&) = delete;
+
+    ~storage() { reset(); }
+
+    ByteAllocator const& allocator() const noexcept { return allocator_; }
 
     template <class T>
     T* data() const noexcept {
-        return bytes == 0 ? nullptr : typed_pointer<T>(address());
+        return empty() ? nullptr : typed_pointer<T>(address());
     }
 
-    std::byte* address() const noexcept { return bytes == 0 ? nullptr : std::to_address(handle); }
+    std::byte* address() const noexcept {
+        if (on_heap()) {
+            return std::to_address(handle());
+        }
+        return empty() ? nullptr : const_cast<std::byte*>(buffer_);
+    }
+
+    std::size_t bytes() const noexcept {
+        return on_heap() ? decode_heap(size_word()) : decode_inline(mode_byte());
+    }
+
+    bool empty() const noexcept { return mode_byte() == 0; }
 
     template <class T>
     std::size_t size() const noexcept {
-        return bytes / sizeof(T);
+        return bytes() / sizeof(T);
     }
 
     template <class T>
     std::size_t max_size() const noexcept {
-        return std::min<std::size_t>(traits::max_size(allocator),
-                                     std::numeric_limits<std::ptrdiff_t>::max()) /
+        return std::min({static_cast<std::size_t>(traits::max_size(allocator_)),
+                         static_cast<std::size_t>(std::numeric_limits<std::ptrdiff_t>::max()),
+                         max_bytes}) /
                sizeof(T);
     }
 
+    template <class U>
+    bool keeps_alignment_for() const noexcept {
+        if (on_heap()) {
+            return reinterpret_cast<std::uintptr_t>(address()) % alignof(U) == 0;
+        }
+        return alignof(U) <= alignment;
+    }
+
+    storage extract() noexcept {
+        storage extracted(allocator_);
+        extracted.take(*this);
+        return extracted;
+    }
+
+    void reset() noexcept {
+        if (on_heap()) {
+            auto const allocated_bytes = bytes();
+            traits::deallocate(allocator_, take_handle(), allocated_bytes);
+        } else {
+            set_inline(0);
+        }
+    }
+
+    template <class T, class Source>
+    void copy_from(Source const& source) {
+        assign_elements<T>(source.address(), source.template size<T>());
+    }
+
     template <class T>
-    std::size_t check_index(std::size_t index) const {
-        if (index >= size<T>()) {
-            throw std::out_of_range("bq::flexarray: index out of range");
-        }
-        return index;
-    }
-
-    void release() noexcept {
-        if (bytes != 0) {
-            traits::deallocate(allocator, handle, bytes);
+    void take_or_copy(storage& source) {
+        if (traits::is_always_equal::value || allocator_ == source.allocator_) {
+            take(source);
+        } else {
+            copy_from<T>(source);
         }
     }
 
-    void reset() noexcept { replace({}, 0); }
-
-    void take(storage& source) noexcept {
-        release();
-        handle = std::exchange(source.handle, {});
-        bytes = std::exchange(source.bytes, 0);
+    template <class T, class Source>
+    void copy_assign(Source const& source) {
+        if (is_same_object(source)) {
+            return;
+        }
+        if constexpr (std::same_as<Source, storage> &&
+                      traits::propagate_on_container_copy_assignment::value) {
+            if (allocator_ != source.allocator_) {
+                storage staged(source.allocator_);
+                staged.template copy_from<T>(source);
+                take_with_allocator(staged);
+                return;
+            }
+            copy_from<T>(source);
+            allocator_ = source.allocator_;
+        } else {
+            copy_from<T>(source);
+        }
     }
 
-    void take_with_allocator(storage& source) noexcept {
-        take(source);
-        allocator = std::move(source.allocator);
+    template <class T, class Source>
+    void move_assign(Source& source) noexcept(transfers_from<Source>) {
+        if (is_same_object(source)) {
+            return;
+        }
+        if constexpr (!std::same_as<Source, storage>) {
+            copy_from<T>(source);
+        } else if constexpr (traits::propagate_on_container_move_assignment::value) {
+            take_with_allocator(source);
+        } else {
+            take_or_copy<T>(source);
+        }
+    }
+
+    void swap(storage& other) noexcept {
+        if (this != &other) {
+            swap_buffers(other);
+        }
+        if constexpr (traits::propagate_on_container_swap::value) {
+            using std::swap;
+            swap(allocator_, other.allocator_);
+        }
     }
 
     template <class T>
@@ -270,10 +377,19 @@ private:
         }
     }
 
-    void replace(pointer new_handle, std::size_t new_bytes) noexcept {
-        release();
-        handle = new_handle;
-        bytes = new_bytes;
+    template <class Source>
+    bool is_same_object(Source const& source) const noexcept {
+        return static_cast<void const*>(&source) == static_cast<void const*>(this);
+    }
+
+    void take(storage& source) noexcept {
+        reset();
+        move_buffer_from(source);
+    }
+
+    void take_with_allocator(storage& source) noexcept {
+        take(source);
+        allocator_ = std::move(source.allocator_);
     }
 
     template <class T, class Write>
@@ -292,15 +408,130 @@ private:
             return;
         }
         auto const new_bytes = count * sizeof(T);
-        auto new_handle = traits::allocate(allocator, new_bytes);
+        if constexpr (inline_capacity<T> != 0) {
+            if (count <= inline_capacity<T>) {
+                alignas(alignment) std::byte staged[inline_bytes]{};
+                write(start_lifetimes<T>(staged, count));
+                reset();
+                start_lifetimes<T>(install_inline(staged, new_bytes), count);
+                return;
+            }
+        }
+        auto new_handle = traits::allocate(allocator_, new_bytes);
         try {
             write(start_lifetimes<T>(std::to_address(new_handle), count));
         } catch (...) {
-            traits::deallocate(allocator, new_handle, new_bytes);
+            traits::deallocate(allocator_, new_handle, new_bytes);
             throw;
         }
-        replace(new_handle, new_bytes);
+        reset();
+        install_heap(std::move(new_handle), new_bytes);
     }
+
+    // Precondition: empty(); bytes <= inline_bytes.
+    std::byte* install_inline(void const* source, std::size_t bytes) noexcept {
+        std::memcpy(buffer_, source, bytes);
+        set_inline(bytes);
+        return buffer_;
+    }
+
+    // Precondition: empty().
+    void install_heap(pointer heap_handle, std::size_t bytes) noexcept {
+        if constexpr (trivial_handle) {
+            std::memcpy(buffer_, &heap_handle, sizeof(heap_handle));
+        } else {
+            std::construct_at(reinterpret_cast<pointer*>(buffer_), std::move(heap_handle));
+        }
+        set_size_word(encode_heap(bytes));
+    }
+
+    // Precondition: empty().
+    void move_buffer_from(storage& source) noexcept {
+        if (source.on_heap()) {
+            auto const source_bytes = source.bytes();
+            install_heap(source.take_handle(), source_bytes);
+        } else {
+            std::memcpy(buffer_, source.buffer_, extent);
+            source.set_inline(0);
+        }
+    }
+
+    void swap_buffers(storage& other) noexcept {
+        if (on_heap()) {
+            auto const held_bytes = bytes();
+            auto held = take_handle();
+            move_buffer_from(other);
+            other.install_heap(std::move(held), held_bytes);
+        } else {
+            alignas(alignment) std::byte staged[extent];
+            std::memcpy(staged, buffer_, extent);
+            set_inline(0);
+            move_buffer_from(other);
+            std::memcpy(other.buffer_, staged, extent);
+        }
+    }
+
+    bool on_heap() const noexcept { return (mode_byte() & heap_mode) != 0; }
+
+    pointer handle() const noexcept {
+        if constexpr (trivial_handle) {
+            pointer held;
+            std::memcpy(&held, buffer_, sizeof(held));
+            return held;
+        } else {
+            return *std::launder(reinterpret_cast<pointer const*>(buffer_));
+        }
+    }
+
+    pointer take_handle() noexcept {
+        auto taken = [this] {
+            if constexpr (trivial_handle) {
+                return handle();
+            } else {
+                auto* held = std::launder(reinterpret_cast<pointer*>(buffer_));
+                pointer moved = std::move(*held);
+                std::destroy_at(held);
+                return moved;
+            }
+        }();
+        set_inline(0);
+        return taken;
+    }
+
+    void set_inline(std::size_t bytes) noexcept {
+        buffer_[inline_bytes] = std::byte(static_cast<unsigned char>(encode_inline(bytes)));
+    }
+
+    unsigned mode_byte() const noexcept { return std::to_integer<unsigned>(buffer_[inline_bytes]); }
+
+    std::size_t size_word() const noexcept {
+        std::size_t word;
+        std::memcpy(&word, buffer_ + extent - sizeof(word), sizeof(word));
+        return word;
+    }
+
+    void set_size_word(std::size_t word) noexcept {
+        std::memcpy(buffer_ + extent - sizeof(word), &word, sizeof(word));
+    }
+
+    static constexpr unsigned encode_inline(std::size_t bytes) noexcept {
+        return static_cast<unsigned>(bytes << size_shift);
+    }
+
+    static constexpr std::size_t decode_inline(unsigned mode) noexcept {
+        return mode >> size_shift;
+    }
+
+    static constexpr std::size_t encode_heap(std::size_t bytes) noexcept {
+        return (bytes << size_shift) | heap_flag;
+    }
+
+    static constexpr std::size_t decode_heap(std::size_t word) noexcept {
+        return (word & ~heap_flag) >> size_shift;
+    }
+
+    alignas(alignment) std::byte buffer_[extent]{};
+    BQ_NO_UNIQUE_ADDRESS ByteAllocator allocator_;
 };
 
 template <class Allocator>
@@ -323,7 +554,7 @@ struct access {
 
     template <class Owner, class Storage>
     static Owner adopt(Storage& source) noexcept {
-        return Owner(adopt_t{}, source);
+        return Owner(adopt_t{}, source.extract());
     }
 };
 
@@ -342,7 +573,7 @@ constexpr bool matching_span<std::span<T const, Extent>, T> = true;
 template <class Self>
 using self_element_t =
     std::remove_reference_t<std::conditional_t<std::is_const_v<std::remove_reference_t<Self>> &&
-                                                   !is_ref<std::remove_cvref_t<Self>>,
+                                                   is_owner<std::remove_cvref_t<Self>>,
                                                typename std::remove_cvref_t<Self>::const_reference,
                                                typename std::remove_cvref_t<Self>::reference>>;
 
@@ -352,12 +583,21 @@ using self_const_iterator_t = std::remove_cvref_t<Self>::const_iterator;
 template <class Self>
 concept writable_self = !std::is_const_v<self_element_t<Self>>;
 
-class storage_array_base {
+template <class T, class Tag>
+class element_access {
 public:
-    template <class Self>
-    Self::allocator_type get_allocator(this Self const& self) noexcept {
-        return typename Self::allocator_type(access::storage_of(self).allocator);
-    }
+    using value_type = std::remove_const_t<T>;
+    using tag_type = Tag;
+    using size_type = std::size_t;
+    using difference_type = std::ptrdiff_t;
+    using reference = T&;
+    using const_reference = T const&;
+    using pointer = T*;
+    using const_pointer = T const*;
+    using iterator = T*;
+    using const_iterator = T const*;
+    using reverse_iterator = std::reverse_iterator<iterator>;
+    using const_reverse_iterator = std::reverse_iterator<const_iterator>;
 
     template <class Self>
     self_element_t<Self>& operator[](this Self&& self, std::size_t index) noexcept {
@@ -366,7 +606,10 @@ public:
 
     template <class Self>
     self_element_t<Self>& at(this Self&& self, std::size_t index) {
-        return self.data()[access::storage_of(self).template check_index<self_value_t<Self>>(index)];
+        if (index >= self.size()) {
+            throw std::out_of_range("bq::flexarray: index out of range");
+        }
+        return self.data()[index];
     }
 
     template <class Self>
@@ -380,28 +623,13 @@ public:
     }
 
     template <class Self>
-    self_element_t<Self>* data(this Self&& self) noexcept {
-        return access::storage_of(self).template data<self_element_t<Self>>();
-    }
-
-    template <class Self>
-    std::size_t size(this Self const& self) noexcept {
-        return access::storage_of(self).template size<self_value_t<Self>>();
-    }
-
-    template <class Self>
     std::size_t size_bytes(this Self const& self) noexcept {
         return self.size() * sizeof(self_value_t<Self>);
     }
 
     template <class Self>
     bool empty(this Self const& self) noexcept {
-        return access::storage_of(self).bytes == 0;
-    }
-
-    template <class Self>
-    std::size_t max_size(this Self const& self) noexcept {
-        return access::storage_of(self).template max_size<self_value_t<Self>>();
+        return self.size() == 0;
     }
 
     template <class Self>
@@ -442,6 +670,30 @@ public:
     template <class Self>
     std::reverse_iterator<self_const_iterator_t<Self>> crend(this Self const& self) noexcept {
         return std::reverse_iterator(self.cbegin());
+    }
+};
+
+template <class T, class Tag>
+class storage_array_base : public element_access<T, Tag> {
+public:
+    template <class Self>
+    Self::allocator_type get_allocator(this Self const& self) noexcept {
+        return typename Self::allocator_type(access::storage_of(self).allocator());
+    }
+
+    template <class Self>
+    self_element_t<Self>* data(this Self&& self) noexcept {
+        return access::storage_of(self).template data<self_element_t<Self>>();
+    }
+
+    template <class Self>
+    std::size_t size(this Self const& self) noexcept {
+        return access::storage_of(self).template size<self_value_t<Self>>();
+    }
+
+    template <class Self>
+    std::size_t max_size(this Self const& self) noexcept {
+        return access::storage_of(self).template max_size<self_value_t<Self>>();
     }
 
     template <writable_self Self>
@@ -497,41 +749,27 @@ concept comparable_elements =
 template <class T, class Tag = void, class Allocator = aligned_allocator<T>>
     requires detail::flexarray::element<T> && type_agnostic_allocator<Allocator> &&
              std::same_as<typename Allocator::value_type, T>
-class flexarray : public detail::flexarray::storage_array_base {
+class flexarray : public detail::flexarray::storage_array_base<T, Tag> {
     using byte_allocator = std::allocator_traits<Allocator>::template rebind_alloc<std::byte>;
-    using byte_traits = std::allocator_traits<byte_allocator>;
     using storage_type = detail::flexarray::storage<byte_allocator>;
 
     friend detail::flexarray::access;
 
 public:
-    using value_type = T;
-    using tag_type = Tag;
     using allocator_type = Allocator;
-    using size_type = std::size_t;
-    using difference_type = std::ptrdiff_t;
-    using reference = T&;
-    using const_reference = T const&;
-    using pointer = T*;
-    using const_pointer = T const*;
-    using iterator = T*;
-    using const_iterator = T const*;
-    using reverse_iterator = std::reverse_iterator<iterator>;
-    using const_reverse_iterator = std::reverse_iterator<const_iterator>;
 
     flexarray() = default;
 
-    explicit flexarray(Allocator const& allocator) noexcept
-        : storage_{.allocator = byte_allocator(allocator)} {}
+    explicit flexarray(Allocator const& allocator) noexcept : storage_(byte_allocator(allocator)) {}
 
-    explicit flexarray(size_type count, Allocator const& allocator = Allocator())
+    explicit flexarray(std::size_t count, Allocator const& allocator = Allocator())
         : flexarray(allocator) {
-        resize(count);
+        this->resize(count);
     }
 
-    flexarray(size_type count, T const& value, Allocator const& allocator = Allocator())
+    flexarray(std::size_t count, T const& value, Allocator const& allocator = Allocator())
         : flexarray(count, allocator) {
-        std::fill_n(data(), count, value);
+        std::fill_n(this->data(), count, value);
     }
 
     flexarray(flexarray const& other)
@@ -540,124 +778,56 @@ public:
 
     flexarray(flexarray const& other, std::type_identity_t<Allocator> const& allocator)
         : flexarray(allocator) {
-        copy_from(other.storage_);
+        storage_.template copy_from<T>(other.storage_);
     }
 
-    flexarray(flexarray&& other) noexcept : storage_{.allocator = std::move(other.storage_.allocator)} {
-        storage_.take(other.storage_);
-    }
+    flexarray(flexarray&& other) noexcept = default;
 
     flexarray(flexarray&& other, std::type_identity_t<Allocator> const& allocator)
         : flexarray(allocator) {
-        if (storage_.allocator == other.storage_.allocator) {
-            storage_.take(other.storage_);
-        } else {
-            copy_from(other.storage_);
-        }
+        storage_.template take_or_copy<T>(other.storage_);
     }
 
     template <detail::flexarray::source_range<T, Tag> R>
     flexarray(std::from_range_t, R&& range, Allocator const& allocator = Allocator())
         : flexarray(allocator) {
-        assign_range(std::forward<R>(range));
+        this->assign_range(std::forward<R>(range));
     }
 
-    ~flexarray() { storage_.release(); }
-
     flexarray& operator=(flexarray const& other) {
-        copy_assign_storage(other.storage_);
+        storage_.template copy_assign<T>(other.storage_);
         return *this;
     }
 
-    flexarray& operator=(flexarray&& other) noexcept(transfers_from<storage_type>) {
-        move_assign_storage(other.storage_);
+    flexarray&
+    operator=(flexarray&& other) noexcept(storage_type::template transfers_from<storage_type>) {
+        storage_.template move_assign<T>(other.storage_);
         return *this;
     }
 
     template <class U, class SourceTag, class SourceAllocator>
         requires std::same_as<T, std::byte>
     void assign_storage(flexarray<U, SourceTag, SourceAllocator> const& source) {
-        copy_assign_storage(detail::flexarray::access::storage_of(source));
+        storage_.template copy_assign<T>(detail::flexarray::access::storage_of(source));
     }
 
     template <class U, class SourceTag, class SourceAllocator>
         requires std::same_as<T, std::byte>
     void assign_storage(flexarray<U, SourceTag, SourceAllocator>&& source) noexcept(
-        transfers_from<detail::flexarray::storage_for<SourceAllocator>>) {
-        move_assign_storage(detail::flexarray::access::storage_of(source));
+        storage_type::template transfers_from<detail::flexarray::storage_for<SourceAllocator>>) {
+        storage_.template move_assign<T>(detail::flexarray::access::storage_of(source));
     }
 
-    void swap(flexarray& other) noexcept {
-        using std::swap;
-        swap(storage_.handle, other.storage_.handle);
-        swap(storage_.bytes, other.storage_.bytes);
-        if constexpr (byte_traits::propagate_on_container_swap::value) {
-            swap(storage_.allocator, other.storage_.allocator);
-        }
-    }
+    void swap(flexarray& other) noexcept { storage_.swap(other.storage_); }
 
     friend void swap(flexarray& a, flexarray& b) noexcept { a.swap(b); }
 
 private:
-    flexarray(detail::flexarray::adopt_t, storage_type& source) noexcept
-        : storage_{.allocator = source.allocator} {
-        storage_.take(source);
-    }
+    flexarray(detail::flexarray::adopt_t, storage_type&& extracted) noexcept
+        : storage_(std::move(extracted)) {}
 
     storage_type& storage() noexcept { return storage_; }
     storage_type const& storage() const noexcept { return storage_; }
-
-    template <class Source>
-    static constexpr bool transfers_from =
-        std::same_as<Source, storage_type> &&
-        (byte_traits::propagate_on_container_move_assignment::value ||
-         byte_traits::is_always_equal::value);
-
-    template <class Source>
-    bool is_own_storage(Source const& source) const noexcept {
-        return static_cast<void const*>(&source) == static_cast<void const*>(&storage_);
-    }
-
-    template <class Source>
-    void copy_from(Source const& source) {
-        storage_.template assign_elements<T>(source.address(), source.template size<T>());
-    }
-
-    template <class Source>
-    void copy_assign_storage(Source const& source) {
-        if (is_own_storage(source)) {
-            return;
-        }
-        if constexpr (std::same_as<Source, storage_type> &&
-                      byte_traits::propagate_on_container_copy_assignment::value) {
-            if (storage_.allocator != source.allocator) {
-                storage_type staged{.allocator = source.allocator};
-                staged.template assign_elements<T>(source.address(), source.template size<T>());
-                storage_.take_with_allocator(staged);
-                return;
-            }
-            copy_from(source);
-            storage_.allocator = source.allocator;
-        } else {
-            copy_from(source);
-        }
-    }
-
-    template <class Source>
-    void move_assign_storage(Source& source) noexcept(transfers_from<Source>) {
-        if (is_own_storage(source)) {
-            return;
-        }
-        if constexpr (!std::same_as<Source, storage_type>) {
-            copy_from(source);
-        } else if constexpr (byte_traits::propagate_on_container_move_assignment::value) {
-            storage_.take_with_allocator(source);
-        } else if (byte_traits::is_always_equal::value || storage_.allocator == source.allocator) {
-            storage_.take(source);
-        } else {
-            copy_from(source);
-        }
-    }
 
     storage_type storage_;
 };
@@ -666,7 +836,7 @@ template <class T, class Tag = void, class Allocator = aligned_allocator<std::re
     requires detail::flexarray::element<std::remove_const_t<T>> &&
              type_agnostic_allocator<Allocator> &&
              std::same_as<typename Allocator::value_type, std::remove_const_t<T>>
-class flexarray_ref : public detail::flexarray::storage_array_base {
+class flexarray_ref : public detail::flexarray::storage_array_base<T, Tag> {
     using byte_allocator = std::allocator_traits<Allocator>::template rebind_alloc<std::byte>;
     using storage_type =
         std::conditional_t<std::is_const_v<T>, detail::flexarray::storage<byte_allocator> const,
@@ -677,19 +847,7 @@ class flexarray_ref : public detail::flexarray::storage_array_base {
 
 public:
     using element_type = T;
-    using value_type = std::remove_const_t<T>;
-    using tag_type = Tag;
     using allocator_type = Allocator;
-    using size_type = std::size_t;
-    using difference_type = std::ptrdiff_t;
-    using reference = T&;
-    using const_reference = T const&;
-    using pointer = T*;
-    using const_pointer = T const*;
-    using iterator = T*;
-    using const_iterator = T const*;
-    using reverse_iterator = std::reverse_iterator<iterator>;
-    using const_reverse_iterator = std::reverse_iterator<const_iterator>;
 
     flexarray_ref(owner_type& owner) noexcept
         : storage_(&detail::flexarray::access::storage_of(owner)) {}
@@ -707,14 +865,14 @@ public:
     flexarray_ref& operator=(owner_type const&&) = delete;
 
     template <class U>
-        requires std::is_const_v<T> && std::same_as<U, value_type>
+        requires std::is_const_v<T> && std::same_as<U, std::remove_const_t<T>>
     flexarray_ref(flexarray_ref<U, Tag, Allocator> other) noexcept
         : storage_(&detail::flexarray::access::storage_of(other)) {}
 
     owner_type extract() const noexcept
         requires(!std::is_const_v<T>)
     {
-        storage_->template start_element_lifetimes<value_type>();
+        storage_->template start_element_lifetimes<T>();
         return detail::flexarray::access::adopt<owner_type>(*storage_);
     }
 
@@ -728,25 +886,13 @@ private:
 
 template <class T, class Tag = void>
     requires detail::flexarray::element<std::remove_const_t<T>>
-class flexarray_view {
+class flexarray_view : public detail::flexarray::element_access<T, Tag> {
 public:
     using element_type = T;
-    using value_type = std::remove_const_t<T>;
-    using tag_type = Tag;
-    using size_type = std::size_t;
-    using difference_type = std::ptrdiff_t;
-    using reference = T&;
-    using const_reference = T const&;
-    using pointer = T*;
-    using const_pointer = T const*;
-    using iterator = T*;
-    using const_iterator = T const*;
-    using reverse_iterator = std::reverse_iterator<iterator>;
-    using const_reverse_iterator = std::reverse_iterator<const_iterator>;
 
     flexarray_view() = default;
 
-    explicit flexarray_view(T* data, size_type count) noexcept : data_(data), size_(count) {}
+    explicit flexarray_view(T* data, std::size_t count) noexcept : data_(data), size_(count) {}
 
     template <detail::flexarray::borrowable_range<T, Tag> R>
         requires(!std::same_as<std::remove_cvref_t<R>, flexarray_view>) &&
@@ -761,45 +907,25 @@ public:
     flexarray_view(Source&& source) noexcept : data_(source.data()), size_(source.size()) {}
 
     T* data() const noexcept { return data_; }
-    size_type size() const noexcept { return size_; }
-    size_type size_bytes() const noexcept { return size_ * sizeof(T); }
-    bool empty() const noexcept { return size_ == 0; }
+    std::size_t size() const noexcept { return size_; }
 
-    reference operator[](size_type index) const noexcept { return data_[index]; }
+    flexarray_view first(std::size_t count) const noexcept { return flexarray_view(data_, count); }
 
-    reference at(size_type index) const {
-        if (index >= size_) {
-            throw std::out_of_range("bq::flexarray_view: index out of range");
-        }
-        return data_[index];
-    }
-
-    reference front() const noexcept { return data_[0]; }
-    reference back() const noexcept { return data_[size_ - 1]; }
-
-    flexarray_view first(size_type count) const noexcept { return flexarray_view(data_, count); }
-
-    flexarray_view last(size_type count) const noexcept {
+    flexarray_view last(std::size_t count) const noexcept {
         return flexarray_view(data_ + (size_ - count), count);
     }
 
-    flexarray_view subspan(size_type offset, size_type count = std::dynamic_extent) const noexcept {
+    flexarray_view subspan(std::size_t offset,
+                           std::size_t count = std::dynamic_extent) const noexcept {
         return flexarray_view(data_ + offset, count == std::dynamic_extent ? size_ - offset : count);
     }
 
-    iterator begin() const noexcept { return data_; }
-    iterator end() const noexcept { return data_ + size_; }
-    const_iterator cbegin() const noexcept { return begin(); }
-    const_iterator cend() const noexcept { return end(); }
-    reverse_iterator rbegin() const noexcept { return reverse_iterator(end()); }
-    reverse_iterator rend() const noexcept { return reverse_iterator(begin()); }
-    const_reverse_iterator crbegin() const noexcept { return const_reverse_iterator(cend()); }
-    const_reverse_iterator crend() const noexcept { return const_reverse_iterator(cbegin()); }
-
 private:
     T* data_ = nullptr;
-    size_type size_ = 0;
+    std::size_t size_ = 0;
 };
+
+static_assert(sizeof(flexarray_view<int>) == sizeof(int*) + sizeof(std::size_t));
 
 namespace detail::flexarray {
 
@@ -864,10 +990,10 @@ bool aligned_for(void const* data) noexcept {
 }
 
 template <class U>
-std::expected<std::size_t, flexarray_cast_failure> retyped_count(void const* data,
-                                                                std::size_t bytes) noexcept {
+std::expected<std::size_t, flexarray_cast_failure> retyped_count(bool aligned,
+                                                                 std::size_t bytes) noexcept {
     auto count = retyped_size<U>(bytes);
-    if (count && *count != 0 && !aligned_for<U>(data)) {
+    if (count && *count != 0 && !aligned) {
         return std::unexpected(flexarray_cast_failure{flexarray_cast_errc::insufficient_alignment});
     }
     return count;
@@ -919,7 +1045,7 @@ concept copy_cast =
 template <class Source>
 std::size_t byte_size(Source& source) noexcept {
     if constexpr (has_storage<Source>) {
-        return access::storage_of(source).bytes;
+        return access::storage_of(source).bytes();
     } else {
         return source.size_bytes();
     }
@@ -930,10 +1056,11 @@ template <class Target, class Source>
 std::expected<Target, flexarray_cast_failure> checked_cast(Source&& source) {
     using U = Target::value_type;
     auto& storage = access::storage_of(source);
-    return retyped_count<U>(storage.address(), byte_size(source)).transform([&](std::size_t) {
-        storage.template start_element_lifetimes<U>();
-        return access::adopt<Target>(storage);
-    });
+    return retyped_count<U>(storage.template keeps_alignment_for<U>(), byte_size(source))
+        .transform([&](std::size_t) {
+            storage.template start_element_lifetimes<U>();
+            return access::adopt<Target>(storage);
+        });
 }
 
 template <class Source>
@@ -948,7 +1075,7 @@ auto* borrowed_address(Source& source) noexcept {
 template <class Target, class Source>
 Target::allocator_type cast_allocator(Source& source) {
     if constexpr (shares_storage<Target, Source&>) {
-        return typename Target::allocator_type(access::storage_of(source).allocator);
+        return typename Target::allocator_type(access::storage_of(source).allocator());
     } else {
         return {};
     }
@@ -971,7 +1098,8 @@ template <class Target, class Source>
     requires ref_cast<Target, Source>
 std::expected<Target, flexarray_cast_failure> checked_cast(Source&& source) {
     auto& storage = access::storage_of(source);
-    return retyped_count<typename Target::value_type>(storage.address(), byte_size(source))
+    using U = Target::value_type;
+    return retyped_count<U>(storage.template keeps_alignment_for<U>(), byte_size(source))
         .transform([&](std::size_t) { return access::bind<Target>(storage); });
 }
 
@@ -980,9 +1108,8 @@ template <class Target, class Source>
 std::expected<Target, flexarray_cast_failure> checked_cast(Source&& source) {
     using U = Target::element_type;
     auto* data = borrowed_address(source);
-    return retyped_count<U>(data, byte_size(source)).transform([&](std::size_t count) {
-        return Target(retyped_data<U>(data, count), count);
-    });
+    return retyped_count<U>(aligned_for<U>(data), byte_size(source))
+        .transform([&](std::size_t count) { return Target(retyped_data<U>(data, count), count); });
 }
 
 } // namespace detail::flexarray

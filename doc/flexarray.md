@@ -9,9 +9,10 @@ casts that retag or retype them.
 ```cpp
 struct position;
 
-bq::flexarray<float, position> positions(3, 0.0f);       // 64-byte aligned storage
+bq::flexarray<float, position> positions(3, 0.0f);       // fits inline, no allocation
 bq::flexarray_view<float, position> view = positions;    // borrows the elements
-positions.resize(5);                                     // keeps 3 elements, 2 uninitialized
+positions.resize(5);                                     // 64-byte aligned heap storage;
+                                                         // keeps 3 elements, 2 uninitialized
 
 bq::flexarray_ref<float, position> ref = positions;      // refers to the owner
 ref.resize(2);                                           // resizes positions
@@ -40,8 +41,9 @@ the view expose `element_type`. Forward iterators are raw pointers; reverse iter
 
 `Allocator` must satisfy `bq::type_agnostic_allocator` (see [allocator.md](allocator.md)) with
 `value_type` equal to `T`. `std::allocator` and `std::pmr::polymorphic_allocator` are rejected.
-Alignment comes from the allocator: 64 bytes by default, so over-aligned elements need an
-explicitly stronger allocator, for example `bq::aligned_allocator<T, 128>`.
+Alignment of heap storage comes from the allocator: 64 bytes by default, so over-aligned elements
+need an explicitly stronger allocator, for example `bq::aligned_allocator<T, 128>`. Short arrays
+are stored inline, with only the owner object's alignment (see Inline storage).
 
 ## Supported elements
 
@@ -77,13 +79,15 @@ explicitly.
   `assign_storage(owner)` (see below).
 
 There is no capacity, `reserve`, append or `push_back`. Storage holds exactly `size()`
-elements.
+elements, either inline in the owner object or in one allocation of exactly `size_bytes()`
+bytes (see Inline storage).
 
 - An empty owner holds no allocation and never calls the allocator. `allocate(0)` is never
   called.
 - `resize(n)` keeps the first `min(n, size())` elements. New elements are uninitialized.
-  `resize(n, value)` sets the new elements to `value`. A size change allocates new storage, also
-  when it shrinks. A same-size resize keeps the storage. `resize(0)` releases the storage.
+  `resize(n, value)` sets the new elements to `value`. A size change replaces the storage, also
+  when it shrinks: it allocates unless the new size fits inline. A same-size resize keeps the
+  storage. `resize(0)` releases the storage.
 - `assign(n, value)` and `assign_range(range)` replace the contents and keep the storage when
   the size does not change. `clear()` releases the storage.
 - A count above `max_size()` throws `std::length_error` before any allocation and before any
@@ -96,6 +100,40 @@ elements.
   objects of the ref's element type (see Lifetimes).
 - `assign_range` requires that the range does not refer to the owner's own elements, except for
   a matching-element span (below).
+
+### Inline storage
+
+The owner object has a small inline buffer that overlaps its heap handle and byte count, as a
+short string does in a string object. An array that fits in it allocates nothing. An array that
+does not fit allocates from the allocator as described above, with the allocator's exact byte
+extent and alignment. There is no interface to query or change this; storage is selected by size
+alone.
+
+- The buffer holds the bytes that the object has beside its byte count: 15 bytes for a raw
+  pointer handle on a 64-bit platform, so `bq::flexarray<T>` stays two words. Wider fancy-pointer
+  handles give a larger buffer.
+- The buffer starts at an address aligned to `alignof` of the owner (8 on 64-bit platforms). An
+  element type fits when `size() * sizeof(T)` fits in the buffer and `alignof(T)` is at most
+  that alignment. Otherwise it always allocates. The owner is never over-aligned to make room.
+- Inline storage does not have the allocator's alignment. Casts check it (see Checks and
+  failures).
+- `data()` is `nullptr` only when the owner is empty. A non-empty inline array's `data()` points
+  into the owner object.
+- A change between inline and heap storage is a reallocation: it invalidates views and element
+  pointers, as a heap reallocation does. It does not affect refs. Growth out of the buffer leaves
+  the owner unchanged if the allocation or the element writes throw. A shrink into the buffer
+  copies the elements first and then releases the heap allocation.
+- Copy and move of an inline array copy the bytes and do not call the allocator. A moved-from
+  inline owner is empty. The allocator rules below are otherwise unchanged.
+
+Iterators are raw pointers. A range-based loop, or a loop over a cached `data()` and `size()`,
+selects the storage once. Use these loops in hot code while the owner is not structurally
+modified.
+
+An indexed loop such as `for (i = 0; i < a.size(); ++i) a[i]...` decodes the size and selects the
+storage on every call to `size()` and `operator[]`. The compiler can move this work out of the
+loop, but this is not guaranteed. It depends on the compiler, the element type and the stores in
+the loop.
 
 ### Span assignment
 
@@ -160,21 +198,22 @@ single-pass ranges are rejected. Elements are converted one by one, as with any 
 | Copy and move assignment, `swap` | Standard propagation traits |
 
 - Move construction, and moves to an equal allocator, transfer the allocation without copying
-  elements and leave the source empty.
+  elements and leave the source empty. An inline source moves its bytes and makes no allocator
+  call.
 - A move to an unequal allocator (allocator-extended move, or move assignment that does not
-  propagate) allocates and copies. On success the source is valid with unspecified contents. If
-  the allocation fails, both owners are unchanged.
+  propagate) copies, and allocates unless the elements fit inline. On success the source is valid
+  with unspecified contents. If the allocation fails, both owners are unchanged.
 - Copy assignment keeps the destination allocator unless
   `propagate_on_container_copy_assignment` is true. Then the destination adopts the source
   allocator and releases its old storage through its old allocator.
 - `swap` exchanges allocators only when `propagate_on_container_swap` is true. Otherwise the
   allocators must compare equal; swapping unequal allocators is undefined behavior and is not
   checked.
-- `swap` is `noexcept` for every allocator. Without propagation it exchanges only the handle and
-  the byte count. With propagation it also swaps the allocators, which the allocator requirements
-  forbid to throw. This is stronger than the `noexcept(propagate_on_container_swap ||
-  is_always_equal)` of standard containers, whose weaker form only permits a throwing check of the
-  equal-allocator precondition.
+- `swap` is `noexcept` for every allocator and never allocates. Without propagation it exchanges
+  only the storage: the heap handle and byte count, or the inline bytes. With propagation it also
+  swaps the allocators, which the allocator requirements forbid to throw. This is stronger than
+  the `noexcept(propagate_on_container_swap || is_always_equal)` of standard containers, whose
+  weaker form only permits a throwing check of the equal-allocator precondition.
 - Self-move assignment leaves the owner valid.
 - Uses-allocator construction works, including from `std::pmr::polymorphic_allocator` through
   the conversion defined by `<bq/allocator.hpp>`. A `std::pmr::vector<bq::pmr::flexarray<T>>`
@@ -184,8 +223,9 @@ single-pass ranges are rejected. Elements are converted one by one, as with any 
 
 The owner keeps the allocator's own handle, so fancy-pointer allocators work. The handle that
 `allocate` returned is used for deallocation, with the same byte extent and alignment. For raw
-pointers, an owner is a pointer, a byte count and the (possibly empty) allocator, so a
-`bq::flexarray<T>` is two words.
+pointers, an owner is a pointer and a byte count, overlapped by the inline buffer, and the
+(possibly empty) allocator, so a `bq::flexarray<T>` is two words and a `bq::pmr::flexarray<T>` is
+three.
 
 ## Ref
 
@@ -205,7 +245,8 @@ Use `flexarray_cast` for a ref with another element type or tag.
   owner operations. The owner keeps its allocator.
 - Extraction: `ref.extract()` returns a `flexarray<std::remove_const_t<T>, Tag, A>` that holds
   the owner's allocation and a copy of its allocator (for PMR, the same resource). The owner is
-  left empty with its allocator. No allocation and no element copy occur. The ref stays bound to
+  left empty with its allocator. No allocation and no element copy occur; inline elements move
+  their bytes into the result. The ref stays bound to
   the now-empty owner. The name follows `std::flat_map::extract` and Boost's
   `extract_sequence`; it is not `move()`, because `std::move(ref)` only copies the handle.
 
@@ -232,8 +273,9 @@ because these operations change the owner, not the handle. `cbegin`, `cend`, `cr
 A `flexarray_ref<T const, Tag>` gives read-only elements and cannot resize, assign, fill, clear
 or extract. Unlike `const` on the handle, this survives copies.
 
-A ref is one pointer to the owner's allocation storage. It does not allocate, it uses no virtual
-dispatch, and it does not reinterpret the owner object as another type. Mutation through a ref
+A ref is one pointer to the owner's storage, not to its elements, so it stays usable when the
+storage changes between inline and heap. It does not allocate, it uses no virtual dispatch, and it
+does not reinterpret the owner object as another type. Mutation through a ref
 writes the owner's own storage, so the owner sees it also in optimized builds. Refs are contiguous,
 sized and borrowed ranges.
 
@@ -287,7 +329,14 @@ sources because they do not own storage.
 An operation that releases or replaces an owner's storage (a size change, `clear`, a move out of
 the owner, an assignment that reallocates, destruction), directly or through a ref, invalidates the
 views of its elements.
-After `swap`, views refer to the elements now held by the other owner.
+
+`swap` invalidates views and element pointers into inline storage. The inline bytes move to the
+other object, and the old addresses then hold the other owner's contents. Reacquire views of
+inline storage after a swap.
+
+Views and element pointers into heap storage stay valid after `swap`. They refer to the elements
+now held by the other owner. This is also true when the other owner was inline. Refs stay bound
+to their own owners.
 
 ## Tags
 
@@ -340,7 +389,15 @@ numeric conversion, and it does no endianness conversion.
 
 The cast checks that the byte count of the source is a multiple of `sizeof(U)`. A borrowed result
 or an ownership transfer also checks that the storage address is aligned for `U`. An owning copy
-allocates its own suitably aligned storage, so it does not check the source address. On failure,
+allocates its own suitably aligned storage, so it does not check the source address.
+
+Inline storage only has the owner object's alignment. A view checks the actual address. A ref or
+an ownership transfer of inline storage requires `alignof(U)` to be at most the owner's
+alignment, because an extraction or a transfer moves the inline bytes into another owner object.
+Heap storage keeps the allocator's alignment, so these checks pass for it as before. With the
+default layout on a 64-bit platform, an element type with alignment above 8 is at least 16 bytes.
+It never fits inline, so a whole-array cast of inline storage cannot fail on alignment. A subview
+at an offset can fail. On failure,
 the cast throws `bq::flexarray_cast_error` (derived from `std::runtime_error`). Its `reason()` is a
 `bq::flexarray_cast_errc`: `incompatible_size` or `insufficient_alignment`. A failed check never
 changes the source. An empty borrowed result needs no alignment, so the cast succeeds. Its
@@ -364,7 +421,8 @@ resource, whereas PMR copy construction selects the default resource.
 
 - An lvalue owning cast always allocates and copies, also when it keeps the source resource.
 - A non-const rvalue owner with a compatible allocator transfers its allocation: no allocation
-  and no element copy. The source is left empty with its allocator. The result releases the
+  and no element copy. Inline storage moves its bytes into the result. The source is left empty
+  with its allocator. The result releases the
   allocation through its own allocator, with the original handle and byte extent.
 - An rvalue owner with an incompatible allocator is copied. On success the source is valid; its
   contents and size are unspecified.
