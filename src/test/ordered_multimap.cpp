@@ -305,32 +305,74 @@ BOOST_AUTO_TEST_CASE(duplicates_are_kept_and_found) {
     BOOST_TEST(!map.contains("z"));
 }
 
-BOOST_AUTO_TEST_CASE(references_and_iterators_stay_valid) {
+BOOST_AUTO_TEST_CASE(references_stay_valid_until_the_element_is_erased) {
     auto map = numbered<multimap>(10);
     auto& fifth = map[5];
-    auto fifth_it = map.begin() + 5;
-    auto last_it = map.begin() + 9;
+    auto* const fifth_address = &fifth;
 
     for (int i = 0; i < 100; ++i) {
         map.emplace(map.begin() + i % 3, "new" + std::to_string(i), -i);
     }
-    BOOST_TEST(&*fifth_it == &fifth);
+    BOOST_TEST(&*map.find("5") == fifth_address);
     BOOST_TEST(fifth.first == "5");
-    BOOST_TEST(std::next(fifth_it)->first == "6");
-    BOOST_TEST(std::prev(last_it)->first == "8");
-    BOOST_TEST(&*map.find("5") == &fifth);
 
-    map.erase(std::prev(fifth_it));
+    map.erase(map.find("4"));
     map.erase("new3");
     map.erase(map.begin(), map.begin() + 10);
-    BOOST_TEST(&*fifth_it == &fifth);
-    BOOST_TEST(std::prev(fifth_it)->first == "3");
-    BOOST_TEST((fifth_it - map.begin() == static_cast<std::ptrdiff_t>(map.size() - 5)));
+    BOOST_TEST(&*map.find("5") == fifth_address);
+
+    map.reserve(map.capacity() * 4);
+    BOOST_TEST(&*map.find("5") == fifth_address);
+    map.shrink_to_fit();
+    BOOST_TEST(&*map.find("5") == fifth_address);
+    BOOST_TEST(fifth.second == 5);
 
     auto moved = std::move(map);
-    BOOST_TEST(&*moved.find("5") == &fifth);
-    BOOST_TEST(std::next(fifth_it)->first == "6");
+    BOOST_TEST(&*moved.find("5") == fifth_address);
     BOOST_TEST(map.empty());
+}
+
+BOOST_AUTO_TEST_CASE(iterators_before_an_insert_position_survive_an_insert_without_reallocation) {
+    for (int const size : {3, 40}) {
+        auto map = numbered<small_multimap<4>>(size);
+        map.reserve(map.size() + 10);
+        auto const first = map.begin();
+        auto const second = map.begin() + 1;
+        for (int i = 0; i < 10; ++i) {
+            map.emplace(map.begin() + 2, "new" + std::to_string(i), -i);
+        }
+        BOOST_TEST(first->first == "0");
+        BOOST_TEST(second->first == "1");
+        BOOST_TEST((first == map.begin()));
+        BOOST_TEST((second - first == 1));
+        BOOST_TEST(map[2].first == "new9");
+    }
+}
+
+BOOST_AUTO_TEST_CASE(iterators_before_an_erase_point_survive_erase) {
+    for (int const size : {6, 40}) {
+        auto map = numbered<small_multimap<4>>(size);
+        auto const first = map.begin();
+        auto const second = map.begin() + 1;
+        map.erase(map.begin() + 2);
+        map.erase(map.begin() + 2, map.begin() + 4);
+        BOOST_TEST(first->first == "0");
+        BOOST_TEST(second->first == "1");
+        BOOST_TEST(map[2].first == "5");
+        BOOST_TEST((second - map.begin() == 1));
+    }
+}
+
+BOOST_AUTO_TEST_CASE(empty_container_begin_equals_end) {
+    multimap map;
+    multimap const& const_map = map;
+    BOOST_TEST((map.begin() == map.end()));
+    BOOST_TEST((const_map.begin() == const_map.end()));
+    BOOST_TEST((map.end() - map.begin() == 0));
+    BOOST_TEST((map.rbegin() == map.rend()));
+    BOOST_TEST(std::ranges::distance(map) == 0);
+    map.reserve(4);
+    BOOST_TEST((map.begin() == map.end()));
 }
 
 BOOST_AUTO_TEST_CASE(lookup_agrees_below_and_above_threshold) {
@@ -367,6 +409,26 @@ BOOST_AUTO_TEST_CASE(key_iterators_convert_explicitly_to_positional_iterators) {
              ++it) {
             BOOST_TEST(&*map_type::const_iterator(it) == &*it);
         }
+    }
+}
+
+BOOST_AUTO_TEST_CASE(converted_key_iterators_support_positional_arithmetic_with_and_without_index) {
+    for (int const size : {3, 12}) {
+        auto map = numbered<small_multimap<4>>(size);
+        map.emplace_back("1", 100);
+        auto const matches = map.equal_range("1");
+        for (auto it = matches.begin(); it != matches.end(); ++it) {
+            small_multimap<4>::iterator const position(it);
+            auto const index = position - map.begin();
+            BOOST_TEST(&map[static_cast<std::size_t>(index)] == &*it);
+            BOOST_TEST((map.begin() + index == position));
+            BOOST_TEST((position + 1 - 1 == position));
+            BOOST_TEST((position < map.end()));
+            BOOST_TEST((std::next(position) == map.begin() + index + 1));
+        }
+        BOOST_TEST((map.find("1") == map.begin() + 1 || map.find("1") == std::prev(map.end())));
+        BOOST_TEST((map.find_nth("1", -1) == std::prev(map.end())));
+        BOOST_TEST((map.find("missing") == map.end()));
     }
 }
 
@@ -510,7 +572,10 @@ BOOST_AUTO_TEST_CASE(rekey_keeps_the_element_in_place) {
     for (int count : {5, 40}) {
         auto map = numbered<multimap>(count);
         auto& third = map[3];
-        map.rekey(map.begin() + 3, "1");
+        auto const position = map.begin() + 3;
+        map.rekey(position, "1");
+        BOOST_TEST(&*position == &third);
+        BOOST_TEST((position - map.begin() == 3));
         BOOST_TEST(&map[3] == &third);
         BOOST_TEST(third.first == "1");
         BOOST_TEST(third.second == 3);

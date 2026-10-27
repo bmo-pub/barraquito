@@ -64,10 +64,20 @@ For a `bq::tree` with `ordered_multimap` children, use `bq::assoc_tree` (see `do
 
 ## Stability
 
-Iterators and references to an element stay valid until that element is erased: inserting,
-erasing, `rekey`, `reserve` and moving the container do not move elements. Only the `end()` iterator
-may change on insert, erase, `reserve`, `shrink_to_fit`, swap and move. `rekey` keeps the element at
-the same address.
+References and pointers to an element stay valid until that element is erased: inserting,
+erasing, `rekey`, `reserve`, `shrink_to_fit` and moving the container do not move elements.
+`rekey` keeps the element at the same address.
+
+Positional iterators follow the `std::vector` rules:
+
+- An insert without reallocation keeps the iterators before the insert position. An insert
+  reallocates when `size() == capacity()` before the insert.
+- An insert with reallocation invalidates all iterators.
+- An erase keeps the iterators before the first erased element.
+- `reserve` and `shrink_to_fit` that reallocate invalidate all iterators.
+- Every insert and erase invalidates `end()`.
+- `rekey` keeps all iterators valid. Swap and move with equal or propagating allocators also keep
+  all iterators valid; the iterators then refer to the other container.
 
 A move with an unequal allocator that does not propagate (an allocator-extended move, or move
 assignment) moves each element into a new node instead: iterators and references into the source
@@ -75,7 +85,8 @@ are invalidated, and the source is left valid but unspecified.
 
 Key iterators are a lookup result, not a position: a range returned by `equal_range` is valid only
 until the container is next modified, moved or swapped. To keep an element across such a change,
-convert its key iterator to a positional iterator first.
+keep a reference to it. Or convert its key iterator to a positional iterator first; the
+positional iterator then follows the rules above.
 
 ## Lookup cost and the index
 

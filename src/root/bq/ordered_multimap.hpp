@@ -146,9 +146,9 @@ public:
         template <bool>
         friend class basic_iterator;
 
-        node_base* node_ = nullptr;
+        slot* slot_ = nullptr;
 
-        explicit basic_iterator(node_base* base) noexcept : node_(base) {}
+        explicit basic_iterator(slot* position) noexcept : slot_(position) {}
 
     public:
         using iterator_concept = std::random_access_iterator_tag;
@@ -162,14 +162,14 @@ public:
 
         template <bool OtherConst>
             requires(Const && !OtherConst)
-        basic_iterator(basic_iterator<OtherConst> other) noexcept : node_(other.node_) {}
+        basic_iterator(basic_iterator<OtherConst> other) noexcept : slot_(other.slot_) {}
 
         template <bool OtherConst>
             requires(Const || !OtherConst)
         explicit basic_iterator(basic_key_iterator<OtherConst> match) noexcept
-            : node_(match.node_) {}
+            : slot_(match.node_->position) {}
 
-        reference operator*() const noexcept { return as_node(node_)->value; }
+        reference operator*() const noexcept { return as_node(slot_->node)->value; }
 
         pointer operator->() const noexcept { return std::addressof(**this); }
 
@@ -184,7 +184,7 @@ public:
         basic_iterator operator--(int) noexcept { return std::exchange(*this, *this - 1); }
 
         basic_iterator& operator+=(difference_type n) noexcept {
-            node_ = (node_->position + n)->node;
+            slot_ += n;
             return *this;
         }
 
@@ -204,16 +204,16 @@ public:
 
         friend difference_type operator-(basic_iterator const& lhs,
                                          basic_iterator const& rhs) noexcept {
-            return lhs.node_->position - rhs.node_->position;
+            return lhs.slot_ - rhs.slot_;
         }
 
         friend bool operator==(basic_iterator const& lhs, basic_iterator const& rhs) noexcept {
-            return lhs.node_ == rhs.node_;
+            return lhs.slot_ == rhs.slot_;
         }
 
         friend std::strong_ordering operator<=>(basic_iterator const& lhs,
                                                 basic_iterator const& rhs) noexcept {
-            return std::compare_three_way{}(lhs.node_->position, rhs.node_->position);
+            return std::compare_three_way{}(lhs.slot_, rhs.slot_);
         }
     };
 
@@ -372,17 +372,13 @@ public:
 
     [[nodiscard]] key_equal key_eq() const { return key_eq_; }
 
-    [[nodiscard]] iterator begin() noexcept {
-        return iterator(positions_ ? positions_->node : &empty_end.end);
-    }
+    [[nodiscard]] iterator begin() noexcept { return iterator(begin_slot()); }
 
-    [[nodiscard]] const_iterator begin() const noexcept {
-        return const_iterator(positions_ ? positions_->node : &empty_end.end);
-    }
+    [[nodiscard]] const_iterator begin() const noexcept { return const_iterator(begin_slot()); }
 
-    [[nodiscard]] iterator end() noexcept { return iterator(end_node()); }
+    [[nodiscard]] iterator end() noexcept { return iterator(end_slot()); }
 
-    [[nodiscard]] const_iterator end() const noexcept { return const_iterator(end_node()); }
+    [[nodiscard]] const_iterator end() const noexcept { return const_iterator(end_slot()); }
 
     [[nodiscard]] const_iterator cbegin() const noexcept { return begin(); }
 
@@ -548,11 +544,11 @@ public:
     iterator erase(const_iterator pos) noexcept { return erase(pos, std::next(pos)); }
 
     iterator erase(const_iterator first, const_iterator last) noexcept {
-        if (first == last) {
-            return iterator(first.node_);
+        slot* const from = first.slot_;
+        slot* const to = last.slot_;
+        if (from == to) {
+            return iterator(from);
         }
-        slot* const from = first.node_->position;
-        slot* const to = last.node_->position;
         for (slot* s = from; s != to; ++s) {
             node* const n = as_node(s->node);
             unlink(n);
@@ -560,7 +556,7 @@ public:
         }
         slot* const new_end = std::copy(to, header_.position + 1, from);
         renumber(from, new_end);
-        return iterator(from->node);
+        return iterator(from);
     }
 
     size_type erase(key_type const& key) { return erase_key(key); }
@@ -576,7 +572,7 @@ public:
     std::conditional_t<UniqueKeys, bool, void> rekey(const_iterator pos, K&& key)
         requires std::is_nothrow_move_constructible_v<Key> && std::constructible_from<Key, K&&>
     {
-        node* const n = as_node(pos.node_);
+        node* const n = as_node(pos.slot_->node);
         Key fresh = std::make_obj_using_allocator<Key>(allocator_, std::forward<K>(key));
         std::size_t const hash = hash_(std::as_const(fresh));
         if constexpr (UniqueKeys) {
@@ -693,12 +689,12 @@ public:
     }
 
 private:
-    node_base* end_node() const noexcept {
-        return positions_ ? const_cast<node_base*>(&header_) : &empty_end.end;
-    }
+    slot* begin_slot() const noexcept { return positions_ ? positions_ : &empty_end.position; }
+
+    slot* end_slot() const noexcept { return positions_ ? header_.position : &empty_end.position; }
 
     size_type index_of(const_iterator pos) const noexcept {
-        return positions_ ? static_cast<size_type>(pos.node_->position - positions_) : 0;
+        return positions_ ? static_cast<size_type>(pos.slot_ - positions_) : 0;
     }
 
     void check_position(size_type n) const {
@@ -917,7 +913,7 @@ private:
         first->node = n;
         renumber(first, last);
         link(n);
-        return iterator(n);
+        return iterator(first);
     }
 
     insert_result finish_insert(size_type at, node* n, std::size_t hash) {
@@ -948,7 +944,7 @@ private:
             std::size_t const hash = hash_(std::as_const(key));
             if constexpr (UniqueKeys) {
                 if (node* const found = find_node(key, hash)) {
-                    return {iterator(found), false};
+                    return {iterator(found->position), false};
                 }
             }
             node* const n = create_entry(std::forward<K>(key), std::forward<Args>(args)...);
@@ -1066,42 +1062,42 @@ private:
     }
 
     template <class K>
-    node_base* find_impl(K const& key) const {
+    slot* find_impl(K const& key) const {
         node* const found = find_node(key, hash_(key));
-        return found ? found : end_node();
+        return found ? found->position : end_slot();
     }
 
     template <class K>
-    node_base* find_nth_impl(K const& key, difference_type index) const {
+    slot* find_nth_impl(K const& key, difference_type index) const {
         std::size_t const hash = hash_(key);
         if (index_ && (index == 0 || index == -1)) {
             node* best = find_node(key, hash);
             if (!best) {
-                return end_node();
+                return end_slot();
             }
             for (node* n = next_match(best); n; n = next_match(n)) {
                 if (index == 0 ? n->position < best->position : best->position < n->position) {
                     best = n;
                 }
             }
-            return best;
+            return best->position;
         }
         if (index >= 0) {
             for (slot* s = positions_; s != header_.position; ++s) {
                 node* const n = as_node(s->node);
                 if (matches(*n, hash, key) && index-- == 0) {
-                    return n;
+                    return s;
                 }
             }
         } else {
             for (slot* s = header_.position; s != positions_;) {
                 node* const n = as_node((--s)->node);
                 if (matches(*n, hash, key) && ++index == 0) {
-                    return n;
+                    return s;
                 }
             }
         }
-        return end_node();
+        return end_slot();
     }
 
     template <class It, class K>
