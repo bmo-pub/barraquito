@@ -15,8 +15,9 @@ config.children()["server"].children().try_emplace("port", "8080");
 ```
 
 `Children` is any template taking the child type. Templates whose remaining parameters have
-defaults (`std::vector`, `std::list`, `std::forward_list`) can be passed directly; anything else
-needs an alias such as `dict` above.
+defaults (`std::vector`, [`bq::compact_vector`](compact_vector.md), `std::list`,
+`std::forward_list`) can be passed directly; anything else needs an alias such as `dict` above.
+`bq::compact_vector` makes every Tree at least one word smaller than `std::vector` does.
 
 Resolve, create and erase a **Descendant** at a **Path** with `at`, `find`, `[]` and `erase`
 (see `path.md`):
@@ -199,6 +200,7 @@ At each pair of Trees being merged:
 | Children | Works |
 |---|---|
 | `std::vector`, `std::list`, `std::forward_list` | yes (guaranteed) |
+| `bq::compact_vector` (see [`compact_vector.md`](compact_vector.md)) | yes (guaranteed) |
 | `std::map`, `std::set`, unordered containers | yes (works on libstdc++, libc++) |
 | Boost.Container (`vector`, `deque`, `map`, `flat_map`, …) | yes (documented by Boost) |
 | `bq::ordered_multimap`, `bq::ordered_map` (see `ordered_multimap.md`, `doc.md`) | yes (guaranteed) |

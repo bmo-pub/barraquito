@@ -1,3 +1,4 @@
+#include <bq/compact_vector.hpp>
 #include <bq/doc.hpp>
 #include <bq/ordered_multimap.hpp>
 #include <bq/tree.hpp>
@@ -23,11 +24,13 @@
 
 namespace {
 
+using bq::test::compact_list_tree;
 using bq::test::config_tree;
 using bq::test::copies_during;
 using bq::test::counted_key;
 using bq::test::fails_with;
 using bq::test::list_tree;
+using bq::test::list_trees;
 using bq::test::make_counted_sample;
 using bq::test::make_list_sample;
 using bq::test::make_map_sample;
@@ -155,6 +158,7 @@ struct throwing_move_assignment {
 using fragile_trees =
     std::tuple<bq::assoc_tree<std::string, fragile>, bq::tree<fragile, string_ordered_map>,
                bq::tree<fragile, bq::test::string_map>, bq::tree<fragile, string_hash_map>>;
+using fragile_lists = std::tuple<bq::tree<fragile>, bq::tree<fragile, bq::compact_vector>>;
 
 template <class Tree, class Path>
 concept subscriptable = requires(Tree&& tree, Path const& p) { std::forward<Tree>(tree)[p]; };
@@ -210,6 +214,10 @@ static_assert(modifiable<list_tree, bq::append_segment<>>);
 static_assert(modifiable<list_tree, bq::prepend_segment<>>);
 static_assert(!modifiable<list_tree, bq::append_segment<char const*>>);
 static_assert(!modifiable<list_tree, bq::path<bq::append_segment<>, bq::prepend_segment<int>>>);
+static_assert(subscriptable<compact_list_tree&, bq::nth_segment>);
+static_assert(modifiable<compact_list_tree, bq::append_segment<>>);
+static_assert(modifiable<compact_list_tree, bq::prepend_segment<>>);
+static_assert(erasable<compact_list_tree&, bq::nth_segment>);
 
 static_assert(erasable<list_tree&, bq::nth_segment>);
 static_assert(erasable<config_tree&, bq::path<bq::any_segment<char const*>, bq::nth_segment>>);
@@ -257,8 +265,8 @@ static_assert(!resolvable<list_tree, bq::path<bq::nth_segment, bq::prepend_segme
 
 BOOST_AUTO_TEST_SUITE(modification)
 
-BOOST_AUTO_TEST_CASE(subscript_reaches_an_existing_descendant) {
-    auto root = make_list_sample();
+BOOST_AUTO_TEST_CASE_TEMPLATE(subscript_reaches_an_existing_descendant, Tree, list_trees) {
+    auto root = make_list_sample<Tree>();
     BOOST_TEST(&root[bq::nth(1) / bq::nth(-1)] == &root.children()[1].children()[1]);
     auto map_root = make_map_sample();
     BOOST_TEST(&map_root[bq::any("net") / bq::single("timeout")] ==
@@ -266,22 +274,23 @@ BOOST_AUTO_TEST_CASE(subscript_reaches_an_existing_descendant) {
     BOOST_TEST(map_root.children().size() == 2u);
 }
 
-BOOST_AUTO_TEST_CASE(subscript_follows_the_value_category_of_the_tree) {
-    auto root = make_list_sample();
-    static_assert(std::is_same_v<decltype(root[bq::nth(0)]), list_tree&>);
-    static_assert(std::is_same_v<decltype(std::move(root)[bq::nth(0)]), list_tree&&>);
-    auto const moved = make_list_sample()[bq::nth(1)];
+BOOST_AUTO_TEST_CASE_TEMPLATE(subscript_follows_the_value_category_of_the_tree, Tree, list_trees) {
+    auto root = make_list_sample<Tree>();
+    static_assert(std::is_same_v<decltype(root[bq::nth(0)]), Tree&>);
+    static_assert(std::is_same_v<decltype(std::move(root)[bq::nth(0)]), Tree&&>);
+    auto const moved = make_list_sample<Tree>()[bq::nth(1)];
     BOOST_TEST(moved.payload() == 2);
     BOOST_TEST(moved.children().size() == 2u);
 }
 
-BOOST_AUTO_TEST_CASE(subscript_with_empty_path_selects_the_tree_and_creates_nothing) {
-    auto root = make_list_sample();
+BOOST_AUTO_TEST_CASE_TEMPLATE(subscript_with_empty_path_selects_the_tree_and_creates_nothing, Tree,
+                              list_trees) {
+    auto root = make_list_sample<Tree>();
     BOOST_TEST(&root[bq::self] == &root);
     BOOST_TEST(&root[bq::nth(1) / bq::self] == &root.children()[1]);
-    BOOST_TEST((root == make_list_sample()));
-    static_assert(std::is_same_v<decltype(std::move(root)[bq::self]), list_tree&&>);
-    static_assert(!subscriptable<list_tree const&, bq::path<>>);
+    BOOST_TEST((root == make_list_sample<Tree>()));
+    static_assert(std::is_same_v<decltype(std::move(root)[bq::self]), Tree&&>);
+    static_assert(!subscriptable<Tree const&, bq::path<>>);
 
     bq::tree<no_default> fixed(no_default(1));
     BOOST_TEST(&fixed[bq::self] == &fixed);
@@ -289,16 +298,17 @@ BOOST_AUTO_TEST_CASE(subscript_with_empty_path_selects_the_tree_and_creates_noth
     static_assert(!subscriptable<bq::tree<no_default>&, bq::path<bq::nth_segment>>);
 }
 
-BOOST_AUTO_TEST_CASE(subscript_never_creates_for_nth) {
-    auto root = make_list_sample();
+BOOST_AUTO_TEST_CASE_TEMPLATE(subscript_never_creates_for_nth, Tree, list_trees) {
+    auto root = make_list_sample<Tree>();
     BOOST_TEST(fails_with([&] { root[bq::nth(3)]; }, 0, bq::resolution_errc::out_of_range));
     BOOST_TEST(
         fails_with([&] { root[bq::nth(1) / bq::nth(-3)]; }, 1, bq::resolution_errc::out_of_range));
-    BOOST_TEST((root == make_list_sample()));
+    BOOST_TEST((root == make_list_sample<Tree>()));
 }
 
-BOOST_AUTO_TEST_CASE(nth_selects_in_children_with_0_1_and_several_entries) {
-    list_tree root(0, {list_tree(1, {list_tree(11)}), list_tree(2)});
+BOOST_AUTO_TEST_CASE_TEMPLATE(nth_selects_in_children_with_0_1_and_several_entries, Tree,
+                              list_trees) {
+    Tree root(0, {Tree(1, {Tree(11)}), Tree(2)});
     auto const original = root;
     BOOST_TEST(&root[bq::nth(0) / bq::nth(0)] == &root.children()[0].children()[0]);
     BOOST_TEST(&root[bq::nth(0) / bq::nth(-1)] == &root.children()[0].children()[0]);
@@ -413,9 +423,9 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(assigning_through_subscript_creates_or_replaces, T
     BOOST_TEST(root.children().size() == 2u);
 }
 
-BOOST_AUTO_TEST_CASE(assigning_through_subscript_replaces_a_list_child) {
-    auto root = make_list_sample();
-    root[bq::nth(1)] = list_tree(9);
+BOOST_AUTO_TEST_CASE_TEMPLATE(assigning_through_subscript_replaces_a_list_child, Tree, list_trees) {
+    auto root = make_list_sample<Tree>();
+    root[bq::nth(1)] = Tree(9);
     BOOST_TEST(root.at(bq::nth(1)).payload() == 9);
     BOOST_TEST(root.at(bq::nth(1)).children().empty());
     BOOST_TEST(root.children().size() == 3u);
@@ -460,8 +470,9 @@ BOOST_AUTO_TEST_CASE(prepend_with_an_existing_key_throws_exists_on_an_ordered_ma
     BOOST_TEST(root.children().front().first == "dns");
 }
 
-BOOST_AUTO_TEST_CASE(keyless_append_and_prepend_add_a_child_to_a_sequence) {
-    auto root = make_list_sample();
+BOOST_AUTO_TEST_CASE_TEMPLATE(keyless_append_and_prepend_add_a_child_to_a_sequence, Tree,
+                              list_trees) {
+    auto root = make_list_sample<Tree>();
     auto& last = root[bq::append()];
     BOOST_TEST(&root.children().back() == &last);
     auto& first = root[bq::prepend()];
@@ -511,8 +522,8 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(a_throwing_payload_keeps_the_entries_created_befor
     BOOST_TEST(root[bq::any("net") / bq::append("a") / bq::any("b")].children().empty());
 }
 
-BOOST_AUTO_TEST_CASE(a_throwing_payload_keeps_the_entries_created_before_it_in_a_list_tree) {
-    using fragile_list = bq::tree<fragile>;
+BOOST_AUTO_TEST_CASE_TEMPLATE(a_throwing_payload_keeps_the_entries_created_before_it_in_a_list_tree,
+                              fragile_list, fragile_lists) {
     fragile_list list(fragile(0), {fragile_list(fragile(1))});
     fragile::constructions_left = 1;
     BOOST_CHECK_THROW((list[bq::nth(0) / bq::prepend() / bq::append()]), std::runtime_error);
@@ -581,8 +592,9 @@ BOOST_AUTO_TEST_CASE(prepend_into_node_based_children_does_not_move_existing_ent
     BOOST_TEST(second.payload().value == 2);
 }
 
-BOOST_AUTO_TEST_CASE(erase_removes_the_entry_selected_by_the_last_segment) {
-    auto root = make_list_sample();
+BOOST_AUTO_TEST_CASE_TEMPLATE(erase_removes_the_entry_selected_by_the_last_segment, Tree,
+                              list_trees) {
+    auto root = make_list_sample<Tree>();
     BOOST_TEST(root.erase(bq::nth(1) / bq::nth(0)));
     BOOST_TEST(root.at(bq::nth(1)).children().size() == 1u);
     BOOST_TEST(root.at(bq::nth(1) / bq::nth(0)).payload() == 22);
@@ -591,14 +603,15 @@ BOOST_AUTO_TEST_CASE(erase_removes_the_entry_selected_by_the_last_segment) {
     BOOST_TEST(root.at(bq::nth(-1)).payload() == 2);
 }
 
-BOOST_AUTO_TEST_CASE(erase_after_composing_with_empty_path_erases_the_selected_entry) {
-    auto root = make_list_sample();
+BOOST_AUTO_TEST_CASE_TEMPLATE(erase_after_composing_with_empty_path_erases_the_selected_entry, Tree,
+                              list_trees) {
+    auto root = make_list_sample<Tree>();
     BOOST_TEST(root.erase(bq::nth(1) / bq::self / bq::nth(0) / bq::self));
     BOOST_TEST(root.at(bq::nth(1)).children().size() == 1u);
     BOOST_TEST(root.at(bq::nth(1) / bq::nth(0)).payload() == 22);
     BOOST_TEST(!root.erase(bq::self / bq::nth(5)));
-    static_assert(!erasable<list_tree&, bq::path<>>);
-    static_assert(!erasable<list_tree&, decltype(bq::self / bq::self)>);
+    static_assert(!erasable<Tree&, bq::path<>>);
+    static_assert(!erasable<Tree&, decltype(bq::self / bq::self)>);
     static_assert(!erasable<config_tree&, decltype(bq::self)>);
 }
 

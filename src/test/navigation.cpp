@@ -30,6 +30,7 @@ using bq::test::counted_key;
 using bq::test::counted_tree;
 using bq::test::fails_with;
 using bq::test::list_tree;
+using bq::test::list_trees;
 using bq::test::make_counted_sample;
 using bq::test::make_list_sample;
 using bq::test::make_map_sample;
@@ -168,6 +169,8 @@ static_assert(!findable_with_fallback<list_tree, bq::nth_segment>);
 static_assert(!findable_with_fallback<list_tree const, bq::nth_segment>);
 
 static_assert(resolvable<list_tree, bq::nth_segment>);
+static_assert(resolvable<bq::test::compact_list_tree, bq::nth_segment>);
+static_assert(findable<bq::test::compact_list_tree const&, bq::nth_segment>);
 static_assert(!resolvable<list_tree, bq::any_segment<int>>);
 static_assert(!resolvable<list_tree, bq::path<bq::nth_segment, bq::single_segment<int>>>);
 static_assert(resolvable<map_tree const,
@@ -233,20 +236,21 @@ transfers transfers_during(auto action) {
 
 BOOST_AUTO_TEST_SUITE(navigation)
 
-BOOST_AUTO_TEST_CASE(nth_resolves_a_child_by_position) {
-    auto root = make_list_sample();
+BOOST_AUTO_TEST_CASE_TEMPLATE(nth_resolves_a_child_by_position, Tree, list_trees) {
+    auto root = make_list_sample<Tree>();
     BOOST_TEST(root.at(bq::nth(1)).payload() == 2);
     BOOST_TEST(&root.at(bq::nth(0)) == &root.children()[0]);
 }
 
-BOOST_AUTO_TEST_CASE(a_path_resolves_one_segment_per_level) {
-    auto root = make_list_sample();
+BOOST_AUTO_TEST_CASE_TEMPLATE(a_path_resolves_one_segment_per_level, Tree, list_trees) {
+    auto root = make_list_sample<Tree>();
     BOOST_TEST(root.at(bq::nth(1) / bq::nth(0)).payload() == 21);
     BOOST_TEST(root.at(bq::nth(-2) / bq::nth(-1)).payload() == 22);
 }
 
-BOOST_AUTO_TEST_CASE(an_index_outside_the_children_throws_out_of_range_at_its_depth) {
-    auto root = make_list_sample();
+BOOST_AUTO_TEST_CASE_TEMPLATE(an_index_outside_the_children_throws_out_of_range_at_its_depth, Tree,
+                              list_trees) {
+    auto root = make_list_sample<Tree>();
     BOOST_TEST(
         fails_with([&] { (void)root.at(bq::nth(3)); }, 0, bq::resolution_errc::out_of_range));
     BOOST_TEST(
@@ -257,8 +261,9 @@ BOOST_AUTO_TEST_CASE(an_index_outside_the_children_throws_out_of_range_at_its_de
                           bq::resolution_errc::out_of_range));
 }
 
-BOOST_AUTO_TEST_CASE(empty_path_resolves_to_the_tree_where_resolution_starts) {
-    auto root = make_list_sample();
+BOOST_AUTO_TEST_CASE_TEMPLATE(empty_path_resolves_to_the_tree_where_resolution_starts, Tree,
+                              list_trees) {
+    auto root = make_list_sample<Tree>();
     auto const& const_root = root;
     BOOST_TEST(&root.at(bq::self) == &root);
     BOOST_TEST(&const_root.at(bq::self) == &root);
@@ -267,38 +272,39 @@ BOOST_AUTO_TEST_CASE(empty_path_resolves_to_the_tree_where_resolution_starts) {
     BOOST_TEST(root.at(bq::self / bq::nth(1) / bq::self / bq::nth(0)).payload() == 21);
 }
 
-BOOST_AUTO_TEST_CASE(find_returns_a_null_pointer_on_a_miss_by_default) {
-    auto root = make_list_sample();
-    static_assert(std::is_same_v<decltype(root.find(bq::nth(0))), list_tree*>);
+BOOST_AUTO_TEST_CASE_TEMPLATE(find_returns_a_null_pointer_on_a_miss_by_default, Tree, list_trees) {
+    auto root = make_list_sample<Tree>();
+    static_assert(std::is_same_v<decltype(root.find(bq::nth(0))), Tree*>);
     BOOST_TEST(root.find(bq::nth(7)) == nullptr);
     BOOST_TEST(root.find(bq::nth(1) / bq::nth(5)) == nullptr);
     BOOST_TEST(root.find(bq::nth(1) / bq::nth(0)) == &root.children()[1].children()[0]);
 }
 
-BOOST_AUTO_TEST_CASE(a_fallback_is_returned_on_a_miss_instead_of_throwing) {
-    auto root = make_list_sample();
-    list_tree fallback(-1);
+BOOST_AUTO_TEST_CASE_TEMPLATE(a_fallback_is_returned_on_a_miss_instead_of_throwing, Tree,
+                              list_trees) {
+    auto root = make_list_sample<Tree>();
+    Tree fallback(-1);
     BOOST_TEST(root.find(bq::nth(7), nullptr) == nullptr);
     BOOST_TEST(root.find(bq::nth(7), &fallback) == &fallback);
     BOOST_TEST(root.find(bq::nth(1) / bq::nth(1), &fallback) == &root.children()[1].children()[1]);
 }
 
-BOOST_AUTO_TEST_CASE(constness_follows_the_tree) {
-    auto const root = make_list_sample();
-    list_tree const const_fallback(-1);
-    static_assert(std::is_same_v<decltype(root.at(bq::nth(0))), list_tree const&>);
-    static_assert(std::is_same_v<decltype(root.find(bq::nth(0), nullptr)), list_tree const*>);
-    static_assert(std::is_same_v<decltype(root.find(bq::nth(0))), list_tree const*>);
-    static_assert(std::is_same_v<decltype(make_list_sample().at(bq::nth(0))), list_tree&&>);
-    static_assert(std::is_same_v<decltype(std::move(root).at(bq::nth(0))), list_tree const&&>);
+BOOST_AUTO_TEST_CASE_TEMPLATE(constness_follows_the_tree, Tree, list_trees) {
+    auto const root = make_list_sample<Tree>();
+    Tree const const_fallback(-1);
+    static_assert(std::is_same_v<decltype(root.at(bq::nth(0))), Tree const&>);
+    static_assert(std::is_same_v<decltype(root.find(bq::nth(0), nullptr)), Tree const*>);
+    static_assert(std::is_same_v<decltype(root.find(bq::nth(0))), Tree const*>);
+    static_assert(std::is_same_v<decltype(make_list_sample<Tree>().at(bq::nth(0))), Tree&&>);
+    static_assert(std::is_same_v<decltype(std::move(root).at(bq::nth(0))), Tree const&&>);
     BOOST_TEST(root.at(bq::nth(2)).payload() == 3);
     BOOST_TEST(root.find(bq::nth(7), &const_fallback) == &const_fallback);
     BOOST_TEST(root.find(bq::nth(-1), nullptr) == &root.children().back());
     BOOST_TEST(root.find(bq::nth(7)) == nullptr);
 }
 
-BOOST_AUTO_TEST_CASE(a_descendant_of_a_temporary_tree_is_moved_out) {
-    auto const moved = make_list_sample().at(bq::nth(1));
+BOOST_AUTO_TEST_CASE_TEMPLATE(a_descendant_of_a_temporary_tree_is_moved_out, Tree, list_trees) {
+    auto const moved = make_list_sample<Tree>().at(bq::nth(1));
     BOOST_TEST(moved.payload() == 2);
     BOOST_TEST(moved.children().size() == 2u);
 }

@@ -2,6 +2,7 @@
 
 #include <bq/allocator.hpp>
 #include <bq/codec.hpp>
+#include <bq/compact_vector.hpp>
 #include <bq/doc.hpp>
 #include <bq/flexarray.hpp>
 #include <bq/tree.hpp>
@@ -16,6 +17,7 @@
 #include <new>
 #include <optional>
 #include <string>
+#include <tuple>
 #include <vector>
 
 namespace bq::test {
@@ -173,9 +175,12 @@ struct no_default {
 };
 
 using list_tree = bq::tree<int>;
+using compact_list_tree = bq::tree<int, bq::compact_vector>;
+using list_trees = std::tuple<list_tree, compact_list_tree>;
 
-inline list_tree make_list_sample() {
-    return list_tree(0, {list_tree(1), list_tree(2, {list_tree(21), list_tree(22)}), list_tree(3)});
+template <class Tree = list_tree>
+Tree make_list_sample() {
+    return Tree(0, {Tree(1), Tree(2, {Tree(21), Tree(22)}), Tree(3)});
 }
 
 template <class T>

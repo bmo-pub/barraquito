@@ -1,3 +1,4 @@
+#include <bq/compact_vector.hpp>
 #include <bq/tree.hpp>
 
 #include "support.hpp"
@@ -29,11 +30,14 @@ template <class T>
 using pmr_vector = std::pmr::vector<T>;
 
 template <class T>
+using pmr_compact_vector = bq::compact_vector<T, std::pmr::polymorphic_allocator<T>>;
+
+template <class T>
 using pmr_map = std::pmr::map<std::pmr::string, T>;
 
-using inline_trees = std::tuple<bq::tree<int, std::vector>, bq::tree<int, std::list>,
-                                bq::tree<int, std::forward_list>, bq::tree<int, string_map>,
-                                bq::tree<int, string_hash_map>>;
+using inline_trees = std::tuple<bq::tree<int, std::vector>, bq::tree<int, bq::compact_vector>,
+                                bq::tree<int, std::list>, bq::tree<int, std::forward_list>,
+                                bq::tree<int, string_map>, bq::tree<int, string_hash_map>>;
 
 template <class Payload>
 concept valid_payload = requires { typename bq::tree<Payload>; };
@@ -61,6 +65,10 @@ static_assert(
 
 static_assert(std::uses_allocator_v<bq::tree<std::pmr::string, pmr_vector>,
                                     std::pmr::polymorphic_allocator<>>);
+static_assert(std::uses_allocator_v<bq::tree<std::pmr::string, pmr_compact_vector>,
+                                    std::pmr::polymorphic_allocator<>>);
+static_assert(
+    !std::uses_allocator_v<bq::tree<int, bq::compact_vector>, std::pmr::polymorphic_allocator<>>);
 static_assert(!std::uses_allocator_v<bq::tree<int>, std::pmr::polymorphic_allocator<>>);
 
 template <class Tree>
@@ -173,18 +181,35 @@ BOOST_AUTO_TEST_CASE(empty_payload_takes_no_space) {
     BOOST_TEST(sizeof(bq::tree<std::monostate>) == sizeof(std::vector<int>));
 }
 
+BOOST_AUTO_TEST_CASE(compact_vector_children_take_at_least_one_word_less) {
+    BOOST_TEST(sizeof(bq::tree<std::monostate, bq::compact_vector>) <=
+               sizeof(bq::tree<std::monostate>) - sizeof(void*));
+    BOOST_TEST(sizeof(bq::tree<std::monostate, bq::compact_vector>) == 2 * sizeof(void*));
+}
+
+BOOST_AUTO_TEST_CASE(compact_vector_children_nest_in_braced_initialization) {
+    using compact_tree = bq::tree<int, bq::compact_vector>;
+    compact_tree tree{1, {compact_tree{2}, compact_tree{3, {compact_tree{4}}}}};
+    BOOST_TEST(tree.children().size() == 2u);
+    BOOST_TEST(tree.children()[1].children()[0].payload() == 4);
+}
+
 BOOST_AUTO_TEST_SUITE_END()
 
 BOOST_AUTO_TEST_SUITE(tree_allocator)
 
-using pmr_tree = bq::tree<std::pmr::string, pmr_vector>;
+using pmr_sequence_trees = std::tuple<bq::tree<std::pmr::string, pmr_vector>,
+                                      bq::tree<std::pmr::string, pmr_compact_vector>>;
+using pmr_int_trees = std::tuple<bq::tree<int, pmr_vector>, bq::tree<int, pmr_compact_vector>>;
 using pmr_map_tree = bq::tree<std::pmr::string, pmr_map>;
 
-BOOST_AUTO_TEST_CASE(memory_resource_reaches_every_child_and_payload) {
+BOOST_AUTO_TEST_CASE_TEMPLATE(memory_resource_reaches_every_child_and_payload, pmr_tree,
+                              pmr_sequence_trees) {
     bq::test::counting_resource arena;
     pmr_tree root(&arena);
     root.children().emplace_back(bq::test::long_text('a').c_str());
-    root.children().emplace_back(bq::test::long_text('b').c_str(), pmr_tree::children_type{});
+    root.children().emplace_back(bq::test::long_text('b').c_str(),
+                                 typename pmr_tree::children_type{});
     auto& child = root.children()[0];
     child.children().emplace_back();
 
@@ -209,7 +234,7 @@ BOOST_AUTO_TEST_CASE(memory_resource_reaches_map_children) {
     BOOST_TEST(grandchild.payload().get_allocator().resource() == &arena);
 }
 
-BOOST_AUTO_TEST_CASE(plain_copy_uses_default_resource) {
+BOOST_AUTO_TEST_CASE_TEMPLATE(plain_copy_uses_default_resource, pmr_tree, pmr_sequence_trees) {
     bq::test::counting_resource arena;
     pmr_tree root(&arena);
     root.children().emplace_back(bq::test::long_text('a').c_str());
@@ -219,7 +244,8 @@ BOOST_AUTO_TEST_CASE(plain_copy_uses_default_resource) {
     BOOST_TEST(copy.get_allocator().resource() == std::pmr::get_default_resource());
 }
 
-BOOST_AUTO_TEST_CASE(allocator_extended_copy_uses_given_resource) {
+BOOST_AUTO_TEST_CASE_TEMPLATE(allocator_extended_copy_uses_given_resource, pmr_tree,
+                              pmr_sequence_trees) {
     bq::test::counting_resource arena;
     bq::test::counting_resource other;
     pmr_tree root(&arena);
@@ -231,7 +257,8 @@ BOOST_AUTO_TEST_CASE(allocator_extended_copy_uses_given_resource) {
     BOOST_TEST(copy.children()[0].payload().get_allocator().resource() == &other);
 }
 
-BOOST_AUTO_TEST_CASE(allocator_extended_move_steals_when_resources_match) {
+BOOST_AUTO_TEST_CASE_TEMPLATE(allocator_extended_move_steals_when_resources_match, pmr_tree,
+                              pmr_sequence_trees) {
     bq::test::counting_resource arena;
     pmr_tree root(&arena);
     root.children().emplace_back(bq::test::long_text('a').c_str());
@@ -243,7 +270,8 @@ BOOST_AUTO_TEST_CASE(allocator_extended_move_steals_when_resources_match) {
     BOOST_TEST(moved.children()[0].payload().data() == payload_buffer);
 }
 
-BOOST_AUTO_TEST_CASE(allocator_extended_move_copies_when_resources_differ) {
+BOOST_AUTO_TEST_CASE_TEMPLATE(allocator_extended_move_copies_when_resources_differ, pmr_tree,
+                              pmr_sequence_trees) {
     bq::test::counting_resource arena;
     bq::test::counting_resource other;
     pmr_tree root(&arena);
@@ -255,15 +283,17 @@ BOOST_AUTO_TEST_CASE(allocator_extended_move_copies_when_resources_differ) {
     BOOST_TEST(moved.children()[0].payload().get_allocator().resource() == &other);
 }
 
-BOOST_AUTO_TEST_CASE(payload_without_allocator_is_left_alone) {
+BOOST_AUTO_TEST_CASE_TEMPLATE(payload_without_allocator_is_left_alone, int_pmr_tree,
+                              pmr_int_trees) {
     bq::test::counting_resource arena;
-    bq::tree<int, pmr_vector> root(5, &arena);
+    int_pmr_tree root(5, &arena);
     root.children().emplace_back(6);
     BOOST_TEST(root.children()[0].payload() == 6);
     BOOST_TEST(root.children()[0].get_allocator().resource() == &arena);
 }
 
-BOOST_AUTO_TEST_CASE(arena_is_released_when_tree_is_destroyed) {
+BOOST_AUTO_TEST_CASE_TEMPLATE(arena_is_released_when_tree_is_destroyed, pmr_tree,
+                              pmr_sequence_trees) {
     bq::test::counting_resource arena;
     {
         pmr_tree root(&arena);
