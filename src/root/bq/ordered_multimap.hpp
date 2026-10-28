@@ -1,5 +1,6 @@
 #pragma once
 
+#include <bq/compact_vector.hpp>
 #include <bq/detail/config.hpp>
 
 #include <boost/intrusive/unordered_set.hpp>
@@ -22,28 +23,44 @@
 
 namespace bq {
 
+template <class C>
+concept order_container =
+    requires {
+        typename C::allocator_type;
+        typename C::value_type;
+    } && std::constructible_from<C, typename C::allocator_type const&> &&
+    std::is_nothrow_move_constructible_v<C> &&
+    requires(C& c, C const& cc, typename C::value_type value, std::size_t count) {
+        { cc.get_allocator() } -> std::convertible_to<typename C::allocator_type>;
+        c.swap(c);
+        { c.data() } -> std::same_as<typename C::value_type*>;
+        { cc.size() } -> std::convertible_to<std::size_t>;
+        { cc.max_size() } -> std::convertible_to<std::size_t>;
+        { cc.empty() } -> std::convertible_to<bool>;
+        { cc.capacity() } -> std::convertible_to<std::size_t>;
+        c.reserve(count);
+        c.shrink_to_fit();
+        c.clear();
+        { c.begin() } -> std::contiguous_iterator;
+        { c.end() } -> std::contiguous_iterator;
+        { cc.begin() } -> std::contiguous_iterator;
+        { cc.end() } -> std::contiguous_iterator;
+        c.insert(cc.begin(), value);
+        c.erase(cc.begin(), cc.end());
+    };
+
 namespace detail::ordered {
 
 struct node_base;
 
-union slot {
-    node_base* node;
-    std::size_t capacity;
-};
+using slot = node_base*;
 
 struct node_base {
     slot* position;
 };
 
-struct empty_sentinel {
-    node_base end;
-    slot position;
-};
-
-inline constinit empty_sentinel empty_end{{&empty_end.position}, {&empty_end.end}};
-
-using index_hook =
-    boost::intrusive::unordered_set_base_hook<boost::intrusive::link_mode<boost::intrusive::normal_link>>;
+using index_hook = boost::intrusive::unordered_set_base_hook<
+    boost::intrusive::link_mode<boost::intrusive::normal_link>>;
 
 template <class Value>
 struct node : node_base, index_hook {
@@ -94,7 +111,7 @@ template <class T>
 concept transparent = requires { typename T::is_transparent; };
 
 template <class Key, class Mapped, class Hash, class KeyEqual, class Allocator,
-          std::size_t IndexThreshold, bool UniqueKeys>
+          template <class, class> class OrderContainer, std::size_t IndexThreshold, bool UniqueKeys>
 class table {
     using alloc_traits = std::allocator_traits<Allocator>;
 
@@ -121,6 +138,12 @@ private:
     using node = detail::ordered::node<value_type>;
     using index_type = hash_index<node>;
     using bucket_type = typename index_type::bucket_type;
+    using order_type = OrderContainer<slot, typename alloc_traits::template rebind_alloc<slot>>;
+
+    static_assert(order_container<order_type>,
+                  "OrderContainer<slot, Allocator> must satisfy bq::order_container");
+    static_assert(std::is_same_v<typename order_type::value_type, slot>,
+                  "OrderContainer<T, Allocator>::value_type must be T");
 
     template <class T>
     using rebound = typename alloc_traits::template rebind_alloc<T>;
@@ -169,7 +192,7 @@ public:
         explicit basic_iterator(basic_key_iterator<OtherConst> match) noexcept
             : slot_(match.node_->position) {}
 
-        reference operator*() const noexcept { return as_node(slot_->node)->value; }
+        reference operator*() const noexcept { return as_node(*slot_)->value; }
 
         pointer operator->() const noexcept { return std::addressof(**this); }
 
@@ -285,11 +308,11 @@ public:
     explicit table(allocator_type const& alloc) noexcept(
         std::is_nothrow_default_constructible_v<Hash> &&
         std::is_nothrow_default_constructible_v<KeyEqual>)
-        : allocator_(alloc) {}
+        : order_(order_allocator(alloc)) {}
 
     explicit table(Hash const& hash, KeyEqual const& equal = KeyEqual(),
                    allocator_type const& alloc = allocator_type())
-        : hash_(hash), key_eq_(equal), allocator_(alloc) {}
+        : hash_(hash), key_eq_(equal), order_(order_allocator(alloc)) {}
 
     template <std::input_iterator It, std::sentinel_for<It> S>
     table(It first, S last, Hash const& hash = Hash(), KeyEqual const& equal = KeyEqual(),
@@ -311,22 +334,24 @@ public:
         : table(init.begin(), init.end(), alloc) {}
 
     table(table const& other)
-        : table(other, alloc_traits::select_on_container_copy_construction(other.allocator_)) {}
+        : table(other, alloc_traits::select_on_container_copy_construction(other.get_allocator())) {
+    }
 
     table(table const& other, std::type_identity_t<allocator_type> const& alloc)
-        : hash_(other.hash_), key_eq_(other.key_eq_), allocator_(alloc) {
+        : hash_(other.hash_), key_eq_(other.key_eq_), order_(order_allocator(alloc)) {
         append_all(other);
     }
 
     table(table&& other) noexcept(std::is_nothrow_copy_constructible_v<Hash> &&
                                   std::is_nothrow_copy_constructible_v<KeyEqual>)
-        : hash_(other.hash_), key_eq_(other.key_eq_), allocator_(std::move(other.allocator_)) {
-        take_storage_from(other);
+        : hash_(other.hash_), key_eq_(other.key_eq_), order_(std::move(other.order_)),
+          index_(std::exchange(other.index_, nullptr)) {
+        renumber_if_relocated();
     }
 
     table(table&& other, std::type_identity_t<allocator_type> const& alloc)
-        : hash_(other.hash_), key_eq_(other.key_eq_), allocator_(alloc) {
-        if (allocator_ == other.allocator_) {
+        : hash_(other.hash_), key_eq_(other.key_eq_), order_(order_allocator(alloc)) {
+        if (get_allocator() == other.get_allocator()) {
             take_storage_from(other);
         } else {
             append_all(std::move(other));
@@ -339,7 +364,7 @@ public:
             return *this;
         }
         using propagate = alloc_traits::propagate_on_container_copy_assignment;
-        table copy(other, propagate::value ? other.allocator_ : allocator_);
+        table copy(other, propagate::value ? other.get_allocator() : get_allocator());
         replace_with<propagate>(copy);
         return *this;
     }
@@ -354,19 +379,21 @@ public:
         if (can_take_nodes_from(other)) {
             replace_with<typename alloc_traits::propagate_on_container_move_assignment>(other);
         } else {
-            table moved(std::move(other), allocator_);
+            table moved(std::move(other), get_allocator());
             replace_with<std::false_type>(moved);
         }
         return *this;
     }
 
     table& operator=(std::initializer_list<value_type> init) {
-        return *this = table(init, hash_, key_eq_, allocator_);
+        return *this = table(init, hash_, key_eq_, get_allocator());
     }
 
-    ~table() { release(); }
+    ~table() { clear(); }
 
-    [[nodiscard]] allocator_type get_allocator() const noexcept { return allocator_; }
+    [[nodiscard]] allocator_type get_allocator() const noexcept {
+        return allocator_type(order_.get_allocator());
+    }
 
     [[nodiscard]] hasher hash_function() const { return hash_; }
 
@@ -400,59 +427,39 @@ public:
 
     [[nodiscard]] const_reverse_iterator crend() const noexcept { return rend(); }
 
-    [[nodiscard]] bool empty() const noexcept { return header_.position == positions_; }
+    [[nodiscard]] bool empty() const noexcept { return order_.empty(); }
 
-    [[nodiscard]] size_type size() const noexcept {
-        return static_cast<size_type>(header_.position - positions_);
-    }
+    [[nodiscard]] size_type size() const noexcept { return order_.size(); }
 
     [[nodiscard]] size_type max_size() const noexcept {
-        rebound<slot> slots(allocator_);
-        return std::min<size_type>(rebound_traits<slot>::max_size(slots) - 2,
-                                   std::numeric_limits<difference_type>::max());
+        return std::min<size_type>(order_.max_size(),
+                                   rebound_traits<node>::max_size(allocator_for<node>()));
     }
 
-    [[nodiscard]] size_type capacity() const noexcept {
-        return positions_ ? positions_[-1].capacity : 0;
-    }
+    [[nodiscard]] size_type capacity() const noexcept { return order_.capacity(); }
 
     void reserve(size_type count) {
-        if (count > capacity()) {
-            if (count > max_size()) {
-                throw std::length_error("bq::ordered_multimap::reserve");
-            }
-            adopt_block(allocate_block(count));
-        }
+        order_.reserve(count);
+        renumber_if_relocated();
     }
 
     void shrink_to_fit() {
-        if (!positions_ || size() == capacity()) {
-            return;
-        }
-        if (empty()) {
-            deallocate_block(positions_);
-            positions_ = nullptr;
-            header_.position = nullptr;
-        } else {
-            adopt_block(allocate_block(size()));
-        }
+        order_.shrink_to_fit();
+        renumber_if_relocated();
     }
 
     void clear() noexcept {
         destroy_index();
         destroy_nodes();
-        if (positions_) {
-            positions_->node = &header_;
-            header_.position = positions_;
-        }
+        order_.clear();
     }
 
     [[nodiscard]] reference operator[](size_type n) noexcept {
-        return as_node(positions_[n].node)->value;
+        return as_node(begin_slot()[n])->value;
     }
 
     [[nodiscard]] const_reference operator[](size_type n) const noexcept {
-        return as_node(positions_[n].node)->value;
+        return as_node(begin_slot()[n])->value;
     }
 
     [[nodiscard]] reference at(size_type n) {
@@ -550,12 +557,12 @@ public:
             return iterator(from);
         }
         for (slot* s = from; s != to; ++s) {
-            node* const n = as_node(s->node);
+            node* const n = as_node(*s);
             unlink(n);
             destroy_node(n);
         }
-        slot* const new_end = std::copy(to, header_.position + 1, from);
-        renumber(from, new_end);
+        order_.erase(order_position(from), order_position(to));
+        renumber(from, end_slot());
         return iterator(from);
     }
 
@@ -572,8 +579,9 @@ public:
     std::conditional_t<UniqueKeys, bool, void> rekey(const_iterator pos, K&& key)
         requires std::is_nothrow_move_constructible_v<Key> && std::constructible_from<Key, K&&>
     {
-        node* const n = as_node(pos.slot_->node);
-        Key fresh = std::make_obj_using_allocator<Key>(allocator_, std::forward<K>(key));
+        node* const n = as_node(*pos.slot_);
+        allocator_type values = get_allocator();
+        Key fresh = std::make_obj_using_allocator<Key>(values, std::forward<K>(key));
         std::size_t const hash = hash_(std::as_const(fresh));
         if constexpr (UniqueKeys) {
             node* const found = find_node(fresh, hash);
@@ -583,7 +591,7 @@ public:
         }
         unlink(n);
         Key* const old = const_cast<Key*>(std::addressof(n->value.first));
-        alloc_traits::destroy(allocator_, old);
+        alloc_traits::destroy(values, old);
         std::construct_at(old, std::move(fresh));
         n->hash = hash;
         link(n);
@@ -670,16 +678,12 @@ public:
 
     void swap(table& other) noexcept(std::is_nothrow_swappable_v<Hash> &&
                                      std::is_nothrow_swappable_v<KeyEqual>) {
-        if constexpr (alloc_traits::propagate_on_container_swap::value) {
-            std::ranges::swap(allocator_, other.allocator_);
-        }
         std::ranges::swap(hash_, other.hash_);
         std::ranges::swap(key_eq_, other.key_eq_);
-        std::ranges::swap(positions_, other.positions_);
-        std::ranges::swap(header_.position, other.header_.position);
+        order_.swap(other.order_);
         std::ranges::swap(index_, other.index_);
-        attach_header();
-        other.attach_header();
+        renumber_if_relocated();
+        other.renumber_if_relocated();
     }
 
     friend void swap(table& lhs, table& rhs) noexcept(noexcept(lhs.swap(rhs))) { lhs.swap(rhs); }
@@ -689,12 +693,26 @@ public:
     }
 
 private:
-    slot* begin_slot() const noexcept { return positions_ ? positions_ : &empty_end.position; }
+    static typename order_type::allocator_type
+    order_allocator(allocator_type const& alloc) noexcept {
+        return typename order_type::allocator_type(alloc);
+    }
 
-    slot* end_slot() const noexcept { return positions_ ? header_.position : &empty_end.position; }
+    template <class T>
+    rebound<T> allocator_for() const noexcept {
+        return rebound<T>(order_.get_allocator());
+    }
+
+    slot* begin_slot() const noexcept { return const_cast<slot*>(std::to_address(order_.data())); }
+
+    slot* end_slot() const noexcept { return begin_slot() + order_.size(); }
+
+    auto order_position(slot const* s) const noexcept {
+        return order_.begin() + (s - begin_slot());
+    }
 
     size_type index_of(const_iterator pos) const noexcept {
-        return positions_ ? static_cast<size_type>(pos.slot_ - positions_) : 0;
+        return static_cast<size_type>(pos.slot_ - begin_slot());
     }
 
     void check_position(size_type n) const {
@@ -707,82 +725,56 @@ private:
         if constexpr (alloc_traits::propagate_on_container_move_assignment::value) {
             return true;
         } else {
-            return allocator_ == other.allocator_;
+            return get_allocator() == other.get_allocator();
         }
     }
 
-    void attach_header() noexcept {
-        if (positions_) {
-            header_.position->node = &header_;
-        }
-    }
-
+    template <class PropagateAllocator = std::false_type>
     void take_storage_from(table& other) noexcept {
-        positions_ = std::exchange(other.positions_, nullptr);
-        header_.position = std::exchange(other.header_.position, nullptr);
+        if constexpr (PropagateAllocator::value) {
+            std::destroy_at(std::addressof(order_));
+            std::construct_at(std::addressof(order_), std::move(other.order_));
+        } else {
+            order_.swap(other.order_);
+        }
         index_ = std::exchange(other.index_, nullptr);
-        attach_header();
+        renumber_if_relocated();
     }
 
     template <class PropagateAllocator>
     void replace_with(table& other) {
-        release();
-        if constexpr (PropagateAllocator::value) {
-            allocator_ = std::move(other.allocator_);
-        }
+        clear();
         hash_ = other.hash_;
         key_eq_ = other.key_eq_;
-        take_storage_from(other);
+        take_storage_from<PropagateAllocator>(other);
     }
 
     static void renumber(slot* first, slot* last) noexcept {
         for (; first != last; ++first) {
-            first->node->position = first;
+            (*first)->position = first;
         }
     }
 
-    slot* allocate_block(size_type capacity) {
-        rebound<slot> slots(allocator_);
-        slot* const block = rebound_traits<slot>::allocate(slots, capacity + 2);
-        block->capacity = capacity;
-        return block + 1;
-    }
-
-    void deallocate_block(slot* positions) noexcept {
-        rebound<slot> slots(allocator_);
-        rebound_traits<slot>::deallocate(slots, positions - 1, positions[-1].capacity + 2);
-    }
-
-    void adopt_block(slot* fresh) noexcept {
-        if (positions_) {
-            slot* const fresh_end = std::copy(positions_, header_.position + 1, fresh);
-            deallocate_block(positions_);
-            renumber(fresh, fresh_end);
-        } else {
-            fresh->node = &header_;
-            header_.position = fresh;
+    void renumber_if_relocated() noexcept {
+        slot* const first = begin_slot();
+        if (!order_.empty() && (*first)->position != first) {
+            renumber(first, end_slot());
         }
-        positions_ = fresh;
     }
 
-    size_type grown_capacity(size_type required) const {
-        size_type const limit = max_size();
-        if (required > limit) {
-            throw std::length_error("bq::ordered_multimap");
-        }
-        size_type const current = capacity();
-        size_type const grown = current <= limit - current / 2 ? current + current / 2 : limit;
-        return std::max(required, grown);
+    void renumber_from(slot const* old_data, size_type first_index) noexcept {
+        slot* const data = begin_slot();
+        renumber(data == old_data ? data + first_index : data, end_slot());
     }
 
     template <class... Args>
     node* create_node(Args&&... args) {
-        rebound<node> nodes(allocator_);
+        rebound<node> nodes = allocator_for<node>();
         node* const n = rebound_traits<node>::allocate(nodes, 1);
         std::construct_at(n);
         try {
-            alloc_traits::construct(allocator_, std::addressof(n->value),
-                                    std::forward<Args>(args)...);
+            allocator_type values = get_allocator();
+            alloc_traits::construct(values, std::addressof(n->value), std::forward<Args>(args)...);
         } catch (...) {
             std::destroy_at(n);
             rebound_traits<node>::deallocate(nodes, n, 1);
@@ -792,30 +784,21 @@ private:
     }
 
     void destroy_node(node* n) noexcept {
-        alloc_traits::destroy(allocator_, std::addressof(n->value));
+        allocator_type values = get_allocator();
+        alloc_traits::destroy(values, std::addressof(n->value));
         std::destroy_at(n);
-        rebound<node> nodes(allocator_);
+        rebound<node> nodes = allocator_for<node>();
         rebound_traits<node>::deallocate(nodes, n, 1);
     }
 
     void destroy_nodes() noexcept {
-        for (slot* s = positions_; s != header_.position; ++s) {
-            destroy_node(as_node(s->node));
+        for (slot* s = begin_slot(); s != end_slot(); ++s) {
+            destroy_node(as_node(*s));
         }
-    }
-
-    void release() noexcept {
-        destroy_index();
-        destroy_nodes();
-        if (positions_) {
-            deallocate_block(positions_);
-        }
-        positions_ = nullptr;
-        header_.position = nullptr;
     }
 
     bucket_type* allocate_buckets(size_type count) {
-        rebound<bucket_type> buckets(allocator_);
+        rebound<bucket_type> buckets = allocator_for<bucket_type>();
         bucket_type* const first = rebound_traits<bucket_type>::allocate(buckets, count);
         std::uninitialized_value_construct_n(first, count);
         return first;
@@ -823,14 +806,14 @@ private:
 
     void deallocate_buckets(bucket_type* first, size_type count) noexcept {
         std::destroy_n(first, count);
-        rebound<bucket_type> buckets(allocator_);
+        rebound<bucket_type> buckets = allocator_for<bucket_type>();
         rebound_traits<bucket_type>::deallocate(buckets, first, count);
     }
 
     void build_index(size_type count) {
         size_type const bucket_count = std::bit_ceil(std::max<size_type>(count, 2));
         bucket_type* const buckets = allocate_buckets(bucket_count);
-        rebound<index_type> indexes(allocator_);
+        rebound<index_type> indexes = allocator_for<index_type>();
         index_type* index;
         try {
             index = rebound_traits<index_type>::allocate(indexes, 1);
@@ -839,8 +822,8 @@ private:
             throw;
         }
         std::construct_at(index, buckets, bucket_count);
-        for (slot* s = positions_; s != header_.position; ++s) {
-            index->set.insert(*as_node(s->node));
+        for (slot* s = begin_slot(); s != end_slot(); ++s) {
+            index->set.insert(*as_node(*s));
         }
         index_ = index;
     }
@@ -864,7 +847,7 @@ private:
         bucket_type* const buckets = index_->buckets;
         size_type const bucket_count = index_->set.bucket_count();
         std::destroy_at(index_);
-        rebound<index_type> indexes(allocator_);
+        rebound<index_type> indexes = allocator_for<index_type>();
         rebound_traits<index_type>::deallocate(indexes, index_, 1);
         deallocate_buckets(buckets, bucket_count);
         index_ = nullptr;
@@ -890,45 +873,37 @@ private:
         }
     }
 
-    iterator insert_node(size_type at, node* n) {
-        size_type const count = size();
-        slot* fresh = nullptr;
-        if (count == capacity()) {
-            fresh = allocate_block(grown_capacity(count + 1));
-        }
+    void insert_slot(slot const* at, node* n) {
         try {
-            prepare_index(count + 1);
-        } catch (...) {
-            if (fresh) {
-                deallocate_block(fresh);
-            }
-            throw;
-        }
-        if (fresh) {
-            adopt_block(fresh);
-        }
-        slot* const first = positions_ + at;
-        slot* const last = header_.position + 2;
-        std::copy_backward(first, header_.position + 1, last);
-        first->node = n;
-        renumber(first, last);
-        link(n);
-        return iterator(first);
-    }
-
-    insert_result finish_insert(size_type at, node* n, std::size_t hash) {
-        n->hash = hash;
-        iterator inserted;
-        try {
-            inserted = insert_node(at, n);
+            order_.insert(order_position(at), n);
         } catch (...) {
             destroy_node(n);
             throw;
         }
+    }
+
+    insert_result finish_insert(size_type at, node* n, std::size_t hash) {
+        n->hash = hash;
+        slot* const old_data = begin_slot();
+        insert_slot(old_data + at, n);
+        slot* const inserted = begin_slot() + at;
+        bool const was_indexed = index_ != nullptr;
+        try {
+            prepare_index(size());
+        } catch (...) {
+            order_.erase(order_position(inserted), order_position(inserted + 1));
+            renumber_from(old_data, at);
+            destroy_node(n);
+            throw;
+        }
+        renumber_from(old_data, at);
+        if (was_indexed) {
+            link(n);
+        }
         if constexpr (UniqueKeys) {
-            return {inserted, true};
+            return {iterator(inserted), true};
         } else {
-            return inserted;
+            return iterator(inserted);
         }
     }
 
@@ -950,7 +925,7 @@ private:
             node* const n = create_entry(std::forward<K>(key), std::forward<Args>(args)...);
             return finish_insert(at, n, hash);
         } else if constexpr (UniqueKeys) {
-            Key fresh = std::make_obj_using_allocator<Key>(allocator_, std::forward<K>(key));
+            Key fresh = std::make_obj_using_allocator<Key>(get_allocator(), std::forward<K>(key));
             return emplace_at(at, std::move(fresh), std::forward<Args>(args)...);
         } else {
             node* const n = create_entry(std::forward<K>(key), std::forward<Args>(args)...);
@@ -979,17 +954,15 @@ private:
         try {
             append_range(std::move(first), std::move(last));
         } catch (...) {
-            release();
+            clear();
             throw;
         }
     }
 
     void rotate_appended(size_type at, size_type before) noexcept {
-        if (positions_) {
-            slot* const first = positions_ + at;
-            std::rotate(first, positions_ + before, header_.position);
-            renumber(first, header_.position);
-        }
+        slot* const first = begin_slot() + at;
+        std::rotate(first, begin_slot() + before, end_slot());
+        renumber(first, end_slot());
     }
 
     template <class Source>
@@ -999,18 +972,16 @@ private:
         }
         try {
             reserve(other.size());
-            for (slot* s = other.positions_; s != other.header_.position; ++s) {
-                node* const from = as_node(s->node);
+            for (slot* s = other.begin_slot(); s != other.end_slot(); ++s) {
+                node* const from = as_node(*s);
                 node* const n = create_node(std::forward_like<Source>(from->value));
                 n->hash = from->hash;
-                header_.position->node = n;
-                n->position = header_.position;
-                ++header_.position;
-                header_.position->node = &header_;
+                insert_slot(end_slot(), n);
             }
+            renumber(begin_slot(), end_slot());
             prepare_index(size());
         } catch (...) {
-            release();
+            clear();
             throw;
         }
     }
@@ -1032,8 +1003,8 @@ private:
             }
             return nullptr;
         }
-        for (slot* s = positions_; s != header_.position; ++s) {
-            node* const n = as_node(s->node);
+        for (slot* s = begin_slot(); s != end_slot(); ++s) {
+            node* const n = as_node(*s);
             if (matches(*n, hash, key)) {
                 return n;
             }
@@ -1052,8 +1023,8 @@ private:
             }
             return nullptr;
         }
-        for (slot* s = current->position + 1; s != header_.position; ++s) {
-            node* const n = as_node(s->node);
+        for (slot* s = current->position + 1; s != end_slot(); ++s) {
+            node* const n = as_node(*s);
             if (matches(*n, current->hash, current->value.first)) {
                 return n;
             }
@@ -1083,15 +1054,15 @@ private:
             return best->position;
         }
         if (index >= 0) {
-            for (slot* s = positions_; s != header_.position; ++s) {
-                node* const n = as_node(s->node);
+            for (slot* s = begin_slot(); s != end_slot(); ++s) {
+                node* const n = as_node(*s);
                 if (matches(*n, hash, key) && index-- == 0) {
                     return s;
                 }
             }
         } else {
-            for (slot* s = header_.position; s != positions_;) {
-                node* const n = as_node((--s)->node);
+            for (slot* s = end_slot(); s != begin_slot();) {
+                node* const n = as_node(*--s);
                 if (matches(*n, hash, key) && ++index == 0) {
                     return s;
                 }
@@ -1134,10 +1105,10 @@ private:
 
     void compact(slot* first) noexcept {
         slot* out = first;
-        for (slot* in = first; in != header_.position; ++in) {
-            node_base* const base = in->node;
+        for (slot* in = first; in != end_slot(); ++in) {
+            node_base* const base = *in;
             if (base->position) {
-                out->node = base;
+                *out = base;
                 base->position = out;
                 ++out;
             } else {
@@ -1146,30 +1117,29 @@ private:
                 destroy_node(n);
             }
         }
-        out->node = &header_;
-        header_.position = out;
+        order_.erase(order_position(out), std::as_const(order_).end());
     }
 
-    slot* positions_ = nullptr;
-    node_base header_{nullptr};
-    index_type* index_ = nullptr;
     BQ_NO_UNIQUE_ADDRESS Hash hash_{};
     BQ_NO_UNIQUE_ADDRESS KeyEqual key_eq_{};
-    BQ_NO_UNIQUE_ADDRESS Allocator allocator_{};
+    order_type order_;
+    index_type* index_ = nullptr;
 };
 
 } // namespace detail::ordered
 
 template <class Key, class Mapped, class Hash = std::hash<Key>, class KeyEqual = std::equal_to<Key>,
           class Allocator = std::allocator<std::pair<Key const, Mapped>>,
+          template <class, class> class OrderContainer = compact_vector,
           std::size_t IndexThreshold = 16>
-using ordered_multimap =
-    detail::ordered::table<Key, Mapped, Hash, KeyEqual, Allocator, IndexThreshold, false>;
+using ordered_multimap = detail::ordered::table<Key, Mapped, Hash, KeyEqual, Allocator,
+                                                OrderContainer, IndexThreshold, false>;
 
 template <class Key, class Mapped, class Hash = std::hash<Key>, class KeyEqual = std::equal_to<Key>,
           class Allocator = std::allocator<std::pair<Key const, Mapped>>,
+          template <class, class> class OrderContainer = compact_vector,
           std::size_t IndexThreshold = 16>
-using ordered_map =
-    detail::ordered::table<Key, Mapped, Hash, KeyEqual, Allocator, IndexThreshold, true>;
+using ordered_map = detail::ordered::table<Key, Mapped, Hash, KeyEqual, Allocator, OrderContainer,
+                                           IndexThreshold, true>;
 
 } // namespace bq

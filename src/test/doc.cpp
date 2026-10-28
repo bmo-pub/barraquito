@@ -13,6 +13,7 @@
 #include <string_view>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 namespace {
 
@@ -45,15 +46,36 @@ struct length_hash {
 };
 
 using tuned_tree = bq::assoc_tree<std::string, int, length_hash, std::equal_to<std::string>,
-                                  std::allocator<void>, 4>;
+                                  std::allocator<void>, bq::compact_vector, 4>;
 static_assert(std::is_same_v<
               tuned_tree::children_type,
               bq::ordered_multimap<std::string, tuned_tree, length_hash, std::equal_to<std::string>,
-                                   std::allocator<std::pair<std::string const, tuned_tree>>, 4>>);
+                                   std::allocator<std::pair<std::string const, tuned_tree>>,
+                                   bq::compact_vector, 4>>);
+static_assert(std::is_same_v<bq::pmr::assoc_tree<std::string, int, length_hash,
+                                                 std::equal_to<std::string>, bq::compact_vector, 4>,
+                             bq::assoc_tree<std::string, int, length_hash, std::equal_to<std::string>,
+                                            std::pmr::polymorphic_allocator<>, bq::compact_vector,
+                                            4>>);
+
+using vector_tree = bq::assoc_tree<std::string, int, std::hash<std::string>,
+                                   std::equal_to<std::string>, std::allocator<void>, std::vector>;
 static_assert(std::is_same_v<
-              bq::pmr::assoc_tree<std::string, int, length_hash, std::equal_to<std::string>, 4>,
-              bq::assoc_tree<std::string, int, length_hash, std::equal_to<std::string>,
-                             std::pmr::polymorphic_allocator<>, 4>>);
+              vector_tree::children_type,
+              bq::ordered_multimap<std::string, vector_tree, std::hash<std::string>,
+                                   std::equal_to<std::string>,
+                                   std::allocator<std::pair<std::string const, vector_tree>>,
+                                   std::vector>>);
+static_assert(std::is_same_v<bq::assoc_forest<std::string, int, std::hash<std::string>,
+                                              std::equal_to<std::string>, std::allocator<void>,
+                                              std::vector>,
+                             vector_tree::children_type>);
+static_assert(std::is_same_v<bq::pmr::assoc_forest<std::pmr::string, int,
+                                                   std::hash<std::pmr::string>,
+                                                   std::equal_to<std::pmr::string>, std::vector>,
+                             bq::pmr::assoc_tree<std::pmr::string, int, std::hash<std::pmr::string>,
+                                                 std::equal_to<std::pmr::string>,
+                                                 std::vector>::children_type>);
 
 static_assert(std::is_nothrow_move_constructible_v<config_tree>);
 static_assert(std::is_nothrow_move_constructible_v<pmr_config_tree>);
@@ -170,6 +192,24 @@ BOOST_AUTO_TEST_CASE(lookup_works_past_the_index_threshold) {
         BOOST_REQUIRE((found != root.children().end()));
         BOOST_TEST(found->second.payload() == i);
     }
+}
+
+BOOST_AUTO_TEST_CASE(order_container_is_passed_to_the_children) {
+    auto const root = std::make_unique<vector_tree>(1);
+    auto& server = root->children().emplace_back("server", 2).second;
+    server.children().emplace_back("port", 3);
+    for (int i = 0; i < 20; ++i) {
+        root->children().emplace_back("item", 10 + i);
+    }
+    BOOST_TEST(root->at(bq::locator("server/port")).payload() == 3);
+    BOOST_TEST(root->at(bq::nth("item", -1)).payload() == 29);
+    BOOST_TEST(root->children().find("server")->second.children()[0].first == "port");
+
+    vector_tree const copy = *root;
+    BOOST_TEST(copy.children().size() == 21u);
+    BOOST_TEST(copy.at(bq::locator("server/port")).payload() == 3);
+    BOOST_TEST(&copy.at(bq::locator("server/port")) != &root->at(bq::locator("server/port")));
+    BOOST_TEST(copy.children().count("item") == 20u);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

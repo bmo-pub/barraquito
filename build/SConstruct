@@ -54,7 +54,7 @@ def gnu_environment(compiler, tools, libcxx=False):
 def msvc_environment():
     env = Environment(variables=vars, tools=['msvc', 'mslink'])
     env.Append(CXXFLAGS=['/std:c++latest', '/EHsc', '/permissive-', '/W4', '/Zc:__cplusplus',
-                         '/utf-8'],
+                         '/utf-8', '/bigobj'],
                CPPPATH=[source_root])
     if boost_path:
         env.Append(CXXFLAGS=[f'/external:I{boost_path}', '/external:W0'])

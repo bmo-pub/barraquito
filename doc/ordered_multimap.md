@@ -18,8 +18,17 @@ for (auto& [key, value] : headers.equal_range("accept")) { /* both entries, any 
 headers.rekey(headers.begin(), "server");      // change a key in place
 ```
 
-Template parameters: `Key, Mapped, Hash = std::hash<Key>, KeyEqual = std::equal_to<Key>,
-Allocator = std::allocator<std::pair<const Key, Mapped>>, std::size_t IndexThreshold = 16`.
+Template parameters:
+
+```cpp
+template <class Key, class Mapped, class Hash = std::hash<Key>,
+          class KeyEqual = std::equal_to<Key>,
+          class Allocator = std::allocator<std::pair<const Key, Mapped>>,
+          template <class, class> class OrderContainer = bq::compact_vector,
+          std::size_t IndexThreshold = 16>
+```
+
+`OrderContainer` holds the sequence order (see [Order container](#order-container)).
 
 ## Interface
 
@@ -51,6 +60,81 @@ Allocator = std::allocator<std::pair<const Key, Mapped>>, std::size_t IndexThres
 | `rekey` | `void` | `bool`; `false` and no change if another element has the key |
 | `insert(pos, first, last)` | inserts all | skips keys already present |
 
+## Order container
+
+The container keeps its sequence order in `OrderContainer<slot, A>`. Here, `slot` is an internal
+pointer to an element node, and `A` is `Allocator` rebound to `slot`. The container uses this
+allocator for everything it allocates, rebound for nodes, the index, keys and values. Growth,
+`reserve`, `capacity`, `shrink_to_fit` and `max_size` come from the order container. Elements stay
+in their nodes; the order container only holds pointers to them.
+
+The default is `bq::compact_vector` (see [compact_vector.md](compact_vector.md)). `std::vector` and
+`boost::container::vector` also work directly:
+
+```cpp
+template <class Key, class Mapped>
+using vector_ordered_multimap =
+    bq::ordered_multimap<Key, Mapped, std::hash<Key>, std::equal_to<Key>,
+                         std::allocator<std::pair<Key const, Mapped>>, std::vector>;
+
+template <class Key, class Mapped>
+using boost_ordered_multimap =
+    bq::ordered_multimap<Key, Mapped, std::hash<Key>, std::equal_to<Key>,
+                         std::allocator<std::pair<Key const, Mapped>>, boost::container::vector>;
+```
+
+To configure an order container, give it a two-parameter alias. For example, `bq::compact_vector`
+that doubles its capacity:
+
+```cpp
+template <class T, class Allocator>
+using doubling_vector = bq::compact_vector<
+    T, Allocator,
+    bq::compact_vector_options_t<
+        boost::container::growth_factor<boost::container::growth_factor_100>>>;
+
+bq::ordered_multimap<std::string, int, std::hash<std::string>, std::equal_to<std::string>,
+                     std::allocator<std::pair<std::string const, int>>, doubling_vector>
+    doubling;
+```
+
+An order container with inline storage avoids the allocation for small containers. For example,
+`boost::container::small_vector` that holds up to 8 slots inline:
+
+```cpp
+template <class T, class Allocator>
+using small_order = boost::container::small_vector<T, 8, Allocator>;
+
+bq::ordered_multimap<std::string, int, std::hash<std::string>, std::equal_to<std::string>,
+                     std::allocator<std::pair<std::string const, int>>, small_order>
+    small;
+```
+
+With such an order container, swap and move keep positional iterators valid only when the order
+container's own iterators stay valid. For `small_vector`, that is only when the slots are on the
+heap. References and lookup are not affected (see [Stability](#stability)).
+
+`OrderContainer<slot, A>` must satisfy the `bq::order_container` concept, declared in
+`<bq/ordered_multimap.hpp>`. A container that does not satisfy it gives a `static_assert` error.
+The concept checks for:
+
+- `allocator_type`, `value_type`, construction from an allocator, and `get_allocator`;
+- a `noexcept` move constructor, and member `swap`;
+- `data` (returning `value_type*`), `size`, `max_size`, `empty`, `capacity`, `reserve`,
+  `shrink_to_fit` and `clear`;
+- `begin` and `end` returning contiguous iterators;
+- `insert(const_iterator, value_type)` and `erase(const_iterator, const_iterator)`.
+
+The order container must also meet these requirements, which the concept cannot check:
+
+- After `reserve(n)`, no insert reallocates until the size exceeds `n`.
+- `insert` gives the strong exception guarantee.
+- `erase`, `clear` and `swap` do not throw.
+- After a move construction, the source is empty.
+
+The container never copies the order container, and never moves it between unequal allocators.
+It copies and moves the elements itself.
+
 ## Recursive types
 
 `Mapped` may be incomplete where the container is declared, so it can hold its own type and serve
@@ -77,7 +161,9 @@ Positional iterators follow the `std::vector` rules:
 - `reserve` and `shrink_to_fit` that reallocate invalidate all iterators.
 - Every insert and erase invalidates `end()`.
 - `rekey` keeps all iterators valid. Swap and move with equal or propagating allocators also keep
-  all iterators valid; the iterators then refer to the other container.
+  all iterators valid; the iterators then refer to the other container. With an order container
+  that has inline storage, this applies only when the order container's own iterators survive the
+  swap or move. Otherwise swap and move invalidate all positional iterators of the containers.
 
 A move with an unequal allocator that does not propagate (an allocator-extended move, or move
 assignment) moves each element into a new node instead: iterators and references into the source
@@ -101,10 +187,15 @@ allocates nothing.
 
 ## Memory
 
-An empty container is three pointers (24 bytes on 64-bit, with empty functors and allocator) and
-allocates nothing. Each element is one allocation (the pair plus three words). The positions
-array grows by 1.5×; the index adds a bucket array (one word per bucket, load factor at most 1)
-once built.
+A container is its order container plus one pointer for the index, with empty functors. With the
+default `bq::compact_vector`, that is three pointers: 24 bytes on 64-bit with `std::allocator`, and
+32 with `std::pmr::polymorphic_allocator`. `std::vector` adds one word. An order container with
+inline storage adds its inline slots. An empty container allocates nothing if its order container
+allocates nothing when empty.
+
+Each element is one allocation (the pair plus three words). The order container holds one slot
+pointer per element and grows by its own policy (1.5× for the default). The index adds a bucket
+array (one word per bucket, load factor at most 1) once built.
 
 ## Allocators
 

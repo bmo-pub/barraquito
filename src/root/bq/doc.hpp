@@ -19,41 +19,48 @@ namespace bq {
 
 namespace detail {
 
-template <class Key, class Hash, class KeyEqual, class Allocator, std::size_t IndexThreshold>
+template <class Key, class Hash, class KeyEqual, class Allocator,
+          template <class, class> class OrderContainer, std::size_t IndexThreshold>
 struct assoc_binder {
     template <class Tree>
     using type = ordered_multimap<Key, Tree, Hash, KeyEqual,
                                   typename std::allocator_traits<Allocator>::template rebind_alloc<
                                       std::pair<Key const, Tree>>,
-                                  IndexThreshold>;
+                                  OrderContainer, IndexThreshold>;
 };
 
 } // namespace detail
 
 template <class Key, class Payload, class Hash = std::hash<Key>,
           class KeyEqual = std::equal_to<Key>, class Allocator = std::allocator<void>,
+          template <class, class> class OrderContainer = compact_vector,
           std::size_t IndexThreshold = 16>
-using assoc_tree =
-    tree<Payload,
-         detail::assoc_binder<Key, Hash, KeyEqual, Allocator, IndexThreshold>::template type>;
+using assoc_tree = tree<Payload, detail::assoc_binder<Key, Hash, KeyEqual, Allocator,
+                                                      OrderContainer, IndexThreshold>::template type>;
 
 template <class Key, class Payload, class Hash = std::hash<Key>,
           class KeyEqual = std::equal_to<Key>, class Allocator = std::allocator<void>,
+          template <class, class> class OrderContainer = compact_vector,
           std::size_t IndexThreshold = 16>
-using assoc_forest =
-    typename assoc_tree<Key, Payload, Hash, KeyEqual, Allocator, IndexThreshold>::children_type;
+using assoc_forest = typename assoc_tree<Key, Payload, Hash, KeyEqual, Allocator, OrderContainer,
+                                         IndexThreshold>::children_type;
 
 namespace pmr {
 
 template <class Key, class Payload, class Hash = std::hash<Key>,
-          class KeyEqual = std::equal_to<Key>, std::size_t IndexThreshold = 16>
-using assoc_tree =
-    bq::assoc_tree<Key, Payload, Hash, KeyEqual, std::pmr::polymorphic_allocator<>, IndexThreshold>;
+          class KeyEqual = std::equal_to<Key>,
+          template <class, class> class OrderContainer = compact_vector,
+          std::size_t IndexThreshold = 16>
+using assoc_tree = bq::assoc_tree<Key, Payload, Hash, KeyEqual, std::pmr::polymorphic_allocator<>,
+                                  OrderContainer, IndexThreshold>;
 
 template <class Key, class Payload, class Hash = std::hash<Key>,
-          class KeyEqual = std::equal_to<Key>, std::size_t IndexThreshold = 16>
+          class KeyEqual = std::equal_to<Key>,
+          template <class, class> class OrderContainer = compact_vector,
+          std::size_t IndexThreshold = 16>
 using assoc_forest = bq::assoc_forest<Key, Payload, Hash, KeyEqual,
-                                      std::pmr::polymorphic_allocator<>, IndexThreshold>;
+                                      std::pmr::polymorphic_allocator<>, OrderContainer,
+                                      IndexThreshold>;
 
 } // namespace pmr
 

@@ -51,19 +51,25 @@ flat_tree make_flat_sample() {
     return root;
 }
 
-using indexed_config_tree = bq::assoc_tree<std::string, int, std::hash<std::string>,
-                                           std::equal_to<std::string>, std::allocator<void>, 2>;
-using config_trees = std::tuple<config_tree, indexed_config_tree>;
+using indexed_config_tree =
+    bq::assoc_tree<std::string, int, std::hash<std::string>, std::equal_to<std::string>,
+                   std::allocator<void>, bq::compact_vector, 2>;
+using vector_config_tree = bq::assoc_tree<std::string, int, std::hash<std::string>,
+                                          std::equal_to<std::string>, std::allocator<void>,
+                                          std::vector, 2>;
+using config_trees = std::tuple<config_tree, indexed_config_tree, vector_config_tree>;
 
 template <std::size_t IndexThreshold>
 struct scan_only {
     template <class T>
     struct multimap
         : bq::ordered_multimap<std::string, T, std::hash<std::string>, std::equal_to<std::string>,
-                               std::allocator<std::pair<std::string const, T>>, IndexThreshold> {
-        using bq::ordered_multimap<
-            std::string, T, std::hash<std::string>, std::equal_to<std::string>,
-            std::allocator<std::pair<std::string const, T>>, IndexThreshold>::ordered_multimap;
+                               std::allocator<std::pair<std::string const, T>>, bq::compact_vector,
+                               IndexThreshold> {
+        using bq::ordered_multimap<std::string, T, std::hash<std::string>,
+                                   std::equal_to<std::string>,
+                                   std::allocator<std::pair<std::string const, T>>,
+                                   bq::compact_vector, IndexThreshold>::ordered_multimap;
 
         void find_nth() = delete;
     };

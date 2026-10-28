@@ -127,17 +127,17 @@ template <class Key, class CharT>
 inline constexpr bool string_key_of = false;
 
 template <class CharT, class Allocator>
-inline constexpr bool string_key_of<std::basic_string<CharT, std::char_traits<CharT>, Allocator>,
-                                    CharT> = true;
+inline constexpr bool
+    string_key_of<std::basic_string<CharT, std::char_traits<CharT>, Allocator>, CharT> = true;
 
 template <class Children, class CharT>
 inline constexpr bool locator_forest = false;
 
 template <class Key, class Mapped, class Hash, class KeyEqual, class Allocator,
-          std::size_t IndexThreshold, class CharT>
+          template <class, class> class OrderContainer, std::size_t IndexThreshold, class CharT>
 inline constexpr bool locator_forest<
-    ordered::table<Key, Mapped, Hash, KeyEqual, Allocator, IndexThreshold, false>, CharT> =
-    string_key_of<Key, CharT>;
+    ordered::table<Key, Mapped, Hash, KeyEqual, Allocator, OrderContainer, IndexThreshold, false>,
+    CharT> = string_key_of<Key, CharT>;
 
 template <class CharT, class Visitor>
 constexpr decltype(auto) visit_locator_component(std::basic_string_view<CharT> text,

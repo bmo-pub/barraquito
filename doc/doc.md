@@ -87,17 +87,21 @@ root.children().count("item");                  // 2
 
 ```cpp
 bq::assoc_tree<Key, Payload, Hash = std::hash<Key>, KeyEqual = std::equal_to<Key>,
-               Allocator = std::allocator<void>, std::size_t IndexThreshold = 16>
+               Allocator = std::allocator<void>,
+               template <class, class> class OrderContainer = bq::compact_vector,
+               std::size_t IndexThreshold = 16>
 bq::assoc_forest<…same parameters…>    // = assoc_tree<…>::children_type
 
 bq::pmr::assoc_tree<Key, Payload, Hash = std::hash<Key>, KeyEqual = std::equal_to<Key>,
+                    template <class, class> class OrderContainer = bq::compact_vector,
                     std::size_t IndexThreshold = 16>
 bq::pmr::assoc_forest<…same parameters…>
 ```
 
 - `Key` has no default.
 - `Allocator` may have any value type; it is rebound to the entry type.
-- `IndexThreshold` is passed to the `ordered_multimap`.
+- The aliases pass `OrderContainer` and `IndexThreshold` to the `ordered_multimap` (see
+  [Order container](ordered_multimap.md#order-container)).
 - `bq::assoc_forest` names the children container, for use in signatures:
   `void load(bq::assoc_forest<std::string, int>& children);`.
 
