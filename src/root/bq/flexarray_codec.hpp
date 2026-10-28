@@ -214,12 +214,10 @@ void format(bq::flexarray<std::byte, Tag, Allocator>& payload, T value) {
     }
 }
 
-} // namespace detail::flexarray_codec
-
-template <detail::flexarray_codec::byte_owner P, detail::flexarray::element T>
-auto decode_payload(P&& payload, type_tag<bin<T>>) -> std::expected<T, conversion_failure> {
+template <byte_owner P, detail::flexarray::element T>
+auto decode_bytes(P&& payload, type_tag<bin<T>>) -> std::expected<T, conversion_failure> {
     if (payload.size() != sizeof(T)) {
-        return detail::flexarray_codec::size_failure;
+        return size_failure;
     }
     alignas(T) std::byte buffer[sizeof(T)];
     std::memcpy(buffer, payload.data(), sizeof(T));
@@ -227,66 +225,66 @@ auto decode_payload(P&& payload, type_tag<bin<T>>) -> std::expected<T, conversio
 }
 
 template <class T, class P>
-    requires detail::flexarray_codec::borrowable_as<P, T>
-auto decode_payload(P&& payload, type_tag<bin<T&>>)
+    requires borrowable_as<P, T>
+auto decode_bytes(P&& payload, type_tag<bin<T&>>)
     -> std::expected<std::reference_wrapper<T>, conversion_failure> {
-    return detail::flexarray_codec::borrow<T, 1>(payload).transform(
+    return borrow<T, 1>(payload).transform(
         [](std::span<T, 1> borrowed) { return std::ref(borrowed.front()); });
 }
 
 template <class T, class P>
-    requires detail::flexarray_codec::borrowable_as<P, T>
-auto decode_payload(P&& payload, type_tag<T&>)
+    requires borrowable_as<P, T>
+auto decode_bytes(P&& payload, type_tag<T&>)
     -> std::expected<std::reference_wrapper<T>, conversion_failure> {
-    return decode_payload(payload, type_tag<bin<T&>>{});
+    return decode_bytes(payload, type_tag<bin<T&>>{});
 }
 
 template <class T, std::size_t Extent, class P>
-    requires detail::flexarray_codec::borrowable_as<P, T>
-auto decode_payload(P&& payload, type_tag<std::span<T, Extent>>)
+    requires borrowable_as<P, T>
+auto decode_bytes(P&& payload, type_tag<std::span<T, Extent>>)
     -> std::expected<std::span<T, Extent>, conversion_failure> {
-    return detail::flexarray_codec::borrow<T, Extent>(payload);
+    return borrow<T, Extent>(payload);
 }
 
 template <class T, class Tag, class P>
-    requires detail::flexarray_codec::borrowable_as<P, T>
-auto decode_payload(P&& payload, type_tag<flexarray_view<T, Tag>>)
+    requires borrowable_as<P, T>
+auto decode_bytes(P&& payload, type_tag<flexarray_view<T, Tag>>)
     -> std::expected<flexarray_view<T, Tag>, conversion_failure> {
-    return detail::flexarray_codec::cast<flexarray_view<T, Tag>>(payload);
+    return cast<flexarray_view<T, Tag>>(payload);
 }
 
 template <class T, class Tag, class Allocator, class P>
-    requires detail::flexarray_codec::borrowable_as<P, T> && requires(P& payload) {
+    requires borrowable_as<P, T> && requires(P& payload) {
         detail::flexarray::checked_cast<flexarray_ref<T, Tag, Allocator>>(payload);
     }
-auto decode_payload(P&& payload, type_tag<flexarray_ref<T, Tag, Allocator>>)
+auto decode_bytes(P&& payload, type_tag<flexarray_ref<T, Tag, Allocator>>)
     -> std::expected<flexarray_ref<T, Tag, Allocator>, conversion_failure> {
-    return detail::flexarray_codec::cast<flexarray_ref<T, Tag, Allocator>>(payload);
+    return cast<flexarray_ref<T, Tag, Allocator>>(payload);
 }
 
-template <class T, class Tag, class Allocator, detail::flexarray_codec::byte_owner P>
-auto decode_payload(P&& payload, type_tag<flexarray<T, Tag, Allocator>>)
-    -> std::expected<flexarray<T, Tag, Allocator>, conversion_failure> {
-    return detail::flexarray_codec::cast<flexarray<T, Tag, Allocator>>(std::forward<P>(payload));
+template <class T, class Tag, class Allocator, byte_owner P>
+auto decode_bytes(P&& payload, type_tag<bq::flexarray<T, Tag, Allocator>>)
+    -> std::expected<bq::flexarray<T, Tag, Allocator>, conversion_failure> {
+    return cast<bq::flexarray<T, Tag, Allocator>>(std::forward<P>(payload));
 }
 
-template <class T, detail::flexarray_codec::byte_owner P>
-    requires detail::flexarray_codec::numeric_text<T>
-auto decode_payload(P&& payload, type_tag<T>) -> std::expected<T, conversion_failure> {
-    return detail::flexarray_codec::parse<T>(payload);
+template <class T, byte_owner P>
+    requires numeric_text<T>
+auto decode_bytes(P&& payload, type_tag<T>) -> std::expected<T, conversion_failure> {
+    return parse<T>(payload);
 }
 
-template <detail::character C, detail::flexarray_codec::byte_owner P>
-auto decode_payload(P&& payload, type_tag<C>) -> std::expected<C, conversion_failure> {
-    return decode_payload(payload, type_tag<bin<C>>{});
+template <detail::character C, byte_owner P>
+auto decode_bytes(P&& payload, type_tag<C>) -> std::expected<C, conversion_failure> {
+    return decode_bytes(payload, type_tag<bin<C>>{});
 }
 
-template <class C, class Traits, class StringAllocator, detail::flexarray_codec::byte_owner P>
+template <class C, class Traits, class StringAllocator, byte_owner P>
     requires detail::character<C> && std::default_initializable<StringAllocator>
-auto decode_payload(P&& payload, type_tag<std::basic_string<C, Traits, StringAllocator>>)
+auto decode_bytes(P&& payload, type_tag<std::basic_string<C, Traits, StringAllocator>>)
     -> std::expected<std::basic_string<C, Traits, StringAllocator>, conversion_failure> {
     if (payload.size() % sizeof(C) != 0) {
-        return detail::flexarray_codec::size_failure;
+        return size_failure;
     }
     std::basic_string<C, Traits, StringAllocator> text(payload.size() / sizeof(C), C{});
     if (!text.empty()) {
@@ -296,19 +294,18 @@ auto decode_payload(P&& payload, type_tag<std::basic_string<C, Traits, StringAll
 }
 
 template <class C, class Traits, class P>
-    requires detail::character<C> && detail::flexarray_codec::borrowable_as<P, C const>
-auto decode_payload(P&& payload, type_tag<std::basic_string_view<C, Traits>>)
+    requires detail::character<C> && borrowable_as<P, C const>
+auto decode_bytes(P&& payload, type_tag<std::basic_string_view<C, Traits>>)
     -> std::expected<std::basic_string_view<C, Traits>, conversion_failure> {
-    return detail::flexarray_codec::borrow<C const>(payload).transform(
-        [](std::span<C const> borrowed) {
-            return std::basic_string_view<C, Traits>(borrowed.data(), borrowed.size());
-        });
+    return borrow<C const>(payload).transform([](std::span<C const> borrowed) {
+        return std::basic_string_view<C, Traits>(borrowed.data(), borrowed.size());
+    });
 }
 
 template <class PayloadTag, class Allocator, class C, class Traits>
     requires detail::character<C>
-auto encode_payload(flexarray<std::byte, PayloadTag, Allocator>& payload,
-                    std::basic_string_view<C, Traits> value)
+auto encode_bytes(bq::flexarray<std::byte, PayloadTag, Allocator>& payload,
+                  std::basic_string_view<C, Traits> value)
     -> std::expected<void, conversion_failure> {
     payload.assign_range(std::as_bytes(std::span(value)));
     return {};
@@ -316,67 +313,88 @@ auto encode_payload(flexarray<std::byte, PayloadTag, Allocator>& payload,
 
 template <class PayloadTag, class Allocator, class C, class Traits, class StringAllocator>
     requires detail::character<C>
-auto encode_payload(flexarray<std::byte, PayloadTag, Allocator>& payload,
-                    std::basic_string<C, Traits, StringAllocator> const& value)
+auto encode_bytes(bq::flexarray<std::byte, PayloadTag, Allocator>& payload,
+                  std::basic_string<C, Traits, StringAllocator> const& value)
     -> std::expected<void, conversion_failure> {
-    return encode_payload(payload, std::basic_string_view<C, Traits>(value));
-}
-
-template <class PayloadTag, class Allocator, class V>
-    requires detail::character<std::remove_cvref_t<V>>
-auto encode_payload(flexarray<std::byte, PayloadTag, Allocator>& payload, V&& value)
-    -> std::expected<void, conversion_failure> {
-    return encode_payload(payload, bin<std::remove_cvref_t<V>>{value});
-}
-
-template <class PayloadTag, class Allocator, detail::character_array V>
-auto encode_payload(flexarray<std::byte, PayloadTag, Allocator>& payload, V&& value)
-    -> std::expected<void, conversion_failure> {
-    return encode_payload(payload, detail::flexarray_codec::array_text(value));
-}
-
-template <class PayloadTag, class Allocator, detail::character_pointer V>
-auto encode_payload(flexarray<std::byte, PayloadTag, Allocator>& payload, V&& value)
-    -> std::expected<void, conversion_failure> {
-    return encode_payload(payload, std::basic_string_view(value));
-}
-
-template <class PayloadTag, class Allocator, class V>
-    requires detail::flexarray_codec::numeric_text<std::remove_cvref_t<V>>
-auto encode_payload(flexarray<std::byte, PayloadTag, Allocator>& payload, V&& value)
-    -> std::expected<void, conversion_failure> {
-    detail::flexarray_codec::format(payload, value);
-    return {};
+    return encode_bytes(payload, std::basic_string_view<C, Traits>(value));
 }
 
 template <class PayloadTag, class Allocator, detail::flexarray::element T>
-auto encode_payload(flexarray<std::byte, PayloadTag, Allocator>& payload, bin<T> const& value)
+auto encode_bytes(bq::flexarray<std::byte, PayloadTag, Allocator>& payload, bin<T> const& value)
     -> std::expected<void, conversion_failure> {
     payload.assign_range(std::as_bytes(std::span(std::addressof(value.value), 1)));
     return {};
 }
 
-template <class PayloadTag, class Allocator, detail::flexarray_codec::borrowed_handle V>
-auto encode_payload(flexarray<std::byte, PayloadTag, Allocator>& payload, V&& value)
+template <class PayloadTag, class Allocator, class V>
+    requires detail::character<std::remove_cvref_t<V>>
+auto encode_bytes(bq::flexarray<std::byte, PayloadTag, Allocator>& payload, V&& value)
+    -> std::expected<void, conversion_failure> {
+    return encode_bytes(payload, bin<std::remove_cvref_t<V>>{value});
+}
+
+template <class PayloadTag, class Allocator, detail::character_array V>
+auto encode_bytes(bq::flexarray<std::byte, PayloadTag, Allocator>& payload, V&& value)
+    -> std::expected<void, conversion_failure> {
+    return encode_bytes(payload, array_text(value));
+}
+
+template <class PayloadTag, class Allocator, detail::character_pointer V>
+auto encode_bytes(bq::flexarray<std::byte, PayloadTag, Allocator>& payload, V&& value)
+    -> std::expected<void, conversion_failure> {
+    return encode_bytes(payload, std::basic_string_view(value));
+}
+
+template <class PayloadTag, class Allocator, class V>
+    requires numeric_text<std::remove_cvref_t<V>>
+auto encode_bytes(bq::flexarray<std::byte, PayloadTag, Allocator>& payload, V&& value)
+    -> std::expected<void, conversion_failure> {
+    format(payload, value);
+    return {};
+}
+
+template <class PayloadTag, class Allocator, borrowed_handle V>
+auto encode_bytes(bq::flexarray<std::byte, PayloadTag, Allocator>& payload, V&& value)
     -> std::expected<void, conversion_failure> {
     payload.assign_range(std::as_bytes(std::span(value.data(), value.size())));
     return {};
 }
 
 template <class PayloadTag, class Allocator, class T, class Tag, class SourceAllocator>
-auto encode_payload(flexarray<std::byte, PayloadTag, Allocator>& payload,
-                    flexarray<T, Tag, SourceAllocator> const& value)
+auto encode_bytes(bq::flexarray<std::byte, PayloadTag, Allocator>& payload,
+                  bq::flexarray<T, Tag, SourceAllocator> const& value)
     -> std::expected<void, conversion_failure> {
     payload.assign_storage(value);
     return {};
 }
 
 template <class PayloadTag, class Allocator, class T, class Tag, class SourceAllocator>
-auto encode_payload(flexarray<std::byte, PayloadTag, Allocator>& payload,
-                    flexarray<T, Tag, SourceAllocator>&& value)
+auto encode_bytes(bq::flexarray<std::byte, PayloadTag, Allocator>& payload,
+                  bq::flexarray<T, Tag, SourceAllocator>&& value)
     -> std::expected<void, conversion_failure> {
     payload.assign_storage(std::move(value));
     return {};
+}
+
+template <class Tree>
+concept byte_tree = requires { typename std::remove_cvref_t<Tree>::payload_type; } &&
+                    byte_owner<typename std::remove_cvref_t<Tree>::payload_type>;
+
+} // namespace detail::flexarray_codec
+
+template <detail::flexarray_codec::byte_tree Tree, class Request>
+auto decode_tree(Tree&& source, type_tag<Request> request)
+    -> decltype(detail::flexarray_codec::decode_bytes(std::forward<Tree>(source).payload(),
+                                                      request)) {
+    return detail::flexarray_codec::decode_bytes(std::forward<Tree>(source).payload(), request);
+}
+
+template <detail::flexarray_codec::byte_tree Tree, class Value>
+    requires(!std::is_const_v<Tree>) && requires(Tree& target, Value&& value) {
+        detail::flexarray_codec::encode_bytes(target.payload(), std::forward<Value>(value));
+    }
+auto encode_tree(Tree& target, Value&& value) -> std::expected<void, conversion_failure> {
+    return detail::flexarray_codec::encode_bytes(target.payload(), std::forward<Value>(value));
 }
 
 } // namespace bq

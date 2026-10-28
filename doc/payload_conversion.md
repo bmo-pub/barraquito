@@ -1,11 +1,14 @@
 # Payload conversion: `as<T>()` and `put()`
 
 `#include <bq/tree.hpp>` and `#include <bq/flexarray_codec.hpp>` for built-in codecs.
-`<bq/codec.hpp>` declares the customization tags and conversion errors.
+`<bq/codec.hpp>` declares `bq::type_tag` and the conversion errors.
 
 Convert one Tree's **Payload**, at the root or at a **Path**. Reads interpret the Payload
-according to the requested type; writes replace it. Children and Entry keys are preserved.
-The generic Tree API works with user-defined Payloads and codecs too.
+according to the requested type; writes replace it. The built-in codecs preserve Children
+and Entry keys.
+The generic Tree API works with user-defined Payloads and codecs too: see
+[Codecs](structural_conversion.md) for the customization contract and for representations
+that also use Descendants.
 
 The built-in codecs accept `bq::flexarray<std::byte, Tag, Allocator>`, including
 `bq::pmr::flexarray<std::byte, Tag>`, for any tag and supported allocator. The bytes have no
@@ -63,10 +66,10 @@ non-const receiver. Path writes resolve like [`t[p]`](path.md), creating missing
 with its default-constructible Payload requirement (waived for an empty Path) and creating
 Segments such as `append`. `t.put(bq::self, value)` writes the root Payload and returns `t`.
 
-Decoders receive the selected Payload with the receiver's constness and value category,
-also after path Resolution. Encoders always receive `Payload&`, even on an rvalue Tree;
-the value argument is forwarded. A conversion is available only if that codec call is
-supported. All read policies obey the same constraints.
+Decoders receive the selected Tree with the receiver's constness and value category,
+also after path Resolution. Encoders always receive the selected Tree as a mutable lvalue,
+even on an rvalue receiver; the value argument is forwarded. A conversion is available only
+if that codec call is supported. All read policies obey the same constraints.
 
 ## Errors
 
@@ -79,6 +82,10 @@ equality. Codecs return it in `std::unexpected` for expected conversion failures
 | `insufficient_alignment` | Storage address cannot support the requested borrow or transfer |
 | `invalid_text` | Invalid syntax, empty numeric input or incomplete consumption |
 | `out_of_range` | A syntactically complete number is outside the destination range |
+| `missing_field` | A required field of a structural representation is absent |
+| `invalid_structure` | A representation's structure is invalid, such as conflicting alternatives |
+
+The built-in codecs report only the first four reasons; application codecs can report any.
 
 Required reads and writes translate these failures to `bq::conversion_error`, derived
 from `std::runtime_error`. Construct it from either a `conversion_reason` or a
@@ -328,80 +335,9 @@ specify their own mutation guarantees.
 
 ## Custom codecs
 
-Tree uses dependent, unqualified argument-dependent lookup (ADL) on the selected Payload:
-
-- `decode_payload(payload, bq::type_tag<T>{})` returns
-  `std::expected<Result, bq::conversion_failure>`. `type_tag<T>` dispatches on the request
-  type; it is separate from array semantic tags.
-- `encode_payload(payload, value, bq::encode_tag{})` returns exactly
-  `std::expected<void, bq::conversion_failure>`. This tagged form takes precedence when
-  it qualifies; otherwise Tree tries `encode_payload(payload, value)` with the same exact
-  return-type requirement. Only the chosen encoder runs. Failure or an exception does not
-  retry the other form.
-- Return expected conversion failures rather than throwing them. Allocation failures and
-  unrelated exceptions may propagate. Constrain unsupported operations out.
-- Use `std::reference_wrapper<U>` for reference results: C++23 `expected` cannot store
-  `U&`. Tree implements the read policies and reference unwrapping around the codec.
-
-Put codecs in a namespace associated with the Payload or value/request type. The tags also
-associate namespace `bq`, allowing codecs there for standard-library Payloads and values
-without adding declarations to `std`. They do not search unrelated namespaces. Codec
-headers may follow the generic Tree header, but declarations must precede the first
-instantiation that checks or uses the conversion; definitions follow ordinary C++ rules.
-
-Every borrowing codec must reject rvalue Payloads and preserve source constness in its
-constraints. A `Payload const&` overload alone is insufficient because it accepts rvalues.
-Tree does not infer borrowing from a result type. Custom borrowed handles remain value
-results: optional reads wrap the handle, fallback reads return a handle, and the pointer
-policy is unavailable unless the codec returns a reference wrapper.
-
-This complete codec copies text on writes and owning reads, and allows a read-only custom
-borrow only from lvalues. Its writes stage the replacement before swapping, so aliased
-inputs and allocation failures preserve the old contents until commit.
-
-```cpp
-#include <bq/tree.hpp>
-#include <concepts>
-#include <expected>
-#include <string>
-#include <string_view>
-#include <type_traits>
-#include <utility>
-#include <cassert>
-
-namespace app {
-struct payload { std::string text; };
-struct text_view { std::string_view text; };
-
-template <class P>
-    requires std::same_as<std::remove_cvref_t<P>, payload>
-          && std::is_lvalue_reference_v<P&&>
-auto decode_payload(P&& source, bq::type_tag<text_view>)
-    -> std::expected<text_view, bq::conversion_failure> {
-    return text_view{source.text};
-}
-
-auto decode_payload(payload const& source, bq::type_tag<std::string>)
-    -> std::expected<std::string, bq::conversion_failure> {
-    return source.text;
-}
-
-auto encode_payload(payload& target, std::string_view value, bq::encode_tag)
-    -> std::expected<void, bq::conversion_failure> {
-    std::string replacement(value);
-    target.text.swap(replacement);
-    return {};
-}
-}
-
-int main() {
-    bq::tree<app::payload> t;
-    t.put(std::string_view{"hello"});
-    auto borrowed = std::as_const(t).as<app::text_view>();
-    assert(borrowed.text == "hello");
-    assert(t.as<app::text_view>(std::nullopt)->text == "hello");
-    auto owned = std::move(t).as<std::string>();
-    assert(owned == "hello");
-    // std::move(t).as<app::text_view>() is constrained out.
-}
-```
+Application codecs implement `decode_tree(source, bq::type_tag<T>{})` and
+`encode_tree(target, value)`, found by argument-dependent lookup and receiving the whole
+selected Tree. The built-in codecs are such a pair, constrained to byte-owner Payloads and
+changing only the Payload. See [Codecs](structural_conversion.md) for the contract, where to
+declare codecs, borrowing rules, structural representations and migration from the former
+`decode_payload`/`encode_payload` hooks.

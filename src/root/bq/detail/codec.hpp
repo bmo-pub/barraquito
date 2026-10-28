@@ -17,10 +17,10 @@ namespace codec_lookup {
 
 // Templates keep MSVC's lookup dependent, so it finds codecs declared after this header.
 template <class = void>
-void decode_payload(...) = delete;
+void decode_tree(...) = delete;
 
 template <class = void>
-void encode_payload(...) = delete;
+void encode_tree(...) = delete;
 
 using encode_result = std::expected<void, conversion_failure>;
 
@@ -30,48 +30,33 @@ inline constexpr bool is_decode_result = false;
 template <class Result>
 inline constexpr bool is_decode_result<std::expected<Result, conversion_failure>> = true;
 
-template <class Payload, class Request>
-concept decodable = requires(Payload&& payload) {
-    requires is_decode_result<decltype(decode_payload(std::forward<Payload>(payload),
-                                                      type_tag<Request>{}))>;
+template <class Tree, class Request>
+concept decodable = requires(Tree&& tree) {
+    requires is_decode_result<decltype(decode_tree(std::forward<Tree>(tree), type_tag<Request>{}))>;
 };
 
-template <class Payload, class Request>
+template <class Tree, class Request>
 struct decode_result {};
 
-template <class Payload, class Request>
-    requires decodable<Payload, Request>
-struct decode_result<Payload, Request> {
-    using type = decltype(decode_payload(std::declval<Payload>(), type_tag<Request>{}));
+template <class Tree, class Request>
+    requires decodable<Tree, Request>
+struct decode_result<Tree, Request> {
+    using type = decltype(decode_tree(std::declval<Tree>(), type_tag<Request>{}));
 };
 
-template <class Request, class Payload>
-constexpr auto decode(Payload&& payload) {
-    return decode_payload(std::forward<Payload>(payload), type_tag<Request>{});
+template <class Request, class Tree>
+constexpr auto decode(Tree&& tree) {
+    return decode_tree(std::forward<Tree>(tree), type_tag<Request>{});
 }
 
-template <class Payload, class Value>
-concept tagged_encodable = requires(Payload& payload, Value&& value) {
-    {
-        encode_payload(payload, std::forward<Value>(value), encode_tag{})
-    } -> std::same_as<encode_result>;
+template <class Tree, class Value>
+concept encodable = requires(Tree& tree, Value&& value) {
+    { encode_tree(tree, std::forward<Value>(value)) } -> std::same_as<encode_result>;
 };
 
-template <class Payload, class Value>
-concept untagged_encodable = requires(Payload& payload, Value&& value) {
-    { encode_payload(payload, std::forward<Value>(value)) } -> std::same_as<encode_result>;
-};
-
-template <class Payload, class Value>
-concept encodable = tagged_encodable<Payload, Value> || untagged_encodable<Payload, Value>;
-
-template <class Payload, class Value>
-constexpr encode_result encode(Payload& payload, Value&& value) {
-    if constexpr (tagged_encodable<Payload, Value>) {
-        return encode_payload(payload, std::forward<Value>(value), encode_tag{});
-    } else {
-        return encode_payload(payload, std::forward<Value>(value));
-    }
+template <class Tree, class Value>
+constexpr encode_result encode(Tree& tree, Value&& value) {
+    return encode_tree(tree, std::forward<Value>(value));
 }
 
 } // namespace codec_lookup
@@ -81,8 +66,8 @@ using codec_lookup::decode;
 using codec_lookup::encodable;
 using codec_lookup::encode;
 
-template <class Payload, class Request>
-using decoded_t = typename codec_lookup::decode_result<Payload, Request>::type::value_type;
+template <class Tree, class Request>
+using decoded_t = typename codec_lookup::decode_result<Tree, Request>::type::value_type;
 
 template <class T>
 inline constexpr bool is_reference_wrapper = false;
@@ -99,8 +84,8 @@ constexpr decltype(auto) unwrap(Result&& result) {
     }
 }
 
-template <class Payload, class Request>
-using read_result_t = decltype(unwrap(std::declval<decoded_t<Payload, Request>>()));
+template <class Tree, class Request>
+using read_result_t = decltype(unwrap(std::declval<decoded_t<Tree, Request>>()));
 
 template <class Fallback, class Result>
 concept fallback_for =

@@ -26,27 +26,29 @@ struct number {
     friend bool operator==(number const&, number const&) = default;
 };
 
-inline auto encode_payload(number& target, int value)
-    -> std::expected<void, bq::conversion_failure> {
+template <bq::test::tree_of<number> Tree>
+auto encode_tree(Tree& target, int value) -> std::expected<void, bq::conversion_failure> {
     if (value < 0) {
         return std::unexpected(bq::conversion_failure{bq::conversion_reason::out_of_range});
     }
-    target.value = value;
+    target.payload().value = value;
     return {};
 }
 
-inline auto encode_payload(number& target, std::vector<int> const& values)
+template <bq::test::tree_of<number> Tree>
+auto encode_tree(Tree& target, std::vector<int> const& values)
     -> std::expected<void, bq::conversion_failure> {
-    target.value = 0;
+    target.payload().value = 0;
     for (int value : values) {
-        target.value += value;
+        target.payload().value += value;
     }
     return {};
 }
 
-inline auto encode_payload(number& target, std::initializer_list<int> values)
+template <bq::test::tree_of<number> Tree>
+auto encode_tree(Tree& target, std::initializer_list<int> values)
     -> std::expected<void, bq::conversion_failure> {
-    return encode_payload(target, std::vector<int>(values));
+    return encode_tree(target, std::vector<int>(values));
 }
 
 } // namespace app

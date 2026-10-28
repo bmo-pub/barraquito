@@ -17,17 +17,18 @@
 
 namespace app {
 
+using bq::test::tree_of;
+
 struct label {
     std::string text;
 
     friend bool operator==(label const&, label const&) = default;
 };
 
-template <class Tree>
-    requires std::same_as<typename Tree::payload_type, label>
-auto encode_payload(label& target, Tree const& source)
+template <tree_of<label> Target, tree_of<label> Tree>
+auto encode_tree(Target& target, Tree const& source)
     -> std::expected<void, bq::conversion_failure> {
-    target.text = "encoded " + source.payload().text;
+    target.payload().text = "encoded " + source.payload().text;
     return {};
 }
 
@@ -35,12 +36,12 @@ struct counter {
     int value = 0;
 };
 
-inline auto encode_payload(counter& target, int value)
-    -> std::expected<void, bq::conversion_failure> {
+template <tree_of<counter> Tree>
+auto encode_tree(Tree& target, int value) -> std::expected<void, bq::conversion_failure> {
     if (value < 0) {
         return std::unexpected(bq::conversion_failure{bq::conversion_reason::out_of_range});
     }
-    target.value = value;
+    target.payload().value = value;
     return {};
 }
 
@@ -50,21 +51,22 @@ struct note {
     friend bool operator==(note const&, note const&) = default;
 };
 
-inline auto encode_payload(note& target, int value) -> std::expected<void, bq::conversion_failure> {
-    target.text = "int " + std::to_string(value);
+template <tree_of<note> Tree>
+auto encode_tree(Tree& target, int value) -> std::expected<void, bq::conversion_failure> {
+    target.payload().text = "int " + std::to_string(value);
     return {};
 }
 
-inline auto encode_payload(note& target, std::optional<int> const&)
+template <tree_of<note> Tree>
+auto encode_tree(Tree& target, std::optional<int> const&)
     -> std::expected<void, bq::conversion_failure> {
-    target.text = "optional";
+    target.payload().text = "optional";
     return {};
 }
 
-template <class Tree>
-    requires std::same_as<typename Tree::payload_type, note>
-auto encode_payload(note& target, Tree const*) -> std::expected<void, bq::conversion_failure> {
-    target.text = "pointer";
+template <tree_of<note> Target, tree_of<note> Tree>
+auto encode_tree(Target& target, Tree const*) -> std::expected<void, bq::conversion_failure> {
+    target.payload().text = "pointer";
     return {};
 }
 

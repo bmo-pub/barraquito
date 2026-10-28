@@ -22,10 +22,11 @@
 
 namespace bq {
 
-auto encode_payload(std::vector<std::byte>& payload, int value, encode_tag)
-    -> std::expected<void, conversion_failure> {
-    payload.assign(sizeof value, std::byte{});
-    std::memcpy(payload.data(), &value, sizeof value);
+template <class Tree>
+    requires std::same_as<typename Tree::payload_type, std::vector<std::byte>>
+auto encode_tree(Tree& target, int value) -> std::expected<void, conversion_failure> {
+    target.payload().assign(sizeof value, std::byte{});
+    std::memcpy(target.payload().data(), &value, sizeof value);
     return {};
 }
 
@@ -39,119 +40,119 @@ inline constexpr auto invalid_text =
 inline constexpr auto out_of_range =
     std::unexpected(bq::conversion_failure{bq::conversion_reason::out_of_range});
 
+using bq::test::tree_of;
+
 struct cell {
     std::optional<int> number;
 
     friend bool operator==(cell const&, cell const&) = default;
 };
 
-auto decode_payload(cell const& source, bq::type_tag<int>)
+template <tree_of<cell> Tree>
+auto decode_tree(Tree const& source, bq::type_tag<int>)
     -> std::expected<int, bq::conversion_failure> {
-    if (!source.number) {
+    if (!source.payload().number) {
         return invalid_text;
     }
-    return *source.number;
+    return *source.payload().number;
 }
 
-template <class P>
-    requires std::same_as<std::remove_cvref_t<P>, cell> && std::is_lvalue_reference_v<P&&>
-auto decode_payload(P&& source, bq::type_tag<int&>)
-    -> std::expected<std::reference_wrapper<std::remove_reference_t<decltype(*source.number)>>,
-                     bq::conversion_failure> {
-    if (!source.number) {
+template <class Tree>
+    requires tree_of<Tree, cell> && std::is_lvalue_reference_v<Tree&&>
+auto decode_tree(Tree&& source, bq::type_tag<int&>) -> std::expected<
+    std::reference_wrapper<std::remove_reference_t<decltype(*source.payload().number)>>,
+    bq::conversion_failure> {
+    if (!source.payload().number) {
         return invalid_text;
     }
-    return std::ref(*source.number);
+    return std::ref(*source.payload().number);
 }
 
-auto decode_payload(cell const& source, bq::type_tag<std::any>)
+template <tree_of<cell> Tree>
+auto decode_tree(Tree const& source, bq::type_tag<std::any>)
     -> std::expected<std::any, bq::conversion_failure> {
-    if (!source.number) {
+    if (!source.payload().number) {
         return invalid_text;
     }
-    return std::any(*source.number);
+    return std::any(*source.payload().number);
 }
 
-auto encode_payload(cell& target, int value) -> std::expected<void, bq::conversion_failure> {
+template <tree_of<cell> Tree>
+auto encode_tree(Tree& target, int value) -> std::expected<void, bq::conversion_failure> {
     if (value < 0) {
         return out_of_range;
     }
-    target.number = value;
+    target.payload().number = value;
     return {};
+}
+
+struct child_count {
+    std::size_t value;
+};
+
+template <tree_of<cell> Tree>
+auto decode_tree(Tree const& source, bq::type_tag<child_count>)
+    -> std::expected<child_count, bq::conversion_failure> {
+    return child_count{bq::test::count(source.children())};
 }
 
 struct journal {
     std::vector<std::string> calls;
 };
 
-struct wrongly_tagged {};
+struct wrongly_decoded {};
 struct wrongly_encoded {};
 struct throwing {};
 struct unsupported {};
 
-auto decode_payload(journal const&, bq::type_tag<throwing>)
+template <tree_of<journal> Tree>
+auto decode_tree(Tree const&, bq::type_tag<throwing>)
     -> std::expected<throwing, bq::conversion_failure> {
     throw std::runtime_error("throwing");
 }
 
-template <class P>
-    requires std::same_as<std::remove_cvref_t<P>, journal> && std::is_lvalue_reference_v<P&&>
-auto decode_payload(P&&, bq::type_tag<throwing&>)
+template <class Tree>
+    requires tree_of<Tree, journal> && std::is_lvalue_reference_v<Tree&&>
+auto decode_tree(Tree&&, bq::type_tag<throwing&>)
     -> std::expected<std::reference_wrapper<throwing const>, bq::conversion_failure> {
     throw std::runtime_error("throwing");
 }
 
-auto encode_payload(journal& target, int value, bq::encode_tag)
-    -> std::expected<void, bq::conversion_failure> {
-    target.calls.push_back("tagged");
+template <tree_of<journal> Tree>
+wrongly_decoded decode_tree(Tree const&, bq::type_tag<wrongly_decoded>) {
+    return {};
+}
+
+template <tree_of<journal> Tree>
+auto encode_tree(Tree& target, int value) -> std::expected<void, bq::conversion_failure> {
+    target.payload().calls.push_back("encoded");
     if (value < 0) {
         return out_of_range;
     }
     return {};
 }
 
-auto encode_payload(journal& target, int) -> std::expected<void, bq::conversion_failure> {
-    target.calls.push_back("untagged");
-    return {};
-}
-
-auto encode_payload(journal& target, throwing, bq::encode_tag)
-    -> std::expected<void, bq::conversion_failure> {
-    target.calls.push_back("tagged");
+template <tree_of<journal> Tree>
+auto encode_tree(Tree& target, throwing) -> std::expected<void, bq::conversion_failure> {
+    target.payload().calls.push_back("encoded");
     throw std::runtime_error("throwing");
 }
 
-auto encode_payload(journal& target, throwing) -> std::expected<void, bq::conversion_failure> {
-    target.calls.push_back("untagged");
+template <tree_of<journal> Tree>
+std::expected<void, int> encode_tree(Tree&, wrongly_encoded) {
     return {};
 }
 
-bool encode_payload(journal&, wrongly_tagged, bq::encode_tag) {
-    return true;
-}
-
-auto encode_payload(journal& target, wrongly_tagged)
+template <tree_of<journal> Tree>
+auto encode_tree(Tree& target, std::string const& value)
     -> std::expected<void, bq::conversion_failure> {
-    target.calls.push_back("untagged");
+    target.payload().calls.push_back("copied " + value);
     return {};
 }
 
-bool encode_payload(journal&, wrongly_encoded, bq::encode_tag) {
-    return true;
-}
-std::expected<void, int> encode_payload(journal&, wrongly_encoded) {
-    return {};
-}
-
-auto encode_payload(journal& target, std::string const& value)
-    -> std::expected<void, bq::conversion_failure> {
-    target.calls.push_back("copied " + value);
-    return {};
-}
-
-auto encode_payload(journal& target, std::string&& value)
-    -> std::expected<void, bq::conversion_failure> {
-    target.calls.push_back("moved " + std::move(value));
+template <tree_of<journal> Tree>
+auto encode_tree(Tree& target, std::string&& value) -> std::expected<void, bq::conversion_failure> {
+    target.payload().calls.push_back("moved " + std::move(value));
     return {};
 }
 
@@ -159,7 +160,8 @@ struct fixed {
     explicit fixed(int) {}
 };
 
-auto encode_payload(fixed&, int) -> std::expected<void, bq::conversion_failure> {
+template <tree_of<fixed> Tree>
+auto encode_tree(Tree&, int) -> std::expected<void, bq::conversion_failure> {
     return {};
 }
 
@@ -174,9 +176,9 @@ struct copy_counter {
     copy_counter& operator=(copy_counter&&) noexcept = default;
 };
 
-auto encode_payload(copy_counter& target, int value)
-    -> std::expected<void, bq::conversion_failure> {
-    target.value = value;
+template <tree_of<copy_counter> Tree>
+auto encode_tree(Tree& target, int value) -> std::expected<void, bq::conversion_failure> {
+    target.payload().value = value;
     return {};
 }
 
@@ -188,16 +190,18 @@ struct text_view {
     std::string_view text;
 };
 
-template <class P>
-    requires std::same_as<std::remove_cvref_t<P>, payload> && std::is_lvalue_reference_v<P&&>
-auto decode_payload(P&& source, bq::type_tag<text_view>)
+template <class Tree>
+    requires tree_of<Tree, payload> && std::is_lvalue_reference_v<Tree&&>
+auto decode_tree(Tree&& source, bq::type_tag<text_view>)
     -> std::expected<text_view, bq::conversion_failure> {
-    return text_view{source.text};
+    return text_view{source.payload().text};
 }
 
-auto decode_payload(payload&& source, bq::type_tag<std::string>)
+template <class Tree>
+    requires tree_of<Tree, payload> && (!std::is_reference_v<Tree>) && (!std::is_const_v<Tree>)
+auto decode_tree(Tree&& source, bq::type_tag<std::string>)
     -> std::expected<std::string, bq::conversion_failure> {
-    return std::move(source.text);
+    return std::move(source.payload().text);
 }
 
 } // namespace app
@@ -260,7 +264,9 @@ BOOST_AUTO_TEST_CASE(conversion_error_retains_its_reason_and_names_it) {
         {bq::conversion_reason::insufficient_alignment, "insufficient_alignment"},
         {bq::conversion_reason::invalid_text, "invalid_text"},
         {bq::conversion_reason::out_of_range, "out_of_range"},
-        {static_cast<bq::conversion_reason>(7), "unknown"},
+        {bq::conversion_reason::missing_field, "missing_field"},
+        {bq::conversion_reason::invalid_structure, "invalid_structure"},
+        {static_cast<bq::conversion_reason>(9), "unknown"},
         {static_cast<bq::conversion_reason>(-1), "unknown"},
     };
     for (auto const& [reason, name] : named) {
@@ -448,7 +454,7 @@ BOOST_AUTO_TEST_CASE(rvalue_path_write_moves_the_selected_descendant_out) {
     static_assert(std::same_as<decltype(std::move(root).put(a, 1)), counter_tree&&>);
 }
 
-BOOST_AUTO_TEST_CASE(tagged_encoder_in_bq_serves_a_standard_library_payload) {
+BOOST_AUTO_TEST_CASE(encoder_in_bq_serves_a_standard_library_payload) {
     bq::tree<std::vector<std::byte>> t;
     t.put(0x01020304);
     int stored = 0;
@@ -457,29 +463,36 @@ BOOST_AUTO_TEST_CASE(tagged_encoder_in_bq_serves_a_standard_library_payload) {
     BOOST_TEST(stored == 0x01020304);
 }
 
-BOOST_AUTO_TEST_CASE(tagged_encoder_wins_and_is_never_retried_untagged) {
+BOOST_AUTO_TEST_CASE(encoder_failures_and_exceptions_reach_the_writer_once) {
     using calls = std::vector<std::string>;
     journal_tree t;
     t.put(1);
-    BOOST_TEST(t.payload().calls == calls{"tagged"});
+    BOOST_TEST(t.payload().calls == calls{"encoded"});
 
     t.payload().calls.clear();
     BOOST_CHECK_EXCEPTION(t.put(-1), bq::conversion_error,
                           has_reason(bq::conversion_reason::out_of_range));
-    BOOST_TEST(t.payload().calls == calls{"tagged"});
+    BOOST_TEST(t.payload().calls == calls{"encoded"});
 
     t.payload().calls.clear();
     BOOST_CHECK_THROW(t.put(app::throwing{}), std::runtime_error);
-    BOOST_TEST(t.payload().calls == calls{"tagged"});
+    BOOST_TEST(t.payload().calls == calls{"encoded"});
 }
 
-BOOST_AUTO_TEST_CASE(encoders_must_return_the_exact_expected_type) {
-    journal_tree t;
-    t.put(app::wrongly_tagged{});
-    BOOST_TEST(t.payload().calls == std::vector<std::string>{"untagged"});
+BOOST_AUTO_TEST_CASE(codecs_must_return_the_exact_expected_types) {
     static_assert(!writable<journal_tree&, app::wrongly_encoded>);
     static_assert(!writable<journal_tree&, app::unsupported>);
     static_assert(!writable<journal_tree const&, int>);
+    static_assert(readable_under_no_policy<journal_tree&, app::wrongly_decoded>);
+    static_assert(readable_under_no_policy<journal_tree&, app::unsupported>);
+}
+
+BOOST_AUTO_TEST_CASE(decoders_receive_the_whole_tree) {
+    auto const root = make_cell_sample();
+    BOOST_TEST(root.as<app::child_count>().value == 4u);
+    BOOST_TEST(root.as<app::child_count>(bq::any("net")).value == 1u);
+    BOOST_TEST(root.as<app::child_count>(bq::any("net"), std::nullopt)->value == 1u);
+    BOOST_TEST(root.as<app::child_count>(bq::any("missing"), app::child_count{9}).value == 9u);
 }
 
 BOOST_AUTO_TEST_CASE(write_values_are_forwarded_once_with_their_category) {
@@ -539,7 +552,7 @@ BOOST_AUTO_TEST_CASE(path_write_failures_keep_resolution_errors_and_created_entr
     BOOST_TEST(keys_of(root.children()) == original_keys);
 }
 
-BOOST_AUTO_TEST_CASE(path_writes_forward_values_and_find_tagged_encoders) {
+BOOST_AUTO_TEST_CASE(path_writes_forward_values_and_find_encoders_in_bq) {
     bq::tree<app::journal, bq::test::string_map> journals;
     std::string text = bq::test::long_text('y');
     journals.put(bq::any("a"), text);

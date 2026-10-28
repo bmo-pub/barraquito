@@ -9,6 +9,7 @@
 
 #include <boost/mpl/list.hpp>
 
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
@@ -18,13 +19,14 @@
 #include <optional>
 #include <string>
 #include <tuple>
+#include <type_traits>
 #include <vector>
 
 namespace bq::test {
 
-using pmr_doc = bq::pmr::assoc_tree<std::pmr::string, bq::pmr::flexarray<std::byte>,
-                                    bq::doc::children_type::hasher,
-                                    bq::doc::children_type::key_equal>;
+using pmr_doc =
+    bq::pmr::assoc_tree<std::pmr::string, bq::pmr::flexarray<std::byte>,
+                        bq::doc::children_type::hasher, bq::doc::children_type::key_equal>;
 
 struct resource_call {
     std::size_t bytes;
@@ -236,6 +238,9 @@ int copies_during(auto action) {
     action();
     return counted_key::copies;
 }
+
+template <class Tree, class Payload>
+concept tree_of = std::same_as<typename std::remove_cvref_t<Tree>::payload_type, Payload>;
 
 template <class Tree, class T, class... Args>
 concept readable_as = requires(Tree&& tree, Args&&... args) {

@@ -30,7 +30,8 @@ config.erase(bq::any("server") / bq::any("port"));
 
 Read or replace a Payload with `as<T>()` and `put()`, at the root or at a Path.
 See [Payload conversion](payload_conversion.md) for read policies, built-in binary/text
-codecs, ownership and custom codecs.
+codecs and ownership, and [Codecs](structural_conversion.md) for custom codecs and
+representations that span Payload and Descendants.
 
 ## Compose a Tree inline
 
@@ -51,7 +52,7 @@ auto cfg = bq::doc{}
 | Call | Effect at the target |
 |---|---|
 | `t(p)` | `t[p]`: resolve or create; an existing target is unchanged |
-| `t(p, value)` | `t.put(p, value)`: encode the Payload; Children are kept |
+| `t(p, value)` | `t.put(p, value)`: encode through the value's Codec; scalar codecs keep Children |
 | `t(p, tree)` | `t[p] = tree`: replace Payload and Children; the Entry key is kept |
 | `t(p, opt)` | `std::optional`: `t(p, *opt)` if engaged, else nothing |
 | `t(p, ptr)` | `Tree*` or `Tree const*`: `t(p, *ptr)` as a copy if not null, else nothing |

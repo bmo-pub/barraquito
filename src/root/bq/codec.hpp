@@ -8,13 +8,13 @@ namespace bq {
 template <class T>
 struct type_tag {};
 
-struct encode_tag {};
-
 enum class conversion_reason {
     incompatible_size,
     insufficient_alignment,
     invalid_text,
-    out_of_range
+    out_of_range,
+    missing_field,
+    invalid_structure
 };
 
 struct conversion_failure {
@@ -44,6 +44,10 @@ private:
             return "invalid_text";
         case conversion_reason::out_of_range:
             return "out_of_range";
+        case conversion_reason::missing_field:
+            return "missing_field";
+        case conversion_reason::invalid_structure:
+            return "invalid_structure";
         }
         return "unknown";
     }
