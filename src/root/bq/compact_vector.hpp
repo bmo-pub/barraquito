@@ -170,18 +170,18 @@ public:
     template <detail::compact::legacy_input_iterator It>
     compact_vector(It first, It last, Allocator const& allocator = Allocator())
         : compact_vector(allocator) {
-        insert_iterators(end_, std::move(first), std::move(last));
+        initialize(std::ranges::subrange(std::move(first), std::move(last)));
     }
 
     template <detail::compact::compatible_range<T> R>
     compact_vector(std::from_range_t, R&& range, Allocator const& allocator = Allocator())
         : compact_vector(allocator) {
-        insert_range(end(), std::forward<R>(range));
+        initialize(std::forward<R>(range));
     }
 
     compact_vector(std::initializer_list<T> values, Allocator const& allocator = Allocator())
         : compact_vector(allocator) {
-        insert_forward(end_, values.begin(), values.size());
+        initialize(values);
     }
 
     compact_vector(compact_vector&& other) noexcept
@@ -415,7 +415,10 @@ public:
             ++end_;
         } else {
             temporary element(allocator_, std::forward<Args>(args)...);
-            insert_in_place(pos, std::make_move_iterator(std::addressof(element.value)), 1);
+            alloc_traits::construct(allocator_, end_, std::move(end_[-1]));
+            ++end_;
+            std::move_backward(pos, end_ - 2, end_ - 1);
+            *pos = std::move(element.value);
         }
         return pos;
     }
@@ -692,6 +695,38 @@ private:
         }
     }
 
+    // Replaces the elements with count elements from first in an exact-fit block. Strong guarantee.
+    template <class It>
+    void adopt_fresh(It first, size_type count) {
+        T* const fresh = allocate_block(count);
+        try {
+            construct_range(fresh, first, count);
+        } catch (...) {
+            deallocate_block(fresh, count);
+            throw;
+        }
+        adopt(fresh, fresh + count);
+    }
+
+    template <class R>
+    void initialize(R&& range) {
+        if constexpr (std::ranges::forward_range<R>) {
+            size_type const count = static_cast<size_type>(std::ranges::distance(range));
+            if (count == 0) {
+                return;
+            }
+            if (count > max_size()) {
+                throw std::length_error("bq::compact_vector");
+            }
+            adopt_fresh(std::ranges::begin(range), count);
+        } else {
+            if constexpr (std::ranges::sized_range<R>) {
+                reserve(static_cast<size_type>(std::ranges::size(range)));
+            }
+            insert_input(end_, std::ranges::begin(range), std::ranges::end(range));
+        }
+    }
+
     template <class It>
     void assign_forward(It first, size_type count) {
         size_type const old_size = size();
@@ -699,14 +734,7 @@ private:
             if (count > max_size()) {
                 throw std::length_error("bq::compact_vector::assign");
             }
-            T* const fresh = allocate_block(count);
-            try {
-                construct_range(fresh, first, count);
-            } catch (...) {
-                deallocate_block(fresh, count);
-                throw;
-            }
-            adopt(fresh, fresh + count);
+            adopt_fresh(std::move(first), count);
         } else if (count <= old_size) {
             T* const new_end =
                 std::ranges::copy_n(std::move(first), static_cast<difference_type>(count), begin_)

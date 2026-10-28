@@ -366,7 +366,9 @@ auto encode_tree(Tree& target, std::chrono::duration<Rep, Period> value)
     auto const m = duration_cast<minutes>(total - h);
     auto const s = total - h - m;
     for (auto const& [key, count] :
-         {std::pair{"hours"sv, h.count()}, {"minutes"sv, m.count()}, {"seconds"sv, s.count()}}) {
+         {std::pair<std::string_view, seconds::rep>{"hours"sv, h.count()},
+          {"minutes"sv, m.count()},
+          {"seconds"sv, s.count()}}) {
         if (count == 0) {
             target.erase(any(key));
         } else {
