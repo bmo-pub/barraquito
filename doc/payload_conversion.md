@@ -1,16 +1,18 @@
 # Payload conversion: `as<T>()` and `put()`
 
-`#include <bq/tree.hpp>` and `#include <bq/flexarray_codec.hpp>` for built-in codecs.
+`#include <bq/tree.hpp>` and the needed `<bq/codec/scalar.hpp>`,
+`<bq/codec/text.hpp>` or `<bq/codec/binary.hpp>` for payload codecs.
+`<bq/doc.hpp>` includes these and the pair/tuple codec.
 `<bq/codec.hpp>` declares `bq::type_tag` and the conversion errors.
 
 Convert one Tree's **Payload**, at the root or at a **Path**. Reads interpret the Payload
-according to the requested type; writes replace it. The built-in codecs preserve Children
+according to the requested type; writes replace it. The built-in payload codecs preserve Children
 and Entry keys.
 The generic Tree API works with user-defined Payloads and codecs too: see
 [Codecs](structural_conversion.md) for the customization contract and for representations
 that also use Descendants.
 
-The built-in codecs accept `bq::flexarray<std::byte, Tag, Allocator>`, including
+The built-in payload codecs accept `bq::flexarray<std::byte, Tag, Allocator>`, including
 `bq::pmr::flexarray<std::byte, Tag>`, for any tag and supported allocator. The bytes have no
 runtime type, encoding or semantic tag. A read supplies the interpretation; a write erases
 the source array's tag without changing the Payload's compile-time tag.
@@ -19,7 +21,8 @@ the source array's tag without changing the Payload's compile-time tag.
 
 ```cpp
 #include <bq/tree.hpp>
-#include <bq/flexarray_codec.hpp>
+#include <bq/codec/scalar.hpp>
+#include <bq/codec/text.hpp>
 #include <cassert>
 #include <optional>
 #include <string>
@@ -85,7 +88,8 @@ equality. Codecs return it in `std::unexpected` for expected conversion failures
 | `missing_field` | A required field of a structural representation is absent |
 | `invalid_structure` | A representation's structure is invalid, such as conflicting alternatives |
 
-The built-in codecs report only the first four reasons; application codecs can report any.
+The built-in payload codecs report only the first four reasons; structural codecs can also
+report `invalid_structure`.
 
 Required reads and writes translate these failures to `bq::conversion_error`, derived
 from `std::runtime_error`. Construct it from either a `conversion_reason` or a
@@ -118,7 +122,7 @@ bytes, not ownership. Requested tags supply a role without checking a stored rol
 
 ```cpp
 #include <bq/tree.hpp>
-#include <bq/flexarray_codec.hpp>
+#include <bq/codec/binary.hpp>
 #include <cassert>
 #include <span>
 #include <utility>
@@ -260,7 +264,7 @@ view or span. A null raw pointer does not mean empty content.
 
 ```cpp
 #include <bq/tree.hpp>
-#include <bq/flexarray_codec.hpp>
+#include <bq/codec/text.hpp>
 #include <cassert>
 #include <string>
 #include <string_view>
@@ -306,7 +310,7 @@ extract one:
 
 ```cpp
 #include <bq/tree.hpp>
-#include <bq/flexarray_codec.hpp>
+#include <bq/codec/binary.hpp>
 #include <cassert>
 #include <utility>
 
@@ -337,7 +341,8 @@ specify their own mutation guarantees.
 
 Application codecs implement `decode_tree(source, bq::type_tag<T>{})` and
 `encode_tree(target, value)`, found by argument-dependent lookup and receiving the whole
-selected Tree. The built-in codecs are such a pair, constrained to byte-owner Payloads and
-changing only the Payload. See [Codecs](structural_conversion.md) for the contract, where to
+selected Tree. The built-in payload codecs follow that contract, constrain the Tree to a
+byte-Flexarray Payload and change only the Payload. The built-in pair/tuple codec instead
+replaces the whole Tree. See [Codecs](structural_conversion.md) for the contract, where to
 declare codecs, borrowing rules, structural representations and migration from the former
 `decode_payload`/`encode_payload` hooks.

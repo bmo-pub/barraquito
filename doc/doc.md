@@ -7,8 +7,8 @@
 A **Document** is an **Associative Tree** (see [Associative Tree](#associative-tree)) with text
 keys and an untagged byte **Flexarray** **Payload**. Every **Sub-document** (a Descendant of a
 Document) is itself a Document. The bytes have no runtime type. A read gives them an
-interpretation through the built-in codecs (see `payload_conversion.md`), which `<bq/doc.hpp>`
-includes.
+interpretation through built-in payload codecs (see [Payload conversion](payload_conversion.md)).
+`<bq/doc.hpp>` also includes the [pair/tuple structural codec](structural_conversion.md#built-in-positional-pairs-and-tuples).
 
 ```cpp
 using bq::doc = bq::assoc_tree<std::string, bq::flexarray<std::byte>, KeyHash, KeyEqual>;

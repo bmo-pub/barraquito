@@ -1,6 +1,7 @@
 # Codecs: custom and structural representations
 
 `#include <bq/tree.hpp>`. `<bq/codec.hpp>` declares `bq::type_tag` and the conversion errors.
+`<bq/doc.hpp>` includes the built-in codecs.
 
 A **Codec** maps a value type to a Tree representation using the Tree's **Payload**, its
 **Descendants**, or both. `t.as<T>(…)` decodes and `t.put(…)` encodes through one Codec
@@ -31,6 +32,60 @@ encode_tree(target, value)                     // -> std::expected<void, bq::con
 - Return expected failures. Allocation failures and other exceptions may propagate.
 
 Each Codec's mutation scope, failure guarantee and borrow safety are its own responsibility.
+
+Built-ins are grouped by value family under `<bq/codec/>`: `scalar.hpp` for numeric and bool
+text, `text.hpp` for character and string values, `binary.hpp` for `bin`, spans and Flexarrays,
+and `tuple.hpp` for pairs and tuples. A value family's header does not imply a payload-only
+or structural representation. Include the relevant headers explicitly for other Trees;
+`<bq/doc.hpp>` includes all four. The byte codecs call the Tree hooks directly; there is no
+separate byte-codec customization contract.
+Future chrono or SIMD codecs can have their own opt-in value-family headers without choosing
+between payload and descendant representations now.
+
+## Built-in positional pairs and tuples
+
+`std::pair<A, B>` and `std::tuple<T...>` use one ordered child Entry per element. For a
+Document, each Entry has an empty key; for a sequence-Children Tree, Entries have no keys.
+The parent Payload is empty. A two-element tuple and a pair have the same representation:
+the requested type selects the result. `std::tuple<>` is an empty Tree.
+
+Decoding requires exactly the requested number of Entries, an empty parent Payload, and
+empty keys in keyed Children. A wrong count, non-empty key or non-empty Payload returns
+`invalid_structure`; a nested codec failure retains its own reason. Each element uses its
+own Codec, so pairs and tuples can nest and contain application-defined types. Reference
+element types such as `std::tuple<T&>` are not supported. Borrowing value elements such as
+`std::string_view` obey the nested codec's source-lifetime constraints, including rejection
+of an rvalue Tree when the result would borrow from it.
+
+An lvalue pair or tuple forwards each element as a mutable lvalue, so element codecs that
+take `value&` compose; a const pair or tuple requires element codecs that accept const
+values.
+
+Encoding replaces the parent Payload and all Children. It stages a new Tree with the
+destination allocator and swaps only on success, leaving the target unchanged on a returned
+failure or an exception. A moved input may have moved-from elements after failure. A
+`put(path, value)` may still leave Entries created by Path Resolution. The codec is available
+for Trees whose default-constructed Payload is empty and exposes `empty()`, with suitable
+Children, nested element codecs, an allocator-aware detached Tree and a non-throwing swap.
+Children must be a sized forward range that appends Entries at the end of iteration order.
+This excludes containers such as `std::unordered_multimap`, whose iteration order is not
+a positional contract. A keyed container must permit repeated empty keys when the tuple has
+two or more elements. Unsupported Trees are constrained out.
+
+```cpp
+#include <bq/doc.hpp>
+#include <cassert>
+#include <string>
+#include <tuple>
+#include <utility>
+
+int main() {
+    bq::doc document;
+    document.put(std::pair{42, std::string("hello")});
+    auto [number, text] = document.as<std::tuple<int, std::string>>();
+    assert(number == 42 && text == "hello");
+}
+```
 
 ### Where to declare a Codec
 

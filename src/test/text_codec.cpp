@@ -1,6 +1,7 @@
+#include <bq/codec/scalar.hpp>
+#include <bq/codec/text.hpp>
 #include <bq/doc.hpp>
 #include <bq/flexarray.hpp>
-#include <bq/flexarray_codec.hpp>
 #include <bq/tree.hpp>
 
 #include "support.hpp"
