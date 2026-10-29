@@ -20,15 +20,14 @@ public:
     template <detail::equal_range_lookup<Key> Children>
     constexpr auto select(Children& children) const
         -> std::expected<std::ranges::iterator_t<Children>, resolution_errc> {
-        using iterator = std::ranges::iterator_t<Children>;
-        return detail::matching_entries(children, this->key_)
-            .and_then([](auto matches) -> std::expected<iterator, resolution_errc> {
-                auto [first, last] = matches;
-                if (std::next(first) != last) {
-                    return std::unexpected(resolution_errc::ambiguous);
-                }
-                return iterator(first);
-            });
+        auto [first, last] = children.equal_range(detail::lookup_key_in<Children>(this->key_));
+        if (first == last) {
+            return std::unexpected(resolution_errc::missing);
+        }
+        if (std::next(first) != last) {
+            return std::unexpected(resolution_errc::ambiguous);
+        }
+        return std::ranges::iterator_t<Children>(first);
     }
 };
 

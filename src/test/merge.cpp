@@ -43,25 +43,10 @@ using keyed_trees = std::tuple<multimap_tree, ordered_map_tree, map_tree, hash_m
 using sequence_ordered_trees = std::tuple<multimap_tree, ordered_map_tree>;
 
 template <class Tree>
-Tree& add(Tree& parent, std::string key, Tree child) {
-    auto& children = parent.children();
-    if constexpr (requires { children.emplace_back(std::move(key), std::move(child)).second; }) {
-        auto&& added = children.emplace_back(std::move(key), std::move(child));
-        if constexpr (requires { added.first->second; }) {
-            return added.first->second;
-        } else {
-            return added.second;
-        }
-    } else {
-        return children.emplace(std::move(key), std::move(child)).first->second;
-    }
-}
-
-template <class Tree>
 Tree node(std::string payload, std::vector<std::pair<std::string, Tree>> children = {}) {
     Tree tree(std::move(payload));
     for (auto& [key, child] : children) {
-        add(tree, std::move(key), std::move(child));
+        tree(bq::append(std::move(key)), std::move(child));
     }
     return tree;
 }

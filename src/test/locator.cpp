@@ -61,6 +61,14 @@ using wide_text = bq::locator_segment<std::wstring_view>;
 template <class T>
 using unique_forest = bq::ordered_map<std::string, T>;
 
+template <class T>
+using wide_unique_forest = bq::ordered_map<std::wstring, T>;
+
+template <class T>
+using view_unique_forest = bq::ordered_map<std::string_view, T>;
+
+using unique_tree = bq::tree<int, unique_forest>;
+
 using wide_tree = bq::assoc_tree<std::wstring, int>;
 using pmr_tree = bq::pmr::assoc_tree<std::pmr::string, int>;
 
@@ -89,7 +97,13 @@ static_assert(!resolvable<wide_tree, text> && !modifiable<wide_tree, text>);
 static_assert(!resolvable<config_tree, wide_text>);
 static_assert(!resolvable<bq::test::list_tree, text> && !modifiable<bq::test::list_tree, text>);
 static_assert(!resolvable<bq::test::map_tree, text> && !erasable<bq::test::map_tree, text>);
-static_assert(!resolvable<bq::tree<int, unique_forest>, text>);
+static_assert(resolvable<unique_tree, text> && modifiable<unique_tree, text> &&
+              erasable<unique_tree, text>);
+static_assert(resolvable<unique_tree const, owned_text>);
+static_assert(!modifiable<unique_tree const, text> && !erasable<unique_tree const, text>);
+static_assert(resolvable<bq::tree<int, wide_unique_forest>, wide_text>);
+static_assert(!resolvable<bq::tree<int, wide_unique_forest>, text>);
+static_assert(!resolvable<bq::tree<int, view_unique_forest>, text>);
 static_assert(!resolvable<bq::assoc_tree<int, int>, text>);
 static_assert(!resolvable<bq::assoc_tree<std::string_view, int>, text>);
 static_assert(!resolvable<bq::test::list_tree, bq::path<bq::nth_segment, text>>);
@@ -126,6 +140,18 @@ config_tree with_created(config_tree root, std::initializer_list<std::string_vie
         parent.children().emplace_back(
             std::string(split == path.npos ? path : path.substr(split + 1)), 0);
     }
+    return root;
+}
+
+unique_tree make_unique_sample() {
+    unique_tree root(0);
+    auto& net = root.children().emplace_back("net", 1).first->second;
+    net.children().emplace_back("timeout", 30);
+    net.children().emplace_back("port", 80);
+    root.children().emplace_back("log", 2);
+    root.children().emplace_back("item", 10);
+    root.children().emplace_back("a/b", 3);
+    root.children().emplace_back("~", 4);
     return root;
 }
 
@@ -517,6 +543,100 @@ BOOST_AUTO_TEST_CASE(created_entries_use_the_parent_allocator) {
                &resource);
     BOOST_TEST(root.erase(bq::locator("a/b~1c")));
     BOOST_TEST(root.at(bq::locator("a")).children().empty());
+}
+
+BOOST_AUTO_TEST_CASE(ordered_map_selects_existing_keys_by_every_keyed_form) {
+    auto root = make_unique_sample();
+    auto const& view = std::as_const(root);
+    auto* const log = &root.at(bq::single("log"));
+    for (auto const form : {"log", "log#", "log#0", "log#-1"}) {
+        BOOST_TEST(&root.at(bq::locator(form)) == log);
+        BOOST_TEST(&view.at(bq::locator(std::string(form))) == log);
+    }
+    auto const fails = [&](std::string_view text, bq::resolution_errc reason) {
+        return fails_with([&] { (void)view.at(bq::locator(text)); }, 0, reason);
+    };
+    BOOST_TEST(fails("log#1", bq::resolution_errc::out_of_range));
+    BOOST_TEST(fails("log#-2", bq::resolution_errc::out_of_range));
+    for (auto const form : {"dns", "dns#", "dns#0", "dns#-1", "dns#1"}) {
+        BOOST_TEST(fails(form, bq::resolution_errc::missing));
+    }
+    BOOST_TEST(view.find(bq::locator("dns")) == nullptr);
+}
+
+BOOST_AUTO_TEST_CASE(ordered_map_positions_follow_sequence_order) {
+    auto root = make_unique_sample();
+    BOOST_TEST(root.at(bq::locator("$0")).payload() == 1);
+    BOOST_TEST(root.at(bq::locator("$1")).payload() == 2);
+    BOOST_TEST(root.at(bq::locator("$2")).payload() == 10);
+    BOOST_TEST(root.at(bq::locator("$-1")).payload() == 4);
+    BOOST_TEST(root.at(bq::locator("$-5")).payload() == 1);
+    BOOST_TEST(fails_with([&] { (void)root.at(bq::locator("$5")); }, 0,
+                          bq::resolution_errc::out_of_range));
+}
+
+BOOST_AUTO_TEST_CASE(ordered_map_nested_locators_report_logical_depths) {
+    auto root = make_unique_sample();
+    BOOST_TEST(root.at(bq::locator("net/$1")).payload() == 80);
+    BOOST_TEST(root.at(bq::locator("$0/port#-1")).payload() == 80);
+    BOOST_TEST(root.at(bq::locator("net") / bq::locator("$-2")).payload() == 30);
+    BOOST_TEST(root.at(bq::single("net") / bq::locator("timeout")).payload() == 30);
+    auto const fails = [&](auto const& p, std::size_t depth, bq::resolution_errc reason) {
+        return fails_with([&] { (void)root.at(p); }, depth, reason);
+    };
+    BOOST_TEST(fails(bq::locator("net/x"), 1, bq::resolution_errc::missing));
+    BOOST_TEST(fails(bq::locator("net/$2"), 1, bq::resolution_errc::out_of_range));
+    BOOST_TEST(fails(bq::locator("net/port#1"), 1, bq::resolution_errc::out_of_range));
+    BOOST_TEST(
+        fails(bq::locator("net") / bq::locator("port/$0"), 2, bq::resolution_errc::out_of_range));
+    BOOST_TEST(fails(bq::single("log") / bq::locator("a/b"), 1, bq::resolution_errc::missing));
+}
+
+BOOST_AUTO_TEST_CASE(ordered_map_decodes_escaped_keys) {
+    auto root = make_unique_sample();
+    BOOST_TEST(root.at(bq::locator("a~1b")).payload() == 3);
+    BOOST_TEST(root.at(bq::locator("~0#0")).payload() == 4);
+    root[bq::locator("x~3y/~2z")].payload() = 5;
+    BOOST_TEST(root.at(bq::single("x#y") / bq::single("$z")).payload() == 5);
+    BOOST_TEST(syntax_error_at([&] { (void)root.at(bq::locator("a~")); }, 1));
+}
+
+BOOST_AUTO_TEST_CASE(ordered_map_subscript_creates_only_through_unindexed_keys) {
+    auto root = make_unique_sample();
+    root[bq::locator("net/port")].payload() = 81;
+    BOOST_TEST(root.at(bq::single("net") / bq::single("port")).payload() == 81);
+    root[bq::locator("dns/host")].payload() = 6;
+    root[bq::locator("dns#/port#")].payload() = 7;
+    BOOST_TEST(root.at(bq::locator("dns/host")).payload() == 6);
+    BOOST_TEST(root.at(bq::locator("dns/$-1")).payload() == 7);
+    BOOST_TEST(root.at(bq::locator("$-1")).children().size() == 2u);
+    auto const before = root;
+    BOOST_TEST(fails_with([&] { root[bq::locator("z#0")]; }, 0, bq::resolution_errc::missing));
+    BOOST_TEST(fails_with([&] { root[bq::locator("z#-1")]; }, 0, bq::resolution_errc::missing));
+    BOOST_TEST(
+        fails_with([&] { root[bq::locator("log#1")]; }, 0, bq::resolution_errc::out_of_range));
+    BOOST_TEST((root == before));
+    BOOST_TEST(fails_with([&] { root[bq::locator("q/r/s#1")]; }, 2, bq::resolution_errc::missing));
+    auto expected = before;
+    expected.children().emplace_back("q", 0).first->second.children().emplace_back("r", 0);
+    BOOST_TEST((root == expected));
+    BOOST_TEST(syntax_error_at([&] { root[bq::locator("q/t/$")]; }, 5));
+    expected.at(bq::single("q")).children().emplace_back("t", 0);
+    BOOST_TEST((root == expected));
+}
+
+BOOST_AUTO_TEST_CASE(ordered_map_erase_removes_the_selected_entry) {
+    auto root = make_unique_sample();
+    BOOST_TEST(root.erase(bq::locator("net/timeout#-1")));
+    BOOST_TEST(root.at(bq::locator("net/$0")).payload() == 80);
+    BOOST_TEST(!root.erase(bq::locator("net/timeout")));
+    BOOST_TEST(!root.erase(bq::locator("net/port#1")));
+    BOOST_TEST(root.erase(bq::locator("$-1")));
+    BOOST_TEST(root.erase(bq::locator("a~1b")));
+    BOOST_TEST(!root.erase(bq::locator("$3")));
+    BOOST_TEST(root.children().size() == 3u);
+    BOOST_TEST(syntax_error_at([&] { (void)root.erase(bq::locator("log#x")); }, 4));
+    BOOST_TEST(root.children().size() == 3u);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

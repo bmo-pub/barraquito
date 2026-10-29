@@ -134,10 +134,11 @@ template <class Children, class CharT>
 inline constexpr bool locator_forest = false;
 
 template <class Key, class Mapped, class Hash, class KeyEqual, class Allocator,
-          template <class, class> class OrderContainer, std::size_t IndexThreshold, class CharT>
-inline constexpr bool locator_forest<
-    ordered::table<Key, Mapped, Hash, KeyEqual, Allocator, OrderContainer, IndexThreshold, false>,
-    CharT> = string_key_of<Key, CharT>;
+          template <class, class> class OrderContainer, std::size_t IndexThreshold, bool UniqueKeys,
+          class CharT>
+inline constexpr bool locator_forest<ordered::table<Key, Mapped, Hash, KeyEqual, Allocator,
+                                                    OrderContainer, IndexThreshold, UniqueKeys>,
+                                     CharT> = string_key_of<Key, CharT>;
 
 template <class CharT, class Visitor>
 constexpr decltype(auto) visit_locator_component(std::basic_string_view<CharT> text,

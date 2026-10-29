@@ -51,17 +51,9 @@ using unique_key_trees = std::tuple<ordered_map_tree, map_tree, hash_map_tree>;
 
 template <class Tree>
 Tree& add_entry(Tree& parent, std::string key, typename Tree::payload_type payload) {
-    auto& children = parent.children();
-    if constexpr (requires { children.emplace_back(std::move(key), Tree(payload)).second; }) {
-        auto&& added = children.emplace_back(std::move(key), Tree(payload));
-        if constexpr (requires { added.first->second; }) {
-            return added.first->second;
-        } else {
-            return added.second;
-        }
-    } else {
-        return children.emplace(std::move(key), Tree(payload)).first->second;
-    }
+    auto& child = parent[bq::append(std::move(key))];
+    child.payload() = std::move(payload);
+    return child;
 }
 
 template <class Tree>

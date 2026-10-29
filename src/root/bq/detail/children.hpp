@@ -137,17 +137,6 @@ constexpr auto nth_position(Iterator first, std::ptrdiff_t size, std::ptrdiff_t 
 }
 
 template <class Children, class Key>
-constexpr auto matching_entries(Children& children, Key const& key)
-    -> std::expected<decltype(children.equal_range(lookup_key_in<Children>(key))), resolution_errc> {
-    auto const matches = children.equal_range(lookup_key_in<Children>(key));
-    auto const& [first, last] = matches;
-    if (first == last) {
-        return std::unexpected(resolution_errc::missing);
-    }
-    return matches;
-}
-
-template <class Children, class Key>
     requires find_lookup<Children, Key>
 constexpr auto find_entry(Children& children, Key const& key)
     -> std::expected<std::ranges::iterator_t<Children>, resolution_errc> {

@@ -1,3 +1,4 @@
+#include <bq/ordered_multimap.hpp>
 #include <bq/path.hpp>
 #include <bq/tree.hpp>
 
@@ -9,6 +10,7 @@
 #include <string>
 #include <string_view>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -16,6 +18,9 @@ namespace {
 using namespace bq::literals;
 using bq::test::config_tree;
 using bq::test::fails_with;
+
+template <class T>
+using string_ordered_map = bq::ordered_map<std::string, T>;
 
 config_tree make_config_sample() {
     config_tree root(0);
@@ -226,6 +231,22 @@ BOOST_AUTO_TEST_CASE(every_character_type_resolves_in_its_matching_tree) {
                                    u"n");
     check_character_type<char32_t>(U"\U0001F600ab/k\u0301#1"_loc, U"\U0001F600ab", U"k\u0301",
                                    U"n");
+}
+
+BOOST_AUTO_TEST_CASE(literals_resolve_create_and_erase_on_an_ordered_map) {
+    using unique_tree = bq::tree<int, string_ordered_map>;
+    unique_tree root(0);
+    root.children().emplace_back("net", 1).first->second.children().emplace_back("a/b", 2);
+    root.children().emplace_back("log", 3);
+    BOOST_TEST(std::as_const(root).at("net/a~1b#-1"_loc).payload() == 2);
+    BOOST_TEST(root.at("$-1"_loc).payload() == 3);
+    BOOST_TEST(resolves_like_view(root, "$0/$0"_loc));
+    BOOST_TEST(
+        fails_with([&] { (void)root.at("log#1"_loc); }, 0, bq::resolution_errc::out_of_range));
+    root["net/x/y"_loc].payload() = 4;
+    BOOST_TEST(root.at(bq::single("net") / bq::single("x") / bq::single("y")).payload() == 4);
+    BOOST_TEST(root.erase("net/$1"_loc));
+    BOOST_TEST(root.at("net"_loc).children().size() == 1u);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

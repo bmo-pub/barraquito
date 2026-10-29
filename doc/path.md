@@ -169,9 +169,10 @@ The text is split at every `/`; each component leads one level down, like its ty
   they are: no transcoding, no Unicode normalization. Null code units in an explicit view or string
   are key content.
 
-**Scope.** Locators work only with `bq::assoc_tree` (and `bq::pmr::assoc_tree`) whose key is a
-`std::basic_string` of the text's character type. Other Trees, other keys and a different
-character type do not compile. Typed Segments keep their broader support.
+**Scope.** Locators work only with Trees whose Children are a `bq::ordered_multimap` (as in
+`bq::assoc_tree` and `bq::pmr::assoc_tree`) or a `bq::ordered_map`, with a key that is a
+`std::basic_string` of the text's character type. Other Children (including standard maps), other
+keys and a different character type do not compile. Typed Segments keep their broader support.
 
 **Ownership.** `bq::locator(s)` copies an lvalue `std::basic_string` and moves an rvalue one. An
 explicit `std::basic_string_view`, a character array or a pointer is borrowed: the text must outlive
