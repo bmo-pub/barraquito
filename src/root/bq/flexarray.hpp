@@ -261,7 +261,9 @@ public:
 
     template <class T>
     void take_or_copy(storage& source) {
-        if (traits::is_always_equal::value || allocator_ == source.allocator_) {
+        if constexpr (traits::is_always_equal::value) {
+            take(source);
+        } else if (allocator_ == source.allocator_) {
             take(source);
         } else {
             copy_from<T>(source);
