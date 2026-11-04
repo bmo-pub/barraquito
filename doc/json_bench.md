@@ -77,6 +77,9 @@ use Boost 1.83, MSVC uses Boost 1.92.
   `gsoc-2018` is the outlier: `write` 0.57 of `write span`, `write reserved` 0.84.
 - `write ostream` is 1.4–2.3× (GCC), 1.2–2.8× (Clang), and 1.4–3.0× (MSVC) slower than
   `write span`: an `ostreambuf_iterator` writes one character per call.
+  The standard iterator gives no access to its stream buffer, so a buffered `sputn` sink is not
+  built (JSON ticket 13, wontfix). For speed, write to a back inserter into a `std::string` (or
+  into a span) and pass the result to the stream in one call.
 - On MSVC, base64 was slow until the encoder stopped calling member functions of the alphabet
   template argument for each character (JSON ticket 12): `gsoc-2018` `write span` went from 72 to
   719 MiB/s (ratio 0.08 → 0.86). `github_events`, `twitter`, and `twitterescaped` into a span went
