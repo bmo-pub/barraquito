@@ -86,4 +86,16 @@ test_program = env.Program(test_binary, test_sources)
 run_tests = env.Alias('test', test_program, f'"{test_program[0].abspath}"')
 AlwaysBuild(run_tests)
 
+bench_env = env.Clone()
+if toolchain == 'msvc':
+    bench_env.Append(LINKFLAGS=['setargv.obj'])
+bench_dir = project.Dir(f'bin/{config}/bench')
+bench_programs = []
+for bench_source in objects.glob('bench/*.cpp'):
+    bench_name = os.path.splitext(bench_source.name)[0]
+    bench_program = bench_env.Program(bench_dir.File(bench_name + env['PROGSUFFIX']), bench_source)
+    env.Alias(bench_name, bench_program)
+    bench_programs.append(bench_program)
+env.Alias('bench', bench_programs)
+
 Default(test_program)
