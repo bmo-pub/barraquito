@@ -8,22 +8,24 @@ alignment and the resource are unchanged. This is stronger than ordinary allocat
 not type erasure, object conversion or permission to read arbitrary object representations.
 
 ```cpp
-bq::pmr::aligned_allocator<std::uint16_t> narrow(&resource);      // 64-byte aligned by default
+bq::pmr::aligned_allocator<std::uint16_t> narrow(&resource);      // at most 64-byte aligned
 bq::pmr::aligned_allocator<std::uint64_t> wide(narrow);           // same resource and alignment
 
 std::uint16_t* p = narrow.allocate(8);                            // 16 bytes
 using traits = bq::allocator_traits<decltype(narrow)>;
-wide.deallocate(traits::rebind_pointer<std::uint64_t>(p), 2);     // the same 16 bytes
+wide.deallocate(traits::rebind_pointer<std::uint64_t>(p), 2);     // the same 16 bytes, 16-aligned
 ```
 
 ## Interface
 
-- `bq::aligned_allocator<T, std::size_t Alignment = 64>`: stateless, backed by
-  `::operator new(bytes, std::align_val_t{Alignment})` and the matching unsized aligned
+- `bq::aligned_allocator<T, std::size_t Alignment = 64>`: stateless. A block whose
+  [block alignment](#alignment) is at most `__STDCPP_DEFAULT_NEW_ALIGNMENT__` comes from the plain
+  `::operator new(bytes)` and goes back to the plain unsized `::operator delete`. Other blocks use
+  `::operator new(bytes, std::align_val_t{alignment})` and the matching unsized aligned
   `::operator delete`. No header or per-allocation metadata.
 - `bq::pmr::aligned_allocator<T, std::size_t Alignment = 64>`: stores a
-  `std::pmr::memory_resource*` and calls `resource()->allocate(n * sizeof(T), Alignment)` and
-  `resource()->deallocate(p, n * sizeof(T), Alignment)`.
+  `std::pmr::memory_resource*` and calls `resource()->allocate(n * sizeof(T), alignment)` and
+  `resource()->deallocate(p, n * sizeof(T), alignment)` with the block alignment.
 - `bq::allocator_traits<A>`: extension of `std::allocator_traits<A>`. It keeps the standard
   interface and behavior and adds allocator capabilities. The primary template derives from
   `std::allocator_traits<A>` and has `is_type_agnostic = false`; `alignment` and
@@ -49,7 +51,21 @@ types must be complete, non-cv object types whose alignment divides `Alignment`.
 
 ## Alignment
 
-The default is 64 bytes for every element type, independent of compiler SIMD flags. `Alignment`
+`Alignment` is an upper bound. A block of `bytes` bytes is aligned to
+`min(Alignment, bit_floor(bytes))`, and a zero-byte block to `Alignment`. The block alignment
+depends only on the byte extent, never on `T`, so allocation and deallocation through rebound
+allocators always agree on it. For example, with the default 64: 1 byte gets 1, 17–31 bytes get
+16, 32–63 bytes get 32, and 64 bytes or more get 64.
+
+Nothing that fits in a block loses alignment: a type `U` with `sizeof(U) <= bytes` has
+`alignof(U) <= bit_floor(bytes)`, so a whole block can always hold, be borrowed as, or be
+transferred to `U[]`. Small blocks avoid the slow over-aligned path of the C runtime (glibc
+`memalign`, MSVC `_aligned_malloc`). Blocks of 32–63 bytes keep 32-byte alignment and so still
+take that path. Isolating a small block on its own cache line (for example to avoid false
+sharing) is not a goal: allocate at least `Alignment` bytes for that. See ADR 0024.
+
+`bq::allocator_traits<A>::alignment` is `Alignment`, the upper bound. The default is 64 bytes for
+every element type, independent of compiler SIMD flags. `Alignment`
 must be a nonzero power of two divisible by `alignof(T)`; otherwise the specialization (and
 any `rebind` to such a `T`) does not exist. Rebinding never changes the alignment, so
 over-aligned types need an explicit stronger value, for example
@@ -82,7 +98,8 @@ size or more may waste memory). The PMR family supports what its resource suppor
 compatible allocator (same family, same alignment, equal resource) and that
 `n * sizeof(T)` equals the byte extent of that allocation, so
 `source_count * sizeof(Source) == target_count * sizeof(Target)`. Each allocation is released once. Violations are undefined behavior;
-the stateless family cannot detect a wrong count because unsized delete ignores it.
+the stateless family cannot detect a wrong count, and a wrong count can select the wrong
+`operator delete` form or alignment, because the block alignment follows from the byte extent.
 
 ## Pointer conversion
 

@@ -5,8 +5,10 @@
 #include <boost/test/unit_test.hpp>
 
 #include <algorithm>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <limits>
 #include <list>
@@ -20,6 +22,10 @@
 #include <utility>
 #include <vector>
 
+#ifdef _MSC_VER
+#include <malloc.h>
+#endif
+
 #if defined(__SANITIZE_ADDRESS__)
 #define BQ_TEST_ADDRESS_SANITIZER
 #elif defined(__has_feature)
@@ -30,7 +36,110 @@
 
 namespace {
 
+struct operator_new_calls {
+    std::size_t plain_new = 0;
+    std::size_t aligned_new = 0;
+    std::size_t plain_delete = 0;
+    std::size_t aligned_delete = 0;
+    std::size_t last_alignment = 0;
+
+    friend bool operator==(operator_new_calls const&, operator_new_calls const&) = default;
+};
+
+thread_local operator_new_calls global_new_calls;
+
+void* allocate_plain(std::size_t bytes) noexcept {
+    return std::malloc(bytes == 0 ? 1 : bytes);
+}
+
+void* allocate_aligned(std::size_t bytes, std::align_val_t alignment) noexcept {
+    auto const value = static_cast<std::size_t>(alignment);
+    global_new_calls.last_alignment = value;
+    std::size_t const rounded = (bytes + value - 1) / value * value;
+#ifdef _MSC_VER
+    return _aligned_malloc(rounded == 0 ? value : rounded, value);
+#else
+    return std::aligned_alloc(value, rounded == 0 ? value : rounded);
+#endif
+}
+
+#ifdef __GNUC__
+#define BQ_TEST_NOINLINE [[gnu::noinline]]
+#else
+#define BQ_TEST_NOINLINE
+#endif
+
+BQ_TEST_NOINLINE void release_plain(void* p) noexcept {
+    std::free(p);
+}
+
+BQ_TEST_NOINLINE void release_aligned(void* p) noexcept {
+#ifdef _MSC_VER
+    _aligned_free(p);
+#else
+    std::free(p);
+#endif
+}
+
+} // namespace
+
+void* operator new(std::size_t bytes) {
+    ++global_new_calls.plain_new;
+    if (void* p = allocate_plain(bytes)) {
+        return p;
+    }
+    throw std::bad_alloc();
+}
+
+void* operator new(std::size_t bytes, std::nothrow_t const&) noexcept {
+    ++global_new_calls.plain_new;
+    return allocate_plain(bytes);
+}
+
+void* operator new(std::size_t bytes, std::align_val_t alignment) {
+    ++global_new_calls.aligned_new;
+    if (void* p = allocate_aligned(bytes, alignment)) {
+        return p;
+    }
+    throw std::bad_alloc();
+}
+
+void* operator new(std::size_t bytes, std::align_val_t alignment, std::nothrow_t const&) noexcept {
+    ++global_new_calls.aligned_new;
+    return allocate_aligned(bytes, alignment);
+}
+
+void operator delete(void* p) noexcept {
+    ++global_new_calls.plain_delete;
+    release_plain(p);
+}
+
+void operator delete(void* p, std::size_t) noexcept {
+    ::operator delete(p);
+}
+
+void operator delete(void* p, std::nothrow_t const&) noexcept {
+    ::operator delete(p);
+}
+
+void operator delete(void* p, std::align_val_t) noexcept {
+    ++global_new_calls.aligned_delete;
+    release_aligned(p);
+}
+
+void operator delete(void* p, std::size_t, std::align_val_t alignment) noexcept {
+    ::operator delete(p, alignment);
+}
+
+void operator delete(void* p, std::align_val_t alignment, std::nothrow_t const&) noexcept {
+    ::operator delete(p, alignment);
+}
+
+namespace {
+
 using bq::test::aligned_to;
+using bq::test::block_alignment;
+using bq::test::block_call;
 using bq::test::counting_resource;
 using bq::test::default_resource_scope;
 using bq::test::resource_call;
@@ -40,12 +149,6 @@ constexpr bool address_sanitized = true;
 #else
 constexpr bool address_sanitized = false;
 #endif
-
-bool all_aligned_to(std::vector<resource_call> const& calls, std::size_t alignment) {
-    return !calls.empty() && std::ranges::all_of(calls, [alignment](resource_call const& call) {
-        return call.alignment == alignment;
-    });
-}
 
 bool contains(std::vector<resource_call> const& calls, resource_call call) {
     return std::ranges::find(calls, call) != calls.end();
@@ -255,6 +358,58 @@ using stateless_aligned = bq::aligned_allocator<T, Alignment>;
 template <class T, std::size_t Alignment = 64>
 using pmr_aligned = bq::pmr::aligned_allocator<T, Alignment>;
 
+bool all_sized_aligned(std::vector<resource_call> const& calls, std::size_t alignment = 64) {
+    return !calls.empty() && std::ranges::all_of(calls, [alignment](resource_call const& call) {
+        return call.alignment == block_alignment(call.bytes, alignment);
+    });
+}
+
+class new_calls_scope {
+public:
+    new_calls_scope() noexcept : before_(global_new_calls) {}
+
+    operator_new_calls calls() const noexcept {
+        return {global_new_calls.plain_new - before_.plain_new,
+                global_new_calls.aligned_new - before_.aligned_new,
+                global_new_calls.plain_delete - before_.plain_delete,
+                global_new_calls.aligned_delete - before_.aligned_delete,
+                global_new_calls.last_alignment};
+    }
+
+private:
+    operator_new_calls before_;
+};
+
+template <class T, std::size_t Alignment>
+operator_new_calls new_calls_for(std::size_t n) {
+    bq::aligned_allocator<T, Alignment> allocator;
+    new_calls_scope scope;
+    global_new_calls.last_alignment = 0;
+    T* p = allocator.allocate(n);
+    auto const after_allocate = scope.calls();
+    BOOST_TEST(aligned_to(p, block_alignment(n * sizeof(T), Alignment)));
+    allocator.deallocate(p, n);
+    auto calls = scope.calls();
+    calls.last_alignment = after_allocate.last_alignment;
+    return calls;
+}
+
+operator_new_calls plain_calls() {
+    return {.plain_new = 1, .plain_delete = 1};
+}
+
+operator_new_calls aligned_calls(std::size_t alignment) {
+    return {.aligned_new = 1, .aligned_delete = 1, .last_alignment = alignment};
+}
+
+operator_new_calls expected_calls(std::size_t alignment) {
+    return alignment <= __STDCPP_DEFAULT_NEW_ALIGNMENT__ ? plain_calls() : aligned_calls(alignment);
+}
+
+struct alignas(32) wide_lane {
+    std::byte bytes[32];
+};
+
 } // namespace
 
 template <class T>
@@ -338,13 +493,58 @@ struct bq::allocator_traits<one_way_allocator<T>> : std::allocator_traits<one_wa
 
 BOOST_AUTO_TEST_SUITE(aligned_allocator)
 
-BOOST_AUTO_TEST_CASE(allocates_at_default_alignment_of_64) {
+BOOST_AUTO_TEST_CASE(allocates_large_blocks_at_default_alignment_of_64) {
     bq::aligned_allocator<char> allocator;
     using traits = std::allocator_traits<decltype(allocator)>;
     for (int round = 0; round < 8; ++round) {
-        char* p = traits::allocate(allocator, 3);
+        char* p = traits::allocate(allocator, 64 + round);
         BOOST_TEST(aligned_to(p, 64));
-        traits::deallocate(allocator, p, 3);
+        traits::deallocate(allocator, p, 64 + round);
+    }
+}
+
+BOOST_AUTO_TEST_CASE(aligns_each_block_to_its_size_up_to_the_alignment) {
+    for (std::size_t bytes :
+         {1u, 2u, 7u, 8u, 15u, 16u, 17u, 19u, 31u, 32u, 33u, 63u, 64u, 65u, 127u, 128u, 1000u}) {
+        std::size_t const alignment = block_alignment(bytes);
+        BOOST_TEST_CONTEXT("bytes " << bytes) {
+            BOOST_TEST((new_calls_for<char, 64>(bytes) == expected_calls(alignment)));
+        }
+    }
+    BOOST_TEST((new_calls_for<char, 64>(16) == plain_calls()));
+    BOOST_TEST((new_calls_for<char, 64>(32) == aligned_calls(32)));
+    BOOST_TEST((new_calls_for<char, 64>(63) == aligned_calls(32)));
+    BOOST_TEST((new_calls_for<char, 64>(64) == aligned_calls(64)));
+    BOOST_TEST((new_calls_for<char, 64>(4096) == aligned_calls(64)));
+    BOOST_TEST((new_calls_for<std::uint32_t, 64>(5) == plain_calls()));
+    BOOST_TEST((new_calls_for<std::uint32_t, 64>(10) == aligned_calls(32)));
+    BOOST_TEST((new_calls_for<char, 128>(200) == aligned_calls(128)));
+    BOOST_TEST((new_calls_for<char, 32>(200) == aligned_calls(32)));
+}
+
+BOOST_AUTO_TEST_CASE(zero_count_keeps_the_full_alignment_for_every_element_type) {
+    BOOST_TEST((new_calls_for<int, 64>(0) == aligned_calls(64)));
+    BOOST_TEST((new_calls_for<char, 64>(0) == aligned_calls(64)));
+    BOOST_TEST((new_calls_for<wide_lane, 64>(0) == aligned_calls(64)));
+    BOOST_TEST((new_calls_for<char, 128>(0) == aligned_calls(128)));
+    BOOST_TEST((new_calls_for<wide_lane, 64>(1) == aligned_calls(32)));
+    BOOST_TEST((new_calls_for<wide_lane, 64>(2) == aligned_calls(64)));
+}
+
+BOOST_AUTO_TEST_CASE(rebound_allocators_release_blocks_in_the_allocated_form) {
+    bq::aligned_allocator<char> bytes;
+    bq::aligned_allocator<std::uint64_t> words(bytes);
+    using byte_traits = bq::allocator_traits<bq::aligned_allocator<char>>;
+    for (std::size_t count : {0u, 2u, 3u, 4u, 8u, 9u}) {
+        new_calls_scope scope;
+        char* p = bytes.allocate(count * 8);
+        words.deallocate(byte_traits::rebind_pointer<std::uint64_t>(p), count);
+        auto const calls = scope.calls();
+        BOOST_TEST_CONTEXT("words " << count) {
+            BOOST_TEST(calls.plain_new == calls.plain_delete);
+            BOOST_TEST(calls.aligned_new == calls.aligned_delete);
+            BOOST_TEST(calls.plain_new + calls.aligned_new == 1u);
+        }
     }
 }
 
@@ -424,9 +624,9 @@ BOOST_AUTO_TEST_CASE(explicit_stronger_alignment_serves_over_aligned_elements) {
     allocator.deallocate(p, 2);
 
     stateless_aligned<char, 4096> page;
-    char* q = page.allocate(1);
+    char* q = page.allocate(4096);
     BOOST_TEST(aligned_to(q, 4096));
-    page.deallocate(q, 1);
+    page.deallocate(q, 4096);
 }
 
 BOOST_AUTO_TEST_CASE(incompatible_alignment_is_rejected_at_compile_time) {
@@ -448,8 +648,30 @@ BOOST_AUTO_TEST_CASE(forwards_exact_byte_extent_and_alignment_to_resource) {
     pmr_aligned<std::uint32_t> allocator(&resource);
     std::uint32_t* p = allocator.allocate(5);
     allocator.deallocate(p, 5);
-    BOOST_TEST((resource.allocations == std::vector<resource_call>{{20, 64}}));
-    BOOST_TEST((resource.deallocations == std::vector<resource_call>{{20, 64}}));
+    BOOST_TEST((resource.allocations == std::vector<resource_call>{{20, 16}}));
+    BOOST_TEST((resource.deallocations == std::vector<resource_call>{{20, 16}}));
+}
+
+BOOST_AUTO_TEST_CASE(passes_the_size_dependent_alignment_to_resource) {
+    counting_resource resource;
+    pmr_aligned<char> bytes(&resource);
+    std::vector<resource_call> expected;
+    for (std::size_t n : {1u, 15u, 16u, 17u, 31u, 32u, 63u, 64u, 65u, 1000u}) {
+        bytes.deallocate(bytes.allocate(n), n);
+        expected.push_back(block_call(n));
+    }
+    pmr_aligned<char, 128> wide(&resource);
+    wide.deallocate(wide.allocate(200), 200);
+    expected.push_back({200, 128});
+    pmr_aligned<wide_lane> lanes(&resource);
+    lanes.deallocate(lanes.allocate(0), 0);
+    expected.push_back({0, 64});
+    BOOST_TEST((resource.allocations == expected));
+    BOOST_TEST((resource.deallocations == expected));
+    BOOST_TEST((expected[2] == resource_call{16, 16}));
+    BOOST_TEST((expected[5] == resource_call{32, 32}));
+    BOOST_TEST((expected[6] == resource_call{63, 32}));
+    BOOST_TEST((expected[7] == resource_call{64, 64}));
 }
 
 BOOST_AUTO_TEST_CASE(zero_count_forwards_to_resource_across_types) {
@@ -533,8 +755,8 @@ BOOST_AUTO_TEST_CASE(rebound_construction_preserves_resource_and_alignment) {
         std::is_same_v<std::allocator_traits<pmr_aligned<char, 256>>::rebind_alloc<double>,
                        pmr_aligned<double, 256>>);
     BOOST_TEST(rebound.resource() == &resource);
-    rebound.deallocate(rebound.allocate(1), 1);
-    BOOST_TEST((resource.allocations == std::vector<resource_call>{{8, 256}}));
+    rebound.deallocate(rebound.allocate(32), 32);
+    BOOST_TEST((resource.allocations == std::vector<resource_call>{{256, 256}}));
 }
 
 BOOST_AUTO_TEST_CASE(containers_never_propagate_it_and_alignments_never_mix) {
@@ -567,8 +789,8 @@ BOOST_AUTO_TEST_CASE(uses_allocator_construction_accepts_standard_pmr_allocator)
     auto values = std::make_obj_using_allocator<client>(standard, 3u, 7u);
     BOOST_TEST(values.get_allocator().resource() == &resource);
     BOOST_TEST((values == client{7u, 7u, 7u}));
-    BOOST_TEST(contains(resource.allocations, {12, 64}));
-    BOOST_TEST(all_aligned_to(resource.allocations, 64));
+    BOOST_TEST(contains(resource.allocations, {12, 8}));
+    BOOST_TEST(all_sized_aligned(resource.allocations));
 }
 
 BOOST_AUTO_TEST_CASE(standard_containers_follow_nonpropagating_allocator_rules) {
@@ -580,7 +802,7 @@ BOOST_AUTO_TEST_CASE(standard_containers_follow_nonpropagating_allocator_rules) 
     default_resource_scope scope(&default_resource);
 
     strings source({text, text}, pmr_aligned<std::string>(&source_resource));
-    BOOST_TEST(all_aligned_to(source_resource.allocations, 64));
+    BOOST_TEST(all_sized_aligned(source_resource.allocations));
 
     strings copy(source);
     BOOST_TEST(copy.get_allocator().resource() == &default_resource);
@@ -656,7 +878,8 @@ BOOST_AUTO_TEST_CASE(unified_traits_retain_the_standard_interface) {
     traits::deallocate(allocator, p, 1);
     BOOST_TEST(traits::select_on_container_copy_construction(allocator).resource() ==
                std::pmr::get_default_resource());
-    BOOST_TEST((resource.deallocations == std::vector<resource_call>{{sizeof(std::string), 64}}));
+    BOOST_TEST(
+        (resource.deallocations == std::vector<resource_call>{block_call(sizeof(std::string))}));
 }
 
 BOOST_AUTO_TEST_CASE(conforming_third_party_fancy_pointer_family_is_accepted) {
@@ -724,8 +947,8 @@ BOOST_AUTO_TEST_CASE(rebound_pmr_allocators_release_each_others_allocations_by_b
     std::uint64_t* replacement = wide.allocate(3);
     narrow.deallocate(wide_traits::rebind_pointer<std::uint16_t>(replacement), 12);
 
-    BOOST_TEST((resource.allocations == std::vector<resource_call>{{16, 64}, {24, 64}}));
-    BOOST_TEST((resource.deallocations == std::vector<resource_call>{{16, 64}, {24, 64}}));
+    BOOST_TEST((resource.allocations == std::vector<resource_call>{{16, 16}, {24, 16}}));
+    BOOST_TEST((resource.deallocations == std::vector<resource_call>{{16, 16}, {24, 16}}));
 }
 
 BOOST_AUTO_TEST_CASE(rebound_stateless_allocators_release_each_others_allocations) {

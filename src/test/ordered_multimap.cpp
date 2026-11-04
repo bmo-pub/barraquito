@@ -327,6 +327,62 @@ void check_find_nth(Map& map, Key const& key) {
     }
 }
 
+template <class Order>
+using probed_multimap = typename Order::template multimap<
+    std::string, int, std::hash<std::string>, std::equal_to<std::string>,
+    std::pmr::polymorphic_allocator<std::pair<std::string const, int>>, 4>;
+
+template <class Map>
+Map reserved(failing_resource& resource) {
+    Map map(&resource);
+    map.reserve(64);
+    return map;
+}
+
+template <class Map>
+std::size_t blocks_without_entries() {
+    failing_resource resource;
+    auto const map = reserved<Map>(resource);
+    return resource.live;
+}
+
+template <class Map>
+bool indexed(Map const& map, failing_resource const& resource) {
+    return resource.live > blocks_without_entries<Map>() + map.size();
+}
+
+template <class Map>
+void append(Map& map, std::string_view keys) {
+    for (char key : keys) {
+        map.emplace_back(key == '_' ? std::string() : std::string(1, key),
+                         static_cast<int>(map.size()));
+    }
+}
+
+template <class Map>
+void check_lookups(Map& map) {
+    for (std::string key : {"", "a", "b", "missing"}) {
+        std::vector<int> expected;
+        for (auto const& [k, v] : map) {
+            if (k == key) {
+                expected.push_back(v);
+            }
+        }
+        BOOST_TEST(map.count(key) == expected.size());
+        BOOST_TEST(map.contains(key) == !expected.empty());
+        auto const first = map.find(key);
+        BOOST_TEST((first == map.end()) == expected.empty());
+        BOOST_TEST((first == map.end() || first->first == key));
+        std::vector<int> found;
+        for (auto const& [k, v] : map.equal_range(key)) {
+            found.push_back(v);
+        }
+        std::ranges::sort(found);
+        BOOST_TEST((found == expected));
+        check_find_nth(map, key);
+    }
+}
+
 } // namespace
 
 BOOST_AUTO_TEST_SUITE(ordered_multimap)
@@ -653,7 +709,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(find_nth_on_unique_keys_has_one_occurrence, Order,
     BOOST_TEST((map.find_nth("3", -2) == map.end()));
 }
 
-BOOST_AUTO_TEST_CASE_TEMPLATE(index_is_built_from_the_first_insert_when_threshold_is_zero, Order,
+BOOST_AUTO_TEST_CASE_TEMPLATE(lookup_works_from_the_first_insert_when_threshold_is_zero, Order,
                               order_containers) {
     small_multimap<Order, 0> map;
     map.emplace_back("a", 1);
@@ -662,6 +718,138 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(index_is_built_from_the_first_insert_when_threshol
     BOOST_TEST((map.find("a") == map.end()));
     map.emplace_back("a", 2);
     BOOST_TEST(map.find("a")->second == 2);
+}
+
+BOOST_AUTO_TEST_CASE_TEMPLATE(equal_keys_above_the_threshold_build_no_index, Order,
+                              order_containers) {
+    failing_resource resource;
+    auto map = reserved<probed_multimap<Order>>(resource);
+    for (int i = 0; i < 40; ++i) {
+        append(map, "_");
+        BOOST_TEST(!indexed(map, resource));
+    }
+    check_lookups(map);
+    BOOST_TEST(!indexed(map, resource));
+    append(map, "a");
+    BOOST_TEST(indexed(map, resource));
+    check_lookups(map);
+}
+
+BOOST_AUTO_TEST_CASE_TEMPLATE(mixed_keys_up_to_the_threshold_build_the_index_past_it, Order,
+                              order_containers) {
+    failing_resource resource;
+    auto map = reserved<probed_multimap<Order>>(resource);
+    append(map, "aaba");
+    BOOST_TEST(!indexed(map, resource));
+    append(map, "a");
+    BOOST_TEST(indexed(map, resource));
+    check_lookups(map);
+}
+
+BOOST_AUTO_TEST_CASE_TEMPLATE(growth_past_the_threshold_after_erase_scans_again, Order,
+                              order_containers) {
+    failing_resource resource;
+    auto map = reserved<probed_multimap<Order>>(resource);
+    append(map, "__________");
+    map.erase(map.begin() + 3, map.end());
+    append(map, "a");
+    BOOST_TEST(!indexed(map, resource));
+    append(map, "_");
+    BOOST_TEST(indexed(map, resource));
+    check_lookups(map);
+}
+
+BOOST_AUTO_TEST_CASE_TEMPLATE(insert_at_the_front_compares_with_another_element, Order,
+                              order_containers) {
+    failing_resource resource;
+    auto map = reserved<probed_multimap<Order>>(resource);
+    append(map, "__________");
+    map.emplace(map.begin(), "", -1);
+    BOOST_TEST(!indexed(map, resource));
+    map.emplace(map.begin(), "a", -2);
+    BOOST_TEST(indexed(map, resource));
+    BOOST_TEST(map.find("a")->second == -2);
+    check_lookups(map);
+}
+
+BOOST_AUTO_TEST_CASE_TEMPLATE(copy_builds_the_index_only_for_different_hashes, Order,
+                              order_containers) {
+    failing_resource resource;
+    auto equal = reserved<probed_multimap<Order>>(resource);
+    append(equal, "__________");
+    auto mixed = reserved<probed_multimap<Order>>(resource);
+    append(mixed, "aaba______");
+
+    failing_resource equal_copy_resource;
+    probed_multimap<Order> equal_copy(equal, &equal_copy_resource);
+    BOOST_TEST(!indexed(equal_copy, equal_copy_resource));
+    BOOST_TEST((equal_copy == equal));
+    check_lookups(equal_copy);
+
+    failing_resource mixed_copy_resource;
+    probed_multimap<Order> mixed_copy(mixed, &mixed_copy_resource);
+    BOOST_TEST(indexed(mixed_copy, mixed_copy_resource));
+    BOOST_TEST((mixed_copy == mixed));
+    check_lookups(mixed_copy);
+}
+
+BOOST_AUTO_TEST_CASE_TEMPLATE(rekey_to_a_different_hash_builds_the_index, Order, order_containers) {
+    for (std::size_t position : {0u, 3u, 9u}) {
+        failing_resource resource;
+        auto map = reserved<probed_multimap<Order>>(resource);
+        append(map, "__________");
+        map.rekey(map.begin() + position, "");
+        BOOST_TEST(!indexed(map, resource));
+        map.rekey(map.begin() + position, "a");
+        BOOST_TEST(indexed(map, resource));
+        BOOST_TEST((map.find("a") == map.begin() + position));
+        check_lookups(map);
+    }
+}
+
+BOOST_AUTO_TEST_CASE_TEMPLATE(failed_index_build_in_rekey_leaves_container_unchanged, Order,
+                              order_containers) {
+    for (std::size_t fail = 0;; ++fail) {
+        failing_resource resource;
+        auto map = reserved<probed_multimap<Order>>(resource);
+        append(map, "__________");
+        auto const before = contents(map);
+        auto const live = resource.live;
+        resource.fail_at = resource.allocations + fail;
+        try {
+            map.rekey(map.begin() + 3, "a");
+        } catch (std::bad_alloc const&) {
+            BOOST_TEST((contents(map) == before));
+            BOOST_TEST(resource.live == live);
+            BOOST_TEST(!map.contains("a"));
+            BOOST_TEST(map.count("") == 10u);
+            continue;
+        }
+        BOOST_TEST(fail == 2u);
+        BOOST_TEST(indexed(map, resource));
+        BOOST_TEST(map.find("a")->second == 3);
+        break;
+    }
+}
+
+BOOST_AUTO_TEST_CASE_TEMPLATE(lookups_agree_with_and_without_the_index, Order, order_containers) {
+    failing_resource plain_resource;
+    auto plain = reserved<probed_multimap<Order>>(plain_resource);
+    append(plain, "______________________________");
+    failing_resource indexed_resource;
+    auto with_index = reserved<probed_multimap<Order>>(indexed_resource);
+    append(with_index, "______________________________");
+    with_index.rekey(with_index.end() - 1, "a");
+    with_index.rekey(with_index.end() - 1, "");
+    BOOST_TEST(!indexed(plain, plain_resource));
+    BOOST_TEST(indexed(with_index, indexed_resource));
+    BOOST_TEST((plain == with_index));
+    check_lookups(plain);
+    check_lookups(with_index);
+    for (std::ptrdiff_t n = -31; n <= 30; ++n) {
+        BOOST_TEST((plain.find_nth("", n) - plain.begin() ==
+                    with_index.find_nth("", n) - with_index.begin()));
+    }
 }
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(hash_collisions_do_not_mix_keys, Order, order_containers) {

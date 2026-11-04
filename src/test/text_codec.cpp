@@ -581,7 +581,8 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(text_writes_keep_the_payload_allocator, Tag, paylo
     BOOST_TEST(t.payload().get_allocator().resource() == &resource);
     constexpr auto wide_bytes = 4 * sizeof(char32_t);
     static_assert(wide_bytes > bq::test::inline_capacity_bytes);
-    BOOST_TEST((resource.allocations == std::vector<bq::test::resource_call>{{wide_bytes, 64}}));
+    BOOST_TEST((resource.allocations ==
+                std::vector<bq::test::resource_call>{bq::test::block_call(wide_bytes)}));
     BOOST_TEST(resource.live() == 0u);
     BOOST_TEST(stored(t) == "false");
     t.put(bq::test::long_text('t'));

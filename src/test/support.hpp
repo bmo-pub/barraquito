@@ -9,6 +9,8 @@
 
 #include <boost/mpl/list.hpp>
 
+#include <algorithm>
+#include <bit>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
@@ -34,6 +36,14 @@ struct resource_call {
 
     friend bool operator==(resource_call const&, resource_call const&) = default;
 };
+
+constexpr std::size_t block_alignment(std::size_t bytes, std::size_t alignment = 64) {
+    return bytes == 0 ? alignment : std::min(alignment, std::bit_floor(bytes));
+}
+
+constexpr resource_call block_call(std::size_t bytes, std::size_t alignment = 64) {
+    return {bytes, block_alignment(bytes, alignment)};
+}
 
 class counting_resource : public std::pmr::memory_resource {
 public:

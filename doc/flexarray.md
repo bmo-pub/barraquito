@@ -11,8 +11,9 @@ struct position;
 
 bq::flexarray<float, position> positions(3, 0.0f);       // fits inline, no allocation
 bq::flexarray_view<float, position> view = positions;    // borrows the elements
-positions.resize(5);                                     // 64-byte aligned heap storage;
-                                                         // keeps 3 elements, 2 uninitialized
+positions.resize(5);                                     // 20 bytes of 16-byte aligned heap
+                                                         // storage; keeps 3 elements,
+                                                         // 2 uninitialized
 
 bq::flexarray_ref<float, position> ref = positions;      // refers to the owner
 ref.resize(2);                                           // resizes positions
@@ -41,9 +42,12 @@ the view expose `element_type`. Forward iterators are raw pointers; reverse iter
 
 `Allocator` must satisfy `bq::type_agnostic_allocator` (see [allocator.md](allocator.md)) with
 `value_type` equal to `T`. `std::allocator` and `std::pmr::polymorphic_allocator` are rejected.
-Alignment of heap storage comes from the allocator: 64 bytes by default, so over-aligned elements
-need an explicitly stronger allocator, for example `bq::aligned_allocator<T, 128>`. Short arrays
-are stored inline, with only the owner object's alignment (see Inline storage).
+Alignment of heap storage comes from the allocator. The heap block is always exactly the array's
+byte size, and the supplied allocators align it to `min(Alignment, bit_floor(bytes))`: at most 64
+bytes by default, and enough for every type that fits in the block (see
+[allocator.md](allocator.md#alignment)). Over-aligned elements need an explicitly stronger
+allocator, for example `bq::aligned_allocator<T, 128>`. Short arrays are stored inline, with only
+the owner object's alignment (see Inline storage).
 
 ## Supported elements
 
@@ -394,7 +398,8 @@ allocates its own suitably aligned storage, so it does not check the source addr
 Inline storage only has the owner object's alignment. A view checks the actual address. A ref or
 an ownership transfer of inline storage requires `alignof(U)` to be at most the owner's
 alignment, because an extraction or a transfer moves the inline bytes into another owner object.
-Heap storage keeps the allocator's alignment, so these checks pass for it as before. With the
+Heap storage has the allocator's alignment for its size, which is enough for every `U` that fits
+in it, so a whole-array check passes for it. With the
 default layout on a 64-bit platform, an element type with alignment above 8 is at least 16 bytes.
 It never fits inline, so a whole-array cast of inline storage cannot fail on alignment. A subview
 at an offset can fail. On failure,

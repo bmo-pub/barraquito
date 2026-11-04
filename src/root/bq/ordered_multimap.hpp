@@ -589,6 +589,10 @@ public:
                 return false;
             }
         }
+        if (!index_ && size() > std::max<size_type>(IndexThreshold, 1) &&
+            hash_differs_from_another(index_of(pos), hash)) {
+            build_index(size());
+        }
         unlink(n);
         Key* const old = const_cast<Key*>(std::addressof(n->value.first));
         alloc_traits::destroy(values, old);
@@ -853,11 +857,28 @@ private:
         index_ = nullptr;
     }
 
-    void prepare_index(size_type count) {
+    bool all_hashes_equal() const noexcept {
+        return std::adjacent_find(begin_slot(), end_slot(), [](slot a, slot b) {
+                   return as_node(a)->hash != as_node(b)->hash;
+               }) == end_slot();
+    }
+
+    bool hash_differs_from_another(size_type at, std::size_t hash) const noexcept {
+        return as_node(begin_slot()[at == 0 ? 1 : 0])->hash != hash;
+    }
+
+    bool hashes_differ_after_insert_at(size_type at) const noexcept {
+        if (size() == IndexThreshold + 1) {
+            return !all_hashes_equal();
+        }
+        return hash_differs_from_another(at, as_node(begin_slot()[at])->hash);
+    }
+
+    void prepare_index_after_insert_at(size_type at) {
         if (index_) {
-            grow_index(count);
-        } else if (count > IndexThreshold) {
-            build_index(count);
+            grow_index(size());
+        } else if (size() > IndexThreshold && hashes_differ_after_insert_at(at)) {
+            build_index(size());
         }
     }
 
@@ -889,7 +910,7 @@ private:
         slot* const inserted = begin_slot() + at;
         bool const was_indexed = index_ != nullptr;
         try {
-            prepare_index(size());
+            prepare_index_after_insert_at(at);
         } catch (...) {
             order_.erase(order_position(inserted), order_position(inserted + 1));
             renumber_from(old_data, at);
@@ -979,7 +1000,9 @@ private:
                 insert_slot(end_slot(), n);
             }
             renumber(begin_slot(), end_slot());
-            prepare_index(size());
+            if (size() > IndexThreshold && !all_hashes_equal()) {
+                build_index(size());
+            }
         } catch (...) {
             clear();
             throw;

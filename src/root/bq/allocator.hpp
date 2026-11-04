@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <bit>
 #include <concepts>
 #include <cstddef>
@@ -32,6 +33,11 @@ std::size_t byte_extent(std::size_t n) {
         throw std::bad_array_new_length();
     }
     return n * sizeof(T);
+}
+
+template <std::size_t Alignment>
+constexpr std::size_t block_alignment(std::size_t bytes) noexcept {
+    return bytes == 0 ? Alignment : std::min(Alignment, std::bit_floor(bytes));
 }
 
 template <class A>
@@ -150,12 +156,21 @@ public:
     aligned_allocator(aligned_allocator<U, Alignment> const&) noexcept {}
 
     T* allocate(std::size_t n) {
-        return static_cast<T*>(
-            ::operator new(detail::allocator::byte_extent<T>(n), std::align_val_t{Alignment}));
+        std::size_t const bytes = detail::allocator::byte_extent<T>(n);
+        std::size_t const alignment = detail::allocator::block_alignment<Alignment>(bytes);
+        if (alignment <= __STDCPP_DEFAULT_NEW_ALIGNMENT__) {
+            return static_cast<T*>(::operator new(bytes));
+        }
+        return static_cast<T*>(::operator new(bytes, std::align_val_t{alignment}));
     }
 
-    void deallocate(T* p, std::size_t) noexcept {
-        ::operator delete(p, std::align_val_t{Alignment});
+    void deallocate(T* p, std::size_t n) noexcept {
+        std::size_t const alignment = detail::allocator::block_alignment<Alignment>(n * sizeof(T));
+        if (alignment <= __STDCPP_DEFAULT_NEW_ALIGNMENT__) {
+            ::operator delete(p);
+        } else {
+            ::operator delete(p, std::align_val_t{alignment});
+        }
     }
 
     template <class U>
@@ -194,12 +209,14 @@ public:
     std::pmr::memory_resource* resource() const noexcept { return resource_; }
 
     T* allocate(std::size_t n) {
+        std::size_t const bytes = detail::allocator::byte_extent<T>(n);
         return static_cast<T*>(
-            resource_->allocate(detail::allocator::byte_extent<T>(n), Alignment));
+            resource_->allocate(bytes, detail::allocator::block_alignment<Alignment>(bytes)));
     }
 
     void deallocate(T* p, std::size_t n) noexcept {
-        resource_->deallocate(p, n * sizeof(T), Alignment);
+        std::size_t const bytes = n * sizeof(T);
+        resource_->deallocate(p, bytes, detail::allocator::block_alignment<Alignment>(bytes));
     }
 
     template <class U>

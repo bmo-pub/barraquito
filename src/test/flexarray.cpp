@@ -29,6 +29,8 @@
 namespace {
 
 using bq::test::aligned_to;
+using bq::test::block_alignment;
+using bq::test::block_call;
 using bq::test::counting_from;
 using bq::test::counting_resource;
 using bq::test::default_resource_scope;
@@ -367,11 +369,11 @@ BOOST_AUTO_TEST_CASE(size_construction_allocates_exact_extent_and_releases_it) {
             count, bq::pmr::aligned_allocator<std::uint16_t>(&resource));
         BOOST_TEST(array.size() == count);
         BOOST_TEST(!array.empty());
-        BOOST_TEST(aligned_to(array.data(), 64));
+        BOOST_TEST(aligned_to(array.data(), block_alignment(count * 2)));
         BOOST_TEST(array.end() - array.begin() == std::ptrdiff_t{count});
-        BOOST_TEST((resource.allocations == std::vector<resource_call>{{count * 2, 64}}));
+        BOOST_TEST((resource.allocations == std::vector<resource_call>{block_call(count * 2)}));
     }
-    BOOST_TEST((resource.deallocations == std::vector<resource_call>{{count * 2, 64}}));
+    BOOST_TEST((resource.deallocations == std::vector<resource_call>{block_call(count * 2)}));
 }
 
 BOOST_AUTO_TEST_CASE(zero_size_construction_does_not_allocate) {
@@ -472,7 +474,8 @@ BOOST_AUTO_TEST_CASE(copy_construction_copies_elements_with_copy_selected_alloca
     BOOST_TEST(copy.data() != source.data());
     copy[0] = 1;
     BOOST_TEST(source[0] == 4);
-    BOOST_TEST((default_resource.allocations == std::vector<resource_call>{{heap_int_bytes, 64}}));
+    BOOST_TEST(
+        (default_resource.allocations == std::vector<resource_call>{block_call(heap_int_bytes)}));
 
     bq::pmr::flexarray<int> const empty{pmr_allocator<int>(&source_resource)};
     bq::pmr::flexarray<int> empty_copy(empty);
@@ -510,7 +513,8 @@ BOOST_AUTO_TEST_CASE(allocator_extended_move_transfers_only_to_equal_allocator) 
     bq::pmr::flexarray<int> copied(std::move(transferred), pmr_allocator<int>(&other_resource));
     BOOST_TEST(copied.get_allocator().resource() == &other_resource);
     BOOST_TEST((elements(copied) == std::vector<int>(heap_ints, 4)));
-    BOOST_TEST((other_resource.allocations == std::vector<resource_call>{{heap_int_bytes, 64}}));
+    BOOST_TEST(
+        (other_resource.allocations == std::vector<resource_call>{block_call(heap_int_bytes)}));
     BOOST_TEST(transferred.size() <= heap_ints);
 }
 
@@ -542,9 +546,9 @@ BOOST_AUTO_TEST_CASE(copy_assignment_keeps_non_propagating_destination_allocator
     bq::pmr::flexarray<int> resized(heap_ints, 0, pmr_allocator<int>(&target_resource));
     resized = source;
     BOOST_TEST((elements(resized) == std::vector<int>(heap_ints + 1, 4)));
+    BOOST_TEST((target_resource.allocations.back() == block_call(heap_int_bytes + sizeof(int))));
     BOOST_TEST(
-        (target_resource.allocations.back() == resource_call{heap_int_bytes + sizeof(int), 64}));
-    BOOST_TEST((target_resource.deallocations == std::vector<resource_call>{{heap_int_bytes, 64}}));
+        (target_resource.deallocations == std::vector<resource_call>{block_call(heap_int_bytes)}));
 
     auto& self = resized;
     resized = self;
@@ -577,14 +581,14 @@ BOOST_AUTO_TEST_CASE(move_assignment_transfers_or_copies_by_allocator_compatibil
     equal = std::move(source);
     BOOST_TEST(equal.data() == address);
     BOOST_TEST(source.empty());
-    BOOST_TEST((resource.deallocations == std::vector<resource_call>{{heap_int_bytes, 64}}));
+    BOOST_TEST((resource.deallocations == std::vector<resource_call>{block_call(heap_int_bytes)}));
 
     bq::pmr::flexarray<int> unequal{pmr_allocator<int>(&other_resource)};
     unequal = std::move(equal);
     BOOST_TEST(unequal.get_allocator().resource() == &other_resource);
     BOOST_TEST((elements(unequal) == std::vector<int>(heap_ints + 1, 4)));
     BOOST_TEST((other_resource.allocations ==
-                std::vector<resource_call>{{heap_int_bytes + sizeof(int), 64}}));
+                std::vector<resource_call>{block_call(heap_int_bytes + sizeof(int))}));
 
     auto& self = unequal;
     unequal = std::move(self);
@@ -821,7 +825,7 @@ BOOST_AUTO_TEST_CASE(range_construction_accepts_sized_and_forward_ranges) {
     std::vector<short> const shorts(numbers.begin(), numbers.end());
     bq::pmr::flexarray<int> converted(std::from_range, shorts, pmr_allocator<int>(&resource));
     BOOST_TEST((elements(converted) == numbers));
-    BOOST_TEST((resource.allocations == std::vector<resource_call>{{heap_int_bytes, 64}}));
+    BOOST_TEST((resource.allocations == std::vector<resource_call>{block_call(heap_int_bytes)}));
 
     bq::flexarray<int> empty(std::from_range, std::vector<int>{});
     BOOST_TEST(empty.data() == nullptr);
@@ -894,9 +898,9 @@ BOOST_AUTO_TEST_CASE(matching_span_assignment_reuses_storage_and_allows_aliasing
 
     array.assign_range(std::span<int const>(array.data() + 1, count - 1));
     BOOST_TEST((elements(array) == counting_from(2, count - 1)));
-    BOOST_TEST((resource.allocations.back() == resource_call{heap_int_bytes, 64}));
-    BOOST_TEST(
-        (resource.deallocations == std::vector<resource_call>{{heap_int_bytes + sizeof(int), 64}}));
+    BOOST_TEST((resource.allocations.back() == block_call(heap_int_bytes)));
+    BOOST_TEST((resource.deallocations ==
+                std::vector<resource_call>{block_call(heap_int_bytes + sizeof(int))}));
     BOOST_TEST(array.get_allocator().resource() == &resource);
 
     array.assign_range(std::span<int const, 2>(array.data(), 2));
@@ -982,7 +986,7 @@ BOOST_AUTO_TEST_CASE(assign_storage_copies_the_representation_of_any_owner) {
     bq::flexarray<double> const wider(doubles, 0.5);
     bytes.assign_storage(wider);
     BOOST_TEST((bytes_of(bytes) == bytes_of(wider)));
-    BOOST_TEST((resource.allocations.back() == resource_call{doubles * sizeof(double), 64}));
+    BOOST_TEST((resource.allocations.back() == block_call(doubles * sizeof(double))));
 
     bq::flexarray<int> movable(1, 9);
     bytes.assign_storage(std::move(std::as_const(movable)));
@@ -1029,7 +1033,7 @@ BOOST_AUTO_TEST_CASE(assign_storage_transfers_compatible_allocations) {
     BOOST_TEST(bytes.size() == heap_int_bytes);
     BOOST_TEST(source.empty());
     BOOST_TEST(resource.allocations.size() == allocations);
-    BOOST_TEST((resource.deallocations == std::vector<resource_call>{{heap_bytes, 64}}));
+    BOOST_TEST((resource.deallocations == std::vector<resource_call>{block_call(heap_bytes)}));
     BOOST_TEST(bytes_ref.data() == bytes.data());
     BOOST_TEST(bytes_ref.size() == bytes.size());
     BOOST_TEST(source_ref.empty());
@@ -1679,8 +1683,8 @@ BOOST_AUTO_TEST_CASE(structural_mutation_updates_the_actual_owner) {
     BOOST_TEST(owner.data() == nullptr);
     BOOST_TEST(ref.empty());
     static_assert(3 * sizeof(int) <= inline_capacity_bytes && heap_ints <= 5);
-    BOOST_TEST((resource.allocations ==
-                std::vector<resource_call>{{5 * sizeof(int), 64}, {6 * sizeof(int), 64}}));
+    BOOST_TEST((resource.allocations == std::vector<resource_call>{block_call(5 * sizeof(int)),
+                                                                   block_call(6 * sizeof(int))}));
     BOOST_TEST(resource.live() == 0u);
 }
 
@@ -1793,9 +1797,9 @@ BOOST_AUTO_TEST_CASE(explicit_move_extracts_a_genuine_owner) {
         ref.resize(heap_ints, 4);
         BOOST_TEST((elements(owner) == std::vector<int>(heap_ints, 4)));
     }
-    BOOST_TEST(
-        (resource.deallocations ==
-         std::vector<resource_call>{{heap_int_bytes + sizeof(int), 64}, {heap_int_bytes, 64}}));
+    BOOST_TEST((resource.deallocations ==
+                std::vector<resource_call>{block_call(heap_int_bytes + sizeof(int)),
+                                           block_call(heap_int_bytes)}));
 
     static_assert(extractable<bq::pmr::flexarray_ref<int>&>);
     static_assert(extractable<bq::pmr::flexarray_ref<int> const&>);
@@ -2115,6 +2119,67 @@ BOOST_AUTO_TEST_CASE(retypes_borrowed_elements_with_size_and_alignment_checks) {
     BOOST_TEST(empty.data() == nullptr);
 }
 
+struct alignas(16) lane16 {
+    std::byte bytes[16];
+};
+
+struct alignas(32) lane32 {
+    std::byte bytes[32];
+};
+
+struct alignas(64) lane64 {
+    std::byte bytes[64];
+};
+
+template <class Owner>
+void check_heap_casts_to_types_that_fit(Owner& sixteen, Owner& thirty_two, Owner& forty_eight,
+                                        Owner& sixty_four) {
+    static_assert(16 > inline_capacity_bytes);
+    using bytes_view = bq::flexarray_view<std::byte>;
+    BOOST_TEST(bq::flexarray_cast<bq::flexarray_view<lane16>>(bytes_view(sixteen)).size() == 1u);
+    BOOST_TEST(bq::flexarray_cast<bq::flexarray_view<lane32>>(bytes_view(thirty_two)).size() == 1u);
+    BOOST_TEST(bq::flexarray_cast<bq::flexarray_view<lane16>>(bytes_view(forty_eight)).size() ==
+               3u);
+    BOOST_TEST(bq::flexarray_cast<bq::flexarray_view<lane64>>(bytes_view(sixty_four)).size() == 1u);
+    BOOST_TEST(bq::flexarray_cast<bq::flexarray_view<lane32>>(bytes_view(sixty_four)).size() == 2u);
+    BOOST_CHECK_EXCEPTION(bq::flexarray_cast<bq::flexarray_view<lane32>>(bytes_view(forty_eight)),
+                          bq::flexarray_cast_error,
+                          cast_fails_with(bq::flexarray_cast_errc::incompatible_size));
+    BOOST_CHECK_EXCEPTION(
+        bq::flexarray_cast<bq::flexarray_view<lane32>>(bytes_view(sixty_four).subspan(16, 32)),
+        bq::flexarray_cast_error, cast_fails_with(bq::flexarray_cast_errc::insufficient_alignment));
+}
+
+BOOST_AUTO_TEST_CASE(heap_payloads_are_aligned_for_every_type_that_fits_them) {
+    bq::flexarray<std::byte> sixteen(16);
+    bq::flexarray<std::byte> thirty_two(32);
+    bq::flexarray<std::byte> forty_eight(48);
+    bq::flexarray<std::byte> sixty_four(64);
+    check_heap_casts_to_types_that_fit(sixteen, thirty_two, forty_eight, sixty_four);
+
+    BOOST_TEST(bq::flexarray_cast<bq::flexarray_ref<lane32>>(thirty_two).size() == 1u);
+    BOOST_TEST(bq::flexarray_cast<bq::flexarray_ref<lane64>>(sixty_four).size() == 1u);
+    auto lanes = bq::flexarray_cast<bq::flexarray<lane32>>(std::move(sixty_four));
+    BOOST_TEST(lanes.size() == 2u);
+    BOOST_TEST(aligned_to(lanes.data(), 64));
+
+    counting_resource resource;
+    auto pmr_bytes = [&](std::size_t count) {
+        return bq::pmr::flexarray<std::byte>(count, pmr_allocator<std::byte>(&resource));
+    };
+    auto pmr_sixteen = pmr_bytes(16);
+    auto pmr_thirty_two = pmr_bytes(32);
+    auto pmr_forty_eight = pmr_bytes(48);
+    auto pmr_sixty_four = pmr_bytes(64);
+    check_heap_casts_to_types_that_fit(pmr_sixteen, pmr_thirty_two, pmr_forty_eight,
+                                       pmr_sixty_four);
+    BOOST_TEST((resource.allocations ==
+                std::vector<resource_call>{{16, 16}, {32, 32}, {48, 32}, {64, 64}}));
+    BOOST_TEST(bq::flexarray_cast<bq::pmr::flexarray_ref<lane32>>(pmr_thirty_two).size() == 1u);
+    auto pmr_lanes = bq::flexarray_cast<bq::pmr::flexarray<lane64>>(std::move(pmr_sixty_four));
+    BOOST_TEST(pmr_lanes.size() == 1u);
+}
+
 BOOST_AUTO_TEST_CASE(empty_casts_succeed_and_keep_aligned_addresses) {
     using words = bq::flexarray_view<std::uint32_t>;
     bq::flexarray<std::byte> bytes(16);
@@ -2203,7 +2268,8 @@ BOOST_AUTO_TEST_CASE(retyped_refs_mutate_and_extract_the_actual_owner) {
         BOOST_TEST(restored.get_allocator().resource() == &resource);
     }
     auto const calls = std::vector<resource_call>{
-        {heap_bytes, 64}, {(heap_bytes / sizeof(std::uint32_t) + 1) * sizeof(std::uint32_t), 64}};
+        block_call(heap_bytes),
+        block_call((heap_bytes / sizeof(std::uint32_t) + 1) * sizeof(std::uint32_t))};
     BOOST_TEST((resource.allocations == calls));
     BOOST_TEST((resource.deallocations == calls));
 
@@ -2401,8 +2467,9 @@ BOOST_AUTO_TEST_CASE(lvalue_owning_casts_copy_bytes_with_the_selected_allocator)
     BOOST_TEST(from_ref.size() == heap_bytes / sizeof(std::uint16_t));
     BOOST_TEST(same_bytes(from_ref, bytes));
     BOOST_TEST(from_ref.get_allocator().resource() == &resource);
-    BOOST_TEST((resource.allocations ==
-                std::vector<resource_call>{{heap_bytes, 64}, {heap_bytes, 64}, {heap_bytes, 64}}));
+    BOOST_TEST((resource.allocations == std::vector<resource_call>{block_call(heap_bytes),
+                                                                   block_call(heap_bytes),
+                                                                   block_call(heap_bytes)}));
 
     auto from_view = bq::flexarray_cast<bq::pmr::flexarray<std::uint32_t>>(
         bq::flexarray_view<std::byte const>(bytes));
@@ -2414,7 +2481,7 @@ BOOST_AUTO_TEST_CASE(lvalue_owning_casts_copy_bytes_with_the_selected_allocator)
     BOOST_TEST(same_bytes(realigned, bytes));
     BOOST_TEST(realigned.get_allocator().resource() == &default_resource);
     BOOST_TEST((default_resource.allocations ==
-                std::vector<resource_call>{{heap_bytes, 64}, {heap_bytes, 128}}));
+                std::vector<resource_call>{block_call(heap_bytes), block_call(heap_bytes, 128)}));
 
     auto stateless = bq::flexarray_cast<bq::flexarray<std::uint64_t>>(bytes);
     BOOST_TEST(same_bytes(stateless, bytes));
@@ -2452,7 +2519,7 @@ BOOST_AUTO_TEST_CASE(rvalue_owning_casts_transfer_compatible_allocations) {
         BOOST_TEST(resource.allocations.size() == 1u);
         BOOST_TEST(resource.deallocations.empty());
     }
-    BOOST_TEST((resource.deallocations == std::vector<resource_call>{{16, 64}}));
+    BOOST_TEST((resource.deallocations == std::vector<resource_call>{block_call(16)}));
 }
 
 BOOST_AUTO_TEST_CASE(
@@ -2469,7 +2536,8 @@ BOOST_AUTO_TEST_CASE(
     auto copied = bq::flexarray_cast<wide_words>(std::move(bytes));
     BOOST_TEST(copied.size() == heap_bytes / sizeof(std::uint32_t));
     BOOST_TEST(copied.get_allocator().resource() == &default_resource);
-    BOOST_TEST((default_resource.allocations == std::vector<resource_call>{{heap_bytes, 128}}));
+    BOOST_TEST(
+        (default_resource.allocations == std::vector<resource_call>{block_call(heap_bytes, 128)}));
     BOOST_TEST(bytes.size() <= heap_bytes);
 
     bq::pmr::flexarray<std::byte> odd(6, pmr_allocator<std::byte>(&resource));
@@ -2676,12 +2744,12 @@ BOOST_AUTO_TEST_CASE(one_byte_past_the_buffer_allocates_once_from_the_allocator)
     {
         auto array = pmr_filled(resource, inline_capacity_bytes + 1, std::byte{7});
         BOOST_TEST(!stored_inline(array));
-        BOOST_TEST(aligned_to(array.data(), 64));
-        BOOST_TEST(
-            (resource.allocations == std::vector<resource_call>{{inline_capacity_bytes + 1, 64}}));
+        BOOST_TEST(aligned_to(array.data(), block_alignment(inline_capacity_bytes + 1)));
+        BOOST_TEST((resource.allocations ==
+                    std::vector<resource_call>{block_call(inline_capacity_bytes + 1)}));
     }
-    BOOST_TEST(
-        (resource.deallocations == std::vector<resource_call>{{inline_capacity_bytes + 1, 64}}));
+    BOOST_TEST((resource.deallocations ==
+                std::vector<resource_call>{block_call(inline_capacity_bytes + 1)}));
 }
 
 BOOST_AUTO_TEST_CASE(empty_owners_have_null_data_and_allocate_nothing) {
@@ -2707,7 +2775,8 @@ BOOST_AUTO_TEST_CASE(typed_inline_capacity_is_whatever_fits_at_owner_alignment) 
     auto more_ints = pmr_filled(resource, 4, 1);
     auto more_doubles = pmr_filled(resource, 2, 1.0);
     auto wide = pmr_array<sixteen_bytes>(1, pmr_allocator<sixteen_bytes>(&resource));
-    BOOST_TEST((resource.allocations == std::vector<resource_call>{{16, 64}, {16, 64}, {16, 64}}));
+    BOOST_TEST((resource.allocations ==
+                std::vector<resource_call>{block_call(16), block_call(16), block_call(16)}));
 }
 
 BOOST_AUTO_TEST_CASE(elements_stricter_than_the_owner_alignment_are_never_inline) {
@@ -2868,7 +2937,7 @@ BOOST_AUTO_TEST_CASE(shrinking_into_the_buffer_releases_the_heap_block) {
     BOOST_TEST(stored_inline(array));
     BOOST_TEST((bytes_of(array) == std::vector<std::byte>{std::byte{0}, std::byte{1}, std::byte{2},
                                                           std::byte{3}, std::byte{4}}));
-    BOOST_TEST((resource.deallocations == std::vector<resource_call>{{20, 64}}));
+    BOOST_TEST((resource.deallocations == std::vector<resource_call>{block_call(20)}));
     BOOST_TEST(resource.live() == 0u);
 
     array.resize(16);
@@ -2926,12 +2995,12 @@ BOOST_AUTO_TEST_CASE(copies_follow_the_existing_allocator_rules) {
 
     auto large = pmr_filled(resource, 8, 2);
     pmr_array<int> large_copy(large);
-    BOOST_TEST((default_resource.allocations == std::vector<resource_call>{{32, 64}}));
+    BOOST_TEST((default_resource.allocations == std::vector<resource_call>{block_call(32)}));
 
     pmr_array<int> target{pmr_allocator<int>(&default_resource)};
     target = small;
     BOOST_TEST(target.get_allocator().resource() == &default_resource);
-    BOOST_TEST((resource.allocations == std::vector<resource_call>{{32, 64}}));
+    BOOST_TEST((resource.allocations == std::vector<resource_call>{block_call(32)}));
     BOOST_TEST(default_resource.allocations.size() == 1u);
 
     counting_resource left_resource;

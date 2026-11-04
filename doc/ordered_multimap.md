@@ -176,10 +176,23 @@ positional iterator then follows the rules above.
 
 ## Lookup cost and the index
 
-Each element stores the hash of its key. Up to `IndexThreshold` elements, lookup is a linear scan
-that compares hashes first. The insert that takes the size past the threshold builds a hash index
-(Boost.Intrusive); it is kept until `clear()`, also when erasing brings the size back down. Which
-duplicate `find` returns may change when the index is built; the order within `equal_range` is
+Each element stores the hash of its key. Without a hash index, lookup is a linear scan that
+compares hashes first. Above `IndexThreshold` elements, a hash index (Boost.Intrusive) is built
+once the stored hashes are not all equal: an index with one bucket makes no lookup faster. So a
+container whose keys all have the same hash (for example the Entries of a `bq::doc` sequence,
+whose Keys are all `""`) never builds one, however large it grows.
+
+- The insert that takes the size past the threshold checks all stored hashes and builds the
+  index if they differ.
+- Above the threshold without an index, all stored hashes are equal, so each insert compares its
+  hash with that of one other element and builds the index if they differ.
+- A copy builds the index if it is above the threshold and its hashes differ.
+- `rekey` above the threshold without an index builds the index first if the new hash differs
+  from that of another element.
+
+Lookups never build the index, allocate or throw `bad_alloc`. Once built, the index is kept until
+`clear()`, also when erasing brings the size back down. Which duplicate `find` returns may change
+when the index is built; the order within `equal_range` is
 unspecified. `find_nth(key, n)` always counts in sequence order. When the hash index exists,
 `n == 0` and `n == -1` visit only the elements with `key`. Other values of `n`, and all values
 without the hash index, scan the sequence: forward for `n >= 0`, backward for `n < 0`. It
@@ -195,7 +208,8 @@ allocates nothing when empty.
 
 Each element is one allocation (the pair plus three words). The order container holds one slot
 pointer per element and grows by its own policy (1.5× for the default). The index adds a bucket
-array (one word per bucket, load factor at most 1) once built.
+array (one word per bucket, load factor at most 1) once built. It is not built while all stored
+hashes are equal (see Lookup cost and the index).
 
 ## Allocators
 
@@ -210,8 +224,9 @@ behaviour, as for standard containers.
 ## Exception guarantees
 
 - **Strong**: single-element `emplace`, `insert`, `emplace_back`, `push_back`, `try_emplace`;
-  `rekey`; an insert that builds the index (on failure the element is not inserted and no index
-  exists); copy assignment, except as below.
+  `rekey`, also when it builds the index (on failure the key is unchanged and no index exists); an
+  insert that builds the index (on failure the element is not inserted and no index exists); copy
+  assignment, except as below.
 - **Never throws**: `erase` by position or range, `pop_back`, `clear`, `swap`, and move with equal
   or propagating allocators when copying `Hash` and `KeyEqual` does not throw. `erase(key)` can
   throw only from hashing its argument, before any change.
