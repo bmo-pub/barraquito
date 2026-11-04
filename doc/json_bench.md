@@ -43,30 +43,34 @@ between runs.
 ## Results
 
 Summary of the runs of 2026-11-04 (ratio to Boost.JSON, range over the 14 files). GCC and Clang
-use Boost 1.83, MSVC uses Boost 1.92.
+use Boost 1.83, MSVC uses Boost 1.92. The MSVC column is from before the bulk character runs in
+the emitter; its write rows are not yet measured again.
 
 | Measure | GCC 14 | Clang 19 | MSVC 17.14 |
 |---|---|---|---|
 | front end | 0.32–0.90 | 0.32–0.89 | 0.26–0.74 |
-| read into `bq::doc` | 0.18–0.75 | 0.18–0.74 | 0.13–0.61 |
-| write from `bq::doc` | 0.08–0.63 | 0.09–0.57 | 0.07–0.54 |
-| write reserved | 0.09–0.66 | 0.09–0.58 | 0.07–0.56 |
-| write span | 0.10–0.94 | 0.13–0.80 | 0.08–0.68 |
-| JSON5 front end | 0.31–0.96 | 0.29–0.95 | 0.24–0.87 |
-| JSON5 read | 0.13–0.77 | 0.13–0.76 | 0.09–0.77 |
+| read into `bq::doc` | 0.22–0.87 | 0.22–0.83 | 0.13–0.61 |
+| write from `bq::doc` | 0.19–0.67 | 0.17–0.69 | 0.07–0.54 |
+| write reserved | 0.19–0.67 | 0.18–0.70 | 0.07–0.56 |
+| write span | 0.33–0.98 | 0.33–0.96 | 0.08–0.68 |
+| JSON5 front end | 0.32–0.97 | 0.27–0.88 | 0.24–0.87 |
+| JSON5 read | 0.17–0.88 | 0.16–0.85 | 0.09–0.77 |
 
 - The front end is slowest on files of short tokens (`numbers`, `update-center`, `citm_catalog`).
 - Read is slowest on number arrays (`canada`, `mesh`, `numbers`): one Entry and one Payload
   allocation per element, so Document construction dominates.
-- Write is slowest on string-heavy files (`gsoc-2018`, `github_events`, `twitter`): one `put()`
-  per character, and each string is scanned twice (text check, then escapes). Strings longer
-  than 256 bytes are written as `$b64`: 81% of the `gsoc-2018` output is base64 from the lazy
-  encode view, so that row measures base64 more than JSON, and Barraquito writes 16% more bytes
-  than Boost.JSON there (3.9 MB from a 3.3 MB input).
+- Write is slowest on string-heavy files (`github_events`, `twitter`, `twitterescaped`): 0.18–0.21
+  through a back inserter, 0.33–0.36 into a span. Each string is scanned
+  twice (text check, then escapes). The emitter copies runs of characters that need no escape in
+  one step when the sink is sized or unbounded, and writes base64 with the eager
+  `bq::base_encode`. Strings longer than 256 bytes are written as `$b64`: 81% of the `gsoc-2018`
+  output is base64, and Barraquito writes 16% more bytes than Boost.JSON there (3.9 MB from a
+  3.3 MB input). Its `write span` went from 166 to 1122 MiB/s (GCC) and from 214 to 1213 MiB/s
+  (Clang) with the bulk runs; other string-heavy files gained 50–80% into a span.
 - Reserving the output size changes write speed by less than the noise. Writing into a span is
-  40–70% faster than through a back inserter on most files: the per-character `push_back` costs
-  about a third of the write time. On MSVC a span gains only 5–30%: there the emitter itself
-  dominates.
+  1.3–4× faster than through a back inserter (4× on `gsoc-2018`): the per-character `push_back`
+  now costs more than the emitter. On MSVC a span gained only 5–30% before the bulk runs: there
+  the emitter itself dominated.
 - MSVC builds Documents more slowly than GCC and Clang: `read` on `canada`, `marine_ik`, and
   `mesh` runs at 51–62 MiB/s (GCC 92–108).
 

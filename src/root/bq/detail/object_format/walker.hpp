@@ -1,12 +1,12 @@
 #pragma once
 
-#include <bq/base_encoding.hpp>
 #include <bq/detail/object_format/events.hpp>
 #include <bq/detail/object_format/markers.hpp>
 
 #include <algorithm>
 #include <array>
 #include <ranges>
+#include <span>
 #include <string_view>
 
 namespace bq::detail::object_format {
@@ -102,9 +102,7 @@ private:
         if (is_text_(bytes)) {
             return sink_.scalar(token_kind::string, bytes);
         }
-        return sink_.begin_mapping() && sink_.member_name(markers::binary) &&
-               sink_.scalar(token_kind::string, bytes | views::base_encode<base64>) &&
-               sink_.end_mapping();
+        return sink_.bytes(std::as_bytes(std::span(bytes)));
     }
 
     Sink& sink_;

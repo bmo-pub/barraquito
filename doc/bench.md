@@ -2,7 +2,8 @@
 
 Each `.cpp` file in `src/bench/` is one standalone benchmark program. The build makes one binary
 per file, with the same name, in `bin/<config>/bench/`. Benchmarks are reports only: there are no
-thresholds, and no library code exists only for speed.
+thresholds. Library code added for speed must not complicate the system much (for example the
+bulk character runs of the JSON emitter).
 
 | Benchmark | Source | Description |
 |---|---|---|

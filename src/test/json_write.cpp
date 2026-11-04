@@ -43,6 +43,61 @@ std::string repeated(std::string_view text, std::size_t count) {
 
 std::string const base64_of_257_a = repeated("YWFh", 85) + "YWE";
 
+struct bounded_end {
+    char* end = nullptr;
+
+    friend bool operator==(char* it, bounded_end bound) { return it == bound.end; }
+};
+
+static_assert(std::sentinel_for<bounded_end, char*>);
+static_assert(!std::sized_sentinel_for<bounded_end, char*>);
+
+template <class Tree, class MakeSink>
+void fills_every_capacity_like_the_full_text(Tree const& tree, std::string const& expected,
+                                             bq::json::write_options options, MakeSink make_sink) {
+    for (std::size_t capacity = 0; capacity <= expected.size(); ++capacity) {
+        std::string buffer(expected.size() + 1, '.');
+        auto const result = bq::json::write(tree, make_sink(buffer.data(), capacity), options);
+        auto const fits = capacity == expected.size();
+        BOOST_TEST(result.has_value() == fits, "capacity " << capacity);
+        if (!fits) {
+            BOOST_TEST((result.error() ==
+                        bq::json::write_error{bq::json::write_errc::sink_full, capacity}),
+                       "capacity " << capacity);
+        }
+        BOOST_TEST(buffer ==
+                       expected.substr(0, capacity) + std::string(buffer.size() - capacity, '.'),
+                   "capacity " << capacity);
+    }
+}
+
+template <class Tree>
+void writes_the_same_into_every_sink(Tree const& tree, std::string const& expected,
+                                     bq::json::write_options options) {
+    std::string appended;
+    BOOST_TEST(bq::json::write(
+                   tree,
+                   std::ranges::subrange(std::back_inserter(appended), std::unreachable_sentinel),
+                   options)
+                   .has_value());
+    BOOST_TEST(appended == expected);
+
+    std::string unbounded(expected.size(), '.');
+    auto const end = bq::json::write(
+        tree, std::ranges::subrange(unbounded.data(), std::unreachable_sentinel), options);
+    BOOST_TEST_REQUIRE(end.has_value());
+    BOOST_TEST((*end == unbounded.data() + unbounded.size()));
+    BOOST_TEST(unbounded == expected);
+
+    fills_every_capacity_like_the_full_text(
+        tree, expected, options,
+        [](char* data, std::size_t capacity) { return std::span(data, capacity); });
+    fills_every_capacity_like_the_full_text(
+        tree, expected, options, [](char* data, std::size_t capacity) {
+            return std::ranges::subrange(data, bounded_end{data + capacity});
+        });
+}
+
 } // namespace
 
 BOOST_AUTO_TEST_SUITE(json_write)
@@ -248,6 +303,32 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(a_binary_payload_can_fill_a_sink, Tree, documents)
     BOOST_TEST((bq::json::write(tree, text) ==
                 std::unexpected(bq::json::write_error{bq::json::write_errc::sink_full, 12})));
     BOOST_TEST(text == R"({"$b64":"AAE)");
+}
+
+BOOST_AUTO_TEST_CASE_TEMPLATE(every_sink_gets_the_same_text_and_the_same_sink_full_offsets, Tree,
+                              documents) {
+    auto const tree = bq::make_tree<Tree>({
+        {"$name", "plain \"quoted\"\\ text\n\t"},
+        {"bin", std::string_view(repeated("\xFF\xFE\xFD", 200) + "\xFF")},
+        {"tail", "end"},
+    });
+    auto const base64 = repeated("//79", 200) + "/w";
+    writes_the_same_into_every_sink(tree,
+                                    R"({"$$name":"plain \"quoted\"\\ text\n\t",)"
+                                    R"("bin":{"$b64":")" +
+                                        base64 + R"("},"tail":"end"})",
+                                    {});
+    writes_the_same_into_every_sink(tree,
+                                    "{\n"
+                                    "  \"$$name\": \"plain \\\"quoted\\\"\\\\ text\\n\\t\",\n"
+                                    "  \"bin\": {\n"
+                                    "    \"$b64\": \"" +
+                                        base64 +
+                                        "\"\n"
+                                        "  },\n"
+                                        "  \"tail\": \"end\"\n"
+                                        "}",
+                                    {.indent = 2});
 }
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(an_indent_puts_one_member_or_element_per_line, Tree, documents) {

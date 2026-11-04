@@ -3,7 +3,9 @@
 #include <bq/detail/flexarray_codec.hpp>
 
 #include <concepts>
+#include <cstddef>
 #include <ranges>
+#include <span>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -28,13 +30,15 @@ std::string_view payload_text(Payload const& payload) noexcept {
 }
 
 template <class Sink>
-concept structure_sink = requires(Sink& sink, std::string_view text) {
-    { sink.begin_mapping() } -> std::same_as<bool>;
-    { sink.end_mapping() } -> std::same_as<bool>;
-    { sink.member_name(text) } -> std::same_as<bool>;
-    { sink.begin_sequence() } -> std::same_as<bool>;
-    { sink.end_sequence() } -> std::same_as<bool>;
-    { sink.scalar(token_kind::string, text) } -> std::same_as<bool>;
-};
+concept structure_sink =
+    requires(Sink& sink, std::string_view text, std::span<std::byte const> bytes) {
+        { sink.begin_mapping() } -> std::same_as<bool>;
+        { sink.end_mapping() } -> std::same_as<bool>;
+        { sink.member_name(text) } -> std::same_as<bool>;
+        { sink.begin_sequence() } -> std::same_as<bool>;
+        { sink.end_sequence() } -> std::same_as<bool>;
+        { sink.scalar(token_kind::string, text) } -> std::same_as<bool>;
+        { sink.bytes(bytes) } -> std::same_as<bool>;
+    };
 
 } // namespace bq::detail::object_format
