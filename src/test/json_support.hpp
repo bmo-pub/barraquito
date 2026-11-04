@@ -18,43 +18,6 @@ namespace bq::test {
 
 using documents = boost::mpl::list<bq::doc, pmr_doc>;
 
-struct input_only_end {
-    char const* end;
-};
-
-class input_only_iterator {
-public:
-    using value_type = char;
-    using difference_type = std::ptrdiff_t;
-
-    input_only_iterator() = default;
-    explicit input_only_iterator(char const* at) : at_(at) {}
-
-    char operator*() const { return *at_; }
-
-    input_only_iterator& operator++() {
-        ++at_;
-        return *this;
-    }
-
-    void operator++(int) { ++at_; }
-
-    friend bool operator==(input_only_iterator const& it, input_only_end end) {
-        return it.at_ == end.end;
-    }
-
-private:
-    char const* at_ = nullptr;
-};
-
-static_assert(std::input_iterator<input_only_iterator>);
-static_assert(!std::forward_iterator<input_only_iterator>);
-
-inline auto input_only(std::string_view text) {
-    return std::ranges::subrange(input_only_iterator(text.data()),
-                                 input_only_end{text.data() + text.size()});
-}
-
 template <class Tree>
 std::expected<Tree, bq::json::read_error> read(std::string_view text,
                                                bq::json::read_options options = {}) {

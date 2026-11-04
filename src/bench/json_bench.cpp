@@ -117,6 +117,13 @@ std::string bq_written(bq::doc const& doc, std::size_t reserved = 0) {
     return out;
 }
 
+bool bq_written_to_ostream(bq::doc const& doc) {
+    std::ostringstream out;
+    auto const end = bq::json::write(
+        doc, std::ranges::subrange(std::ostreambuf_iterator<char>(out), std::unreachable_sentinel));
+    return end.has_value() && out.tellp() > 0;
+}
+
 bool bq_written_to_span(bq::doc const& doc, std::span<char> out) {
     return bq::json::write(doc, out).has_value();
 }
@@ -278,6 +285,8 @@ int main(int argc, char** argv) {
         report(name, size, "write span",
                mib_per_second(size, [&] { return bq_written_to_span(doc, span_sink); }),
                boost_write);
+        report(name, size, "write ostream",
+               mib_per_second(size, [&] { return bq_written_to_ostream(doc); }), boost_write);
         report(name, json5.size(), "JSON5 front end",
                mib_per_second(json5.size(), [&] { return bq_front_end(json5); }), boost_front);
         report(name, json5.size(), "JSON5 read",

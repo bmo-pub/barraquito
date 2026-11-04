@@ -30,6 +30,7 @@ file the Document was read from).
 | write | `bq::json::write` from `bq::doc` to a back inserter into an empty string | `json::serialize` |
 | write reserved | as write, into a string with the output size reserved | as write |
 | write span | `bq::json::write` into a `std::span<char>` of the output size | as write |
+| write ostream | `bq::json::write` through a `std::ostreambuf_iterator` into a `std::ostringstream` | as write |
 | JSON5 front end | as front end, on the JSON5 rendering | front end on the JSON file |
 | JSON5 read | as read, on the JSON5 rendering | read on the JSON file |
 
@@ -43,36 +44,45 @@ between runs.
 ## Results
 
 Summary of the runs of 2026-11-04 (ratio to Boost.JSON, range over the 14 files). GCC and Clang
-use Boost 1.83, MSVC uses Boost 1.92. The MSVC column is from before the bulk character runs in
-the emitter; its write rows are not yet measured again.
+use Boost 1.83, MSVC uses Boost 1.92.
 
 | Measure | GCC 14 | Clang 19 | MSVC 17.14 |
 |---|---|---|---|
-| front end | 0.32–0.90 | 0.32–0.89 | 0.26–0.74 |
-| read into `bq::doc` | 0.22–0.87 | 0.22–0.83 | 0.13–0.61 |
-| write from `bq::doc` | 0.19–0.67 | 0.17–0.69 | 0.07–0.54 |
-| write reserved | 0.19–0.67 | 0.18–0.70 | 0.07–0.56 |
-| write span | 0.33–0.98 | 0.33–0.96 | 0.08–0.68 |
-| JSON5 front end | 0.32–0.97 | 0.27–0.88 | 0.24–0.87 |
-| JSON5 read | 0.17–0.88 | 0.16–0.85 | 0.09–0.77 |
+| front end | 0.32–0.91 | 0.30–0.84 | 0.26–0.76 |
+| read into `bq::doc` | 0.23–0.84 | 0.21–0.81 | 0.15–0.62 |
+| write from `bq::doc` | 0.26–0.93 | 0.33–0.98 | 0.29–0.75 |
+| write reserved | 0.30–0.95 | 0.39–0.98 | 0.30–0.78 |
+| write span | 0.35–1.11 | 0.38–0.96 | 0.32–0.93 |
+| write ostream | 0.17–0.76 | 0.23–0.79 | 0.18–0.47 |
+| JSON5 front end | 0.31–0.96 | 0.31–0.98 | 0.23–0.87 |
+| JSON5 read | 0.18–0.88 | 0.15–0.80 | 0.11–0.80 |
 
 - The front end is slowest on files of short tokens (`numbers`, `update-center`, `citm_catalog`).
 - Read is slowest on number arrays (`canada`, `mesh`, `numbers`): one Entry and one Payload
   allocation per element, so Document construction dominates.
-- Write is slowest on string-heavy files (`github_events`, `twitter`, `twitterescaped`): 0.18–0.21
-  through a back inserter, 0.33–0.36 into a span. Each string is scanned
+- Write is slowest on string-heavy files (`github_events`, `twitter`, `twitterescaped`): 0.30–0.42
+  through a back inserter, 0.36–0.42 into a span. Each string is scanned
   twice (text check, then escapes). The emitter copies runs of characters that need no escape in
   one step when the sink is sized or unbounded, and writes base64 with the eager
   `bq::base_encode`. Strings longer than 256 bytes are written as `$b64`: 81% of the `gsoc-2018`
   output is base64, and Barraquito writes 16% more bytes than Boost.JSON there (3.9 MB from a
   3.3 MB input). Its `write span` went from 166 to 1122 MiB/s (GCC) and from 214 to 1213 MiB/s
   (Clang) with the bulk runs; other string-heavy files gained 50–80% into a span.
-- Reserving the output size changes write speed by less than the noise. Writing into a span is
-  1.3–4× faster than through a back inserter (4× on `gsoc-2018`): the per-character `push_back`
-  now costs more than the emitter. On MSVC a span gained only 5–30% before the bulk runs: there
-  the emitter itself dominated.
+- A back inserter into a container that can append a range (`append_range` or
+  `insert(end, first, last)`, as `std::string` and `std::vector<char>`) collects characters in a
+  4096-character buffer and appends them in one call (JSON ticket 11). Through it, `write`
+  reaches 0.75–0.86 (GCC), 0.86–1.01 (Clang), and 0.82–0.96 (MSVC) of `write span`; before, a
+  span was 1.3–4× faster than the per-character `push_back`. Most of the remaining gap on large
+  outputs is the growth of the string: `write reserved` is closer to `write span`. MSVC
+  `gsoc-2018` is the outlier: `write` 0.57 of `write span`, `write reserved` 0.84.
+- `write ostream` is 1.4–2.3× (GCC), 1.2–2.8× (Clang), and 1.4–3.0× (MSVC) slower than
+  `write span`: an `ostreambuf_iterator` writes one character per call.
+- On MSVC, base64 was slow until the encoder stopped calling member functions of the alphabet
+  template argument for each character (JSON ticket 12): `gsoc-2018` `write span` went from 72 to
+  719 MiB/s (ratio 0.08 → 0.86). `github_events`, `twitter`, and `twitterescaped` into a span went
+  from 0.21–0.23 to 0.33–0.39.
 - MSVC builds Documents more slowly than GCC and Clang: `read` on `canada`, `marine_ik`, and
-  `mesh` runs at 51–62 MiB/s (GCC 92–108).
+  `mesh` runs at 55–66 MiB/s (GCC 103–128).
 
 The front end consumes runs of plain bytes (string content, digits, white space) in one step on
 contiguous input. Input-only ranges read byte by byte and count line and column for every byte.

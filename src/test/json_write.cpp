@@ -1,3 +1,4 @@
+#include <bq/detail/sink.hpp>
 #include <bq/doc.hpp>
 #include <bq/format/json/read.hpp>
 #include <bq/format/json/write.hpp>
@@ -8,6 +9,7 @@
 #include <boost/mpl/list.hpp>
 #include <boost/test/unit_test.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <expected>
@@ -17,6 +19,7 @@
 #include <string>
 #include <string_view>
 #include <type_traits>
+#include <vector>
 
 namespace {
 
@@ -71,16 +74,41 @@ void fills_every_capacity_like_the_full_text(Tree const& tree, std::string const
     }
 }
 
+struct push_back_only {
+    using value_type = char;
+
+    std::string text;
+
+    void push_back(char c) { text.push_back(c); }
+    auto begin() const { return text.begin(); }
+    auto end() const { return text.end(); }
+};
+
+static_assert(bq::detail::buffered_back_inserter<std::back_insert_iterator<std::string>,
+                                                 std::unreachable_sentinel_t>);
+static_assert(bq::detail::buffered_back_inserter<std::back_insert_iterator<std::vector<char>>,
+                                                 std::unreachable_sentinel_t>);
+static_assert(!bq::detail::buffered_back_inserter<std::back_insert_iterator<push_back_only>,
+                                                  std::unreachable_sentinel_t>);
+static_assert(!bq::detail::buffered_back_inserter<std::back_insert_iterator<std::string>,
+                                                  std::back_insert_iterator<std::string>>);
+
+template <class Tree, class Container>
+std::string appended_to(Tree const& tree, Container container,
+                        bq::json::write_options options = {}) {
+    auto const end = bq::json::write(
+        tree, std::ranges::subrange(std::back_inserter(container), std::unreachable_sentinel),
+        options);
+    BOOST_TEST(end.has_value());
+    return std::string(container.begin(), container.end());
+}
+
 template <class Tree>
 void writes_the_same_into_every_sink(Tree const& tree, std::string const& expected,
                                      bq::json::write_options options) {
-    std::string appended;
-    BOOST_TEST(bq::json::write(
-                   tree,
-                   std::ranges::subrange(std::back_inserter(appended), std::unreachable_sentinel),
-                   options)
-                   .has_value());
-    BOOST_TEST(appended == expected);
+    BOOST_TEST(appended_to(tree, std::string(), options) == expected);
+    BOOST_TEST(appended_to(tree, std::vector<char>(), options) == expected);
+    BOOST_TEST(appended_to(tree, push_back_only(), options) == expected);
 
     std::string unbounded(expected.size(), '.');
     auto const end = bq::json::write(
@@ -329,6 +357,54 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(every_sink_gets_the_same_text_and_the_same_sink_fu
                                         "  \"tail\": \"end\"\n"
                                         "}",
                                     {.indent = 2});
+}
+
+std::string elements_of_output_size(std::size_t size) {
+    constexpr std::size_t quotes_and_comma = 3;
+    constexpr std::size_t longest = 200 + quotes_and_comma;
+    std::string elements;
+    while (size > 0) {
+        auto const element = size <= longest                     ? size
+                             : size < longest + quotes_and_comma ? longest / 2
+                                                                 : longest;
+        elements += '"' + std::string(element - quotes_and_comma, 'f') + "\",";
+        size -= element;
+    }
+    return elements;
+}
+
+constexpr auto buffer_size = bq::detail::sink_buffer_characters;
+
+template <class Tree>
+void writes_long_text_into_every_back_inserter(std::string const& text) {
+    auto const tree = bq::json::read<Tree>(text).value();
+    BOOST_TEST(appended_to(tree, std::string()) == text);
+    BOOST_TEST(appended_to(tree, std::vector<char>()) == text);
+    BOOST_TEST(appended_to(tree, push_back_only()) == text);
+}
+
+BOOST_AUTO_TEST_CASE_TEMPLATE(a_full_buffer_inside_a_plain_run_keeps_the_text, Tree, documents) {
+    auto const text = "[" + elements_of_output_size(buffer_size - 130) + '"' +
+                      std::string(250, 'a') + "\"," + elements_of_output_size(2 * buffer_size) +
+                      "\"\"]";
+    BOOST_TEST_REQUIRE(text.substr(buffer_size - 1, 2) == "aa");
+    writes_long_text_into_every_back_inserter<Tree>(text);
+}
+
+BOOST_AUTO_TEST_CASE_TEMPLATE(a_full_buffer_inside_base64_keeps_the_text, Tree, documents) {
+    auto const text = "[" + elements_of_output_size(buffer_size - 408) + R"({"$b64":")" +
+                      repeated("//79", 2 * buffer_size / 4) + R"(/w"}])";
+    BOOST_TEST_REQUIRE(text.substr(buffer_size - 1, 2) == "/7");
+    writes_long_text_into_every_back_inserter<Tree>(text);
+}
+
+BOOST_AUTO_TEST_CASE_TEMPLATE(a_back_inserter_appends_to_the_existing_content, Tree, documents) {
+    auto const tree = bq::make_tree<Tree>({{"a", "b"}});
+    std::string text = "kept ";
+    auto const end = bq::json::write(
+        tree, std::ranges::subrange(std::back_inserter(text), std::unreachable_sentinel));
+    BOOST_TEST(end.has_value());
+    BOOST_TEST(text == R"(kept {"a":"b"})");
 }
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(an_indent_puts_one_member_or_element_per_line, Tree, documents) {

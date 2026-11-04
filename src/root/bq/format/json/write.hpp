@@ -3,6 +3,7 @@
 #include <bq/detail/json/emitter.hpp>
 #include <bq/detail/json/text_check.hpp>
 #include <bq/detail/object_format/walker.hpp>
+#include <bq/detail/sink.hpp>
 
 #include <cstddef>
 #include <expected>
@@ -26,12 +27,12 @@ struct write_error {
 template <bq::detail::object_format::document Tree, std::ranges::output_range<char> R>
 auto write(Tree const& tree, R&& out, write_options const& options = {})
     -> std::expected<std::ranges::borrowed_iterator_t<R>, write_error> {
-    bq::detail::json::emitter emitter(std::ranges::begin(out), std::ranges::end(out),
-                                      options.indent);
+    auto sink = bq::detail::make_sink(std::ranges::begin(out), std::ranges::end(out));
+    bq::detail::json::emitter emitter(sink, options.indent);
     if (!bq::detail::object_format::walk(tree, emitter, bq::detail::json::is_text)) {
-        return std::unexpected(write_error{write_errc::sink_full, emitter.written()});
+        return std::unexpected(write_error{write_errc::sink_full, sink.written()});
     }
-    return std::move(emitter).position();
+    return std::move(sink).finish();
 }
 
 } // namespace bq::json

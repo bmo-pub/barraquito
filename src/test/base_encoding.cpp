@@ -1,6 +1,8 @@
 #include <bq/base_encoding.hpp>
 #include <bq/flexarray.hpp>
 
+#include "support.hpp"
+
 #include <boost/test/unit_test.hpp>
 
 #include <algorithm>
@@ -250,7 +252,8 @@ std::string reference_encoded(std::string_view bytes, bq::base_encode_options op
         }
     }
     if (pending_bits > 0) {
-        characters.push_back(A.characters[(pending << (A.bits - pending_bits)) & ((1u << A.bits) - 1)]);
+        characters.push_back(
+            A.characters[(pending << (A.bits - pending_bits)) & ((1u << A.bits) - 1)]);
     }
     if (options.pad && A.has_pad) {
         while (characters.size() % static_cast<std::size_t>(A.group_characters()) != 0) {
@@ -515,6 +518,41 @@ BOOST_AUTO_TEST_CASE(base64_decodes_an_input_only_range) {
     BOOST_TEST(as_text(bytes) == "fooba");
 }
 
+BOOST_AUTO_TEST_CASE(group_decoding_matches_character_decoding) {
+    std::string const plain = "Zm9vYmFyYmF6cXV4Zm9vYmFyYmF6cXV4";
+    std::vector<std::string> texts{plain + "==", plain.substr(0, 30) + "==",
+                                   plain.substr(0, 31) + "=", plain.substr(0, 31) + "Q"};
+    for (std::size_t size = 0; size <= plain.size(); ++size) {
+        texts.push_back(plain.substr(0, size));
+    }
+    for (std::size_t position = 0; position <= plain.size(); ++position) {
+        for (char inserted : {' ', '\n', '=', '-', 'Q', '\0'}) {
+            auto text = plain;
+            text.insert(position, 1, inserted);
+            texts.push_back(text);
+        }
+    }
+    auto const outcome = [](auto const& result, std::span<std::byte> sink) {
+        auto const written =
+            result ? std::to_string(result.value() - sink.begin()) : described(result.error());
+        return written + " " + as_text(sink);
+    };
+    for (auto const& text : texts) {
+        auto const grouped_size = bq::base_decoded_size<bq::base64>(text);
+        auto const character_size = bq::base_decoded_size<bq::base64>(bq::test::input_only(text));
+        BOOST_TEST((grouped_size == character_size), "size of \"" << text << "\"");
+        for (std::size_t capacity = 0; capacity <= 26; ++capacity) {
+            std::vector<std::byte> grouped(capacity);
+            std::vector<std::byte> by_character(capacity);
+            auto const grouped_result = bq::base_decode<bq::base64>(text, std::span(grouped));
+            auto const character_result =
+                bq::base_decode<bq::base64>(bq::test::input_only(text), std::span(by_character));
+            BOOST_TEST(outcome(grouped_result, grouped) == outcome(character_result, by_character),
+                       "input \"" << text << "\", capacity " << capacity);
+        }
+    }
+}
+
 BOOST_AUTO_TEST_CASE(lazy_decode_matches_eager_decode) {
     for (std::string_view text :
          {"",         " ",     "Zg",    "Zg==",  "Zm8=",     "Zm9v",   "Zm9vYmE", "Zm9v\r\nYmFy",
@@ -652,7 +690,8 @@ BOOST_AUTO_TEST_CASE(lazy_and_eager_encoding_match_a_bitwise_reference) {
 BOOST_AUTO_TEST_CASE(eager_encode_accepts_every_byte_element_type) {
     std::array const bytes{std::byte{0xFB}, std::byte{0xFF}, std::byte{0x00}};
     std::array const unsigned_chars{static_cast<unsigned char>(0xFB),
-                                    static_cast<unsigned char>(0xFF), static_cast<unsigned char>(0)};
+                                    static_cast<unsigned char>(0xFF),
+                                    static_cast<unsigned char>(0)};
     std::array const signed_chars{static_cast<signed char>(-5), static_cast<signed char>(-1),
                                   static_cast<signed char>(0)};
     BOOST_TEST(eagerly_encoded<bq::base64>(bytes) == "+/8A");
@@ -675,15 +714,16 @@ BOOST_AUTO_TEST_CASE(eager_encode_reports_a_full_bounded_sink) {
     BOOST_TEST((full("foobar"sv, 0) == std::pair{std::string(), std::size_t{0}}));
     BOOST_TEST((full("foobar"sv, 4, {.line_length = 4}) ==
                 std::pair{std::string("Zm9v"), std::size_t{3}}));
-    BOOST_TEST((full("foob"sv, 5, {.pad = true}) ==
-                std::pair{std::string("Zm9vY"), std::size_t{3}}));
-    BOOST_TEST((full("foob"sv, 7, {.pad = true}) ==
-                std::pair{std::string("Zm9vYg="), std::size_t{3}}));
+    BOOST_TEST(
+        (full("foob"sv, 5, {.pad = true}) == std::pair{std::string("Zm9vY"), std::size_t{3}}));
+    BOOST_TEST(
+        (full("foob"sv, 7, {.pad = true}) == std::pair{std::string("Zm9vYg="), std::size_t{3}}));
     BOOST_TEST((full("foobar"sv, 5, {.line_length = 4, .line_break = bq::base_line_break::crlf}) ==
                 std::pair{std::string("Zm9v\r"), std::size_t{3}}));
     std::list<char> unsized(5, '.');
     auto const result = bq::base_encode<bq::base64>("foobar"sv, unsized);
-    BOOST_TEST((!result && result.error() == bq::base_encode_error{bq::base_encode_errc::sink_full, 3}));
+    BOOST_TEST(
+        (!result && result.error() == bq::base_encode_error{bq::base_encode_errc::sink_full, 3}));
     BOOST_TEST(std::string(unsized.begin(), unsized.end()) == "Zm9vY");
 }
 
