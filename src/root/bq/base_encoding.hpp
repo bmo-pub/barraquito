@@ -2,17 +2,20 @@
 
 #include <bq/detail/config.hpp>
 
+#include <algorithm>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <iterator>
+#include <limits>
 #include <numeric>
 #include <optional>
 #include <ranges>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <type_traits>
 #include <utility>
 
@@ -344,6 +347,132 @@ struct base_encode_fn : std::ranges::range_adaptor_closure<base_encode_fn<A>> {
 };
 
 } // namespace detail
+
+enum class base_encode_errc { sink_full };
+
+struct base_encode_error {
+    base_encode_errc errc;
+    std::size_t offset;
+
+    friend constexpr bool operator==(base_encode_error const&,
+                                     base_encode_error const&) noexcept = default;
+};
+
+namespace detail {
+
+template <base_alphabet A>
+constexpr char base_group_character(std::uint64_t block, int index) noexcept {
+    constexpr std::uint64_t mask = (std::uint64_t{1} << A.bits) - 1;
+    return A.characters[(block >> ((A.group_characters() - 1 - index) * A.bits)) & mask];
+}
+
+template <base_alphabet A>
+constexpr int base_encode_group(std::uint64_t block, int bytes, bool pad,
+                                char* characters) noexcept {
+    constexpr int group_characters = A.group_characters();
+    block <<= (A.group_bytes() - bytes) * 8;
+    int const data_characters = (bytes * 8 + A.bits - 1) / A.bits;
+    for (int i = 0; i < data_characters; ++i) {
+        characters[i] = base_group_character<A>(block, i);
+    }
+    if (!pad || !A.has_pad) {
+        return data_characters;
+    }
+    for (int i = data_characters; i < group_characters; ++i) {
+        characters[i] = A.pad;
+    }
+    return group_characters;
+}
+
+template <base_alphabet A, class InputIt, class OutputIt>
+constexpr std::pair<InputIt, OutputIt> base_encode_groups(InputIt in, OutputIt out,
+                                                          std::size_t groups) {
+    constexpr auto group_bytes = std::make_index_sequence<A.group_bytes()>();
+    constexpr auto group_characters = std::make_index_sequence<A.group_characters()>();
+    for (std::size_t group = 0; group < groups; ++group) {
+        std::uint64_t block = 0;
+        [&]<std::size_t... B>(std::index_sequence<B...>) {
+            ((block = (block << 8) | static_cast<unsigned char>(*in), ++in, void(B)), ...);
+        }(group_bytes);
+        [&]<std::size_t... C>(std::index_sequence<C...>) {
+            ((*out = base_group_character<A>(block, static_cast<int>(C)), ++out), ...);
+        }(group_characters);
+    }
+    return {std::move(in), std::move(out)};
+}
+
+template <class It, class S>
+constexpr std::size_t base_known_remaining(It const& it, S const& end) noexcept {
+    if constexpr (std::same_as<S, std::unreachable_sentinel_t>) {
+        return std::numeric_limits<std::size_t>::max();
+    } else if constexpr (std::sized_sentinel_for<S, It>) {
+        return static_cast<std::size_t>(end - it);
+    } else {
+        return 0;
+    }
+}
+
+} // namespace detail
+
+template <base_alphabet A, std::ranges::input_range I, std::ranges::output_range<char> R>
+    requires detail::base_byte_range<I>
+constexpr std::expected<std::ranges::borrowed_iterator_t<R>, base_encode_error>
+base_encode(I&& input, R&& out, base_encode_options options = {}) {
+    constexpr auto group_bytes = static_cast<std::size_t>(A.group_bytes());
+    constexpr auto group_characters = static_cast<std::size_t>(A.group_characters());
+    auto it = std::ranges::begin(out);
+    auto const end = std::ranges::end(out);
+    auto in = std::ranges::begin(input);
+    auto const last = std::ranges::end(input);
+    std::size_t offset = 0;
+    std::size_t column = 0;
+    auto const put = [&](char c) {
+        if (it == end) {
+            return false;
+        }
+        *it = c;
+        ++it;
+        return true;
+    };
+    auto const sink_full = [&] {
+        return std::unexpected(base_encode_error{base_encode_errc::sink_full, offset});
+    };
+    while (in != last) {
+        auto const line_groups = options.line_length == 0
+                                     ? std::numeric_limits<std::size_t>::max()
+                                     : (options.line_length - column) / group_characters;
+        auto const run = std::min({detail::base_known_remaining(in, last) / group_bytes,
+                                   detail::base_known_remaining(it, end) / group_characters,
+                                   line_groups});
+        std::tie(in, it) = detail::base_encode_groups<A>(std::move(in), std::move(it), run);
+        offset += run * group_bytes;
+        column += run * group_characters;
+        if (in == last) {
+            break;
+        }
+        std::uint64_t block = 0;
+        int bytes = 0;
+        for (; bytes < A.group_bytes() && in != last; ++bytes, ++in) {
+            block = (block << 8) | static_cast<unsigned char>(*in);
+        }
+        char characters[A.group_characters()]{};
+        auto const count = detail::base_encode_group<A>(block, bytes, options.pad, characters);
+        for (int i = 0; i < count; ++i) {
+            if (options.line_length != 0 && column == options.line_length) {
+                if ((options.line_break == base_line_break::crlf && !put('\r')) || !put('\n')) {
+                    return sink_full();
+                }
+                column = 0;
+            }
+            if (!put(characters[i])) {
+                return sink_full();
+            }
+            ++column;
+        }
+        offset += static_cast<std::size_t>(bytes);
+    }
+    return it;
+}
 
 enum class base_decode_errc {
     invalid_character,

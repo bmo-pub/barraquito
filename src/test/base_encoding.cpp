@@ -7,8 +7,10 @@
 #include <array>
 #include <concepts>
 #include <cstddef>
+#include <cstdint>
 #include <cstring>
 #include <iterator>
+#include <list>
 #include <numeric>
 #include <optional>
 #include <ranges>
@@ -27,6 +29,23 @@ template <bq::base_alphabet A, class R>
 constexpr std::string encoded(R&& bytes, bq::base_encode_options options = {}) {
     return std::forward<R>(bytes) | bq::views::base_encode<A>(options) |
            std::ranges::to<std::string>();
+}
+
+template <bq::base_alphabet A, class R>
+std::string eagerly_encoded(R&& bytes, bq::base_encode_options options = {}) {
+    std::string text;
+    auto const result = bq::base_encode<A>(
+        std::forward<R>(bytes),
+        std::ranges::subrange(std::back_inserter(text), std::unreachable_sentinel), options);
+    BOOST_TEST(result.has_value());
+    return text;
+}
+
+template <bq::base_alphabet A, std::size_t N>
+constexpr auto eagerly_encoded_array(std::string_view bytes, bq::base_encode_options options = {}) {
+    std::array<char, N> text{};
+    auto const result = bq::base_encode<A>(bytes, text, options);
+    return std::pair{text, result.has_value() ? result.value() - text.begin() : -1};
 }
 
 std::string_view errc_name(bq::base_decode_errc errc) {
@@ -207,9 +226,81 @@ static_assert(std::ranges::equal("foobar"sv | bq::views::base_encode<bq::base16>
                                  "666F6F626172"sv));
 static_assert(bq::base_encoded_size<bq::base16>(3, {.pad = true, .line_length = 4}) == 7);
 static_assert(bq::base_decoded_size<bq::base16>("666f6F"sv) == 3);
+static_assert(eagerly_encoded_array<bq::base64, 8>("foobar"sv) ==
+              std::pair{std::array{'Z', 'm', '9', 'v', 'Y', 'm', 'F', 'y'}, std::ptrdiff_t{8}});
+static_assert(eagerly_encoded_array<bq::base64, 9>("f"sv, {.pad = true, .line_length = 3}) ==
+              std::pair{std::array{'Z', 'g', '=', '\n', '=', '\0', '\0', '\0', '\0'},
+                        std::ptrdiff_t{5}});
+static_assert(eagerly_encoded_array<bq::base16, 4>("foo"sv).second == -1);
 static_assert(bq::base_decoded_size<base32>("MZXW6YQ="sv) == 4);
 static_assert(std::ranges::equal("-_8"sv | bq::views::base_decode<base64url>,
                                  std::array{std::byte{0xFB}, std::byte{0xFF}}));
+
+template <bq::base_alphabet A>
+std::string reference_encoded(std::string_view bytes, bq::base_encode_options options) {
+    std::string characters;
+    std::uint32_t pending = 0;
+    int pending_bits = 0;
+    for (unsigned char byte : bytes) {
+        pending = (pending << 8) | byte;
+        pending_bits += 8;
+        while (pending_bits >= A.bits) {
+            pending_bits -= A.bits;
+            characters.push_back(A.characters[(pending >> pending_bits) & ((1u << A.bits) - 1)]);
+        }
+    }
+    if (pending_bits > 0) {
+        characters.push_back(A.characters[(pending << (A.bits - pending_bits)) & ((1u << A.bits) - 1)]);
+    }
+    if (options.pad && A.has_pad) {
+        while (characters.size() % static_cast<std::size_t>(A.group_characters()) != 0) {
+            characters.push_back(A.pad);
+        }
+    }
+    if (options.line_length == 0) {
+        return characters;
+    }
+    std::string lines;
+    for (std::size_t i = 0; i < characters.size(); ++i) {
+        if (i != 0 && i % options.line_length == 0) {
+            lines += options.line_break == bq::base_line_break::crlf ? "\r\n" : "\n";
+        }
+        lines.push_back(characters[i]);
+    }
+    return lines;
+}
+
+template <bq::base_alphabet A>
+void check_encoding_matches_reference() {
+    std::string text(40, '\0');
+    for (std::size_t i = 0; i < text.size(); ++i) {
+        text[i] = static_cast<char>(i * 151 + 7);
+    }
+    for (bool pad : {false, true}) {
+        for (std::size_t line_length : {0, 1, 2, 3, 4, 5, 7, 8, 76}) {
+            for (auto line_break : {bq::base_line_break::lf, bq::base_line_break::crlf}) {
+                bq::base_encode_options const options{pad, line_length, line_break};
+                for (std::size_t length = 0; length <= text.size(); ++length) {
+                    auto const input = std::string_view(text).substr(0, length);
+                    auto const expected = reference_encoded<A>(input, options);
+                    BOOST_TEST(encoded<A>(input, options) == expected);
+                    BOOST_TEST(eagerly_encoded<A>(input, options) == expected);
+                    std::string exact(expected.size(), '\0');
+                    auto const end = bq::base_encode<A>(input, std::span(exact), options);
+                    BOOST_TEST((end && *end == std::span(exact).end()));
+                    BOOST_TEST(exact == expected);
+                    for (bool lazily : {true, false}) {
+                        std::istringstream stream{std::string(input)};
+                        stream >> std::noskipws;
+                        auto chars = std::views::istream<char>(stream);
+                        BOOST_TEST((lazily ? encoded<A>(chars, options)
+                                           : eagerly_encoded<A>(chars, options)) == expected);
+                    }
+                }
+            }
+        }
+    }
+}
 
 } // namespace
 
@@ -548,6 +639,58 @@ BOOST_AUTO_TEST_CASE(user_defined_base2_spells_bits) {
     BOOST_TEST(encoded<base2>("A"sv) == "01000001");
     BOOST_TEST(decoded<base2>("01000001 01000010") == "AB");
     BOOST_TEST(decoded<base2>("0100000") == "incomplete_group at 6");
+}
+
+BOOST_AUTO_TEST_CASE(lazy_and_eager_encoding_match_a_bitwise_reference) {
+    check_encoding_matches_reference<bq::base64>();
+    check_encoding_matches_reference<bq::base16>();
+    check_encoding_matches_reference<base64url>();
+    check_encoding_matches_reference<base32>();
+    check_encoding_matches_reference<base2>();
+}
+
+BOOST_AUTO_TEST_CASE(eager_encode_accepts_every_byte_element_type) {
+    std::array const bytes{std::byte{0xFB}, std::byte{0xFF}, std::byte{0x00}};
+    std::array const unsigned_chars{static_cast<unsigned char>(0xFB),
+                                    static_cast<unsigned char>(0xFF), static_cast<unsigned char>(0)};
+    std::array const signed_chars{static_cast<signed char>(-5), static_cast<signed char>(-1),
+                                  static_cast<signed char>(0)};
+    BOOST_TEST(eagerly_encoded<bq::base64>(bytes) == "+/8A");
+    BOOST_TEST(eagerly_encoded<bq::base64>(unsigned_chars) == "+/8A");
+    BOOST_TEST(eagerly_encoded<bq::base64>(signed_chars) == "+/8A");
+    BOOST_TEST(eagerly_encoded<bq::base64>(std::string("\xFB\xFF\x00", 3)) == "+/8A");
+}
+
+BOOST_AUTO_TEST_CASE(eager_encode_reports_a_full_bounded_sink) {
+    using namespace std::string_view_literals;
+    auto const full = [](std::string_view bytes, std::size_t capacity,
+                         bq::base_encode_options options = {}) {
+        std::string text(capacity, '.');
+        auto const result = bq::base_encode<bq::base64>(bytes, std::span(text), options);
+        BOOST_TEST(!result.has_value());
+        BOOST_TEST((result.error().errc == bq::base_encode_errc::sink_full));
+        return std::pair{text, result.error().offset};
+    };
+    BOOST_TEST((full("foobar"sv, 5) == std::pair{std::string("Zm9vY"), std::size_t{3}}));
+    BOOST_TEST((full("foobar"sv, 0) == std::pair{std::string(), std::size_t{0}}));
+    BOOST_TEST((full("foobar"sv, 4, {.line_length = 4}) ==
+                std::pair{std::string("Zm9v"), std::size_t{3}}));
+    BOOST_TEST((full("foob"sv, 5, {.pad = true}) ==
+                std::pair{std::string("Zm9vY"), std::size_t{3}}));
+    BOOST_TEST((full("foob"sv, 7, {.pad = true}) ==
+                std::pair{std::string("Zm9vYg="), std::size_t{3}}));
+    BOOST_TEST((full("foobar"sv, 5, {.line_length = 4, .line_break = bq::base_line_break::crlf}) ==
+                std::pair{std::string("Zm9v\r"), std::size_t{3}}));
+    std::list<char> unsized(5, '.');
+    auto const result = bq::base_encode<bq::base64>("foobar"sv, unsized);
+    BOOST_TEST((!result && result.error() == bq::base_encode_error{bq::base_encode_errc::sink_full, 3}));
+    BOOST_TEST(std::string(unsized.begin(), unsized.end()) == "Zm9vY");
+}
+
+BOOST_AUTO_TEST_CASE(eager_encode_of_empty_input_writes_nothing) {
+    std::array<char, 0> text{};
+    auto const result = bq::base_encode<bq::base64>(std::string_view(), text, {.pad = true});
+    BOOST_TEST((result && *result == text.end()));
 }
 
 BOOST_AUTO_TEST_SUITE_END()
