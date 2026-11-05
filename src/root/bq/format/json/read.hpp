@@ -1,8 +1,8 @@
 #pragma once
 
-#include <bq/detail/json/parser.hpp>
-#include <bq/detail/object_format/builder.hpp>
 #include <bq/doc.hpp>
+#include <bq/format/detail/builder.hpp>
+#include <bq/format/json/detail/parser.hpp>
 
 #include <algorithm>
 #include <concepts>

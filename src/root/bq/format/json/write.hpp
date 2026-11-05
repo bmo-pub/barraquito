@@ -1,9 +1,9 @@
 #pragma once
 
-#include <bq/detail/json/emitter.hpp>
-#include <bq/detail/json/text_check.hpp>
-#include <bq/detail/object_format/walker.hpp>
 #include <bq/detail/sink.hpp>
+#include <bq/format/detail/walker.hpp>
+#include <bq/format/json/detail/emitter.hpp>
+#include <bq/format/json/detail/text_check.hpp>
 
 #include <cstddef>
 #include <expected>

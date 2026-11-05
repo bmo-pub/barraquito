@@ -1,7 +1,7 @@
 #pragma once
 
-#include <bq/detail/object_format/events.hpp>
-#include <bq/detail/object_format/markers.hpp>
+#include <bq/format/detail/events.hpp>
+#include <bq/format/detail/markers.hpp>
 
 #include <algorithm>
 #include <array>

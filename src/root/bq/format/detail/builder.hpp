@@ -1,8 +1,8 @@
 #pragma once
 
 #include <bq/base_encoding.hpp>
-#include <bq/detail/object_format/events.hpp>
-#include <bq/detail/object_format/markers.hpp>
+#include <bq/format/detail/events.hpp>
+#include <bq/format/detail/markers.hpp>
 
 #include <array>
 #include <cstddef>

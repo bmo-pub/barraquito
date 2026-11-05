@@ -1,6 +1,6 @@
 #pragma once
 
-#include <bq/detail/object_format/events.hpp>
+#include <bq/format/detail/events.hpp>
 
 #include <algorithm>
 #include <array>
