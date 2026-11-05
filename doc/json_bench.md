@@ -43,19 +43,19 @@ between runs.
 
 ## Results
 
-Summary of the runs of 2026-11-05 (GCC, Clang) and 2026-11-04 (MSVC); ratio to Boost.JSON, range
-over the 14 files. GCC and Clang use Boost 1.83, MSVC uses Boost 1.92.
+Summary of the runs of 2026-11-05 (ratio to Boost.JSON, range over the 14 files). GCC and Clang
+use Boost 1.83, MSVC uses Boost 1.92.
 
 | Measure | GCC 14 | Clang 19 | MSVC 17.14 |
 |---|---|---|---|
-| front end | 0.34–0.92 | 0.29–0.84 | 0.26–0.76 |
-| read into `bq::doc` | 0.23–0.86 | 0.22–0.83 | 0.15–0.62 |
-| write from `bq::doc` | 0.27–0.92 | 0.32–0.97 | 0.29–0.75 |
-| write reserved | 0.31–0.94 | 0.38–0.98 | 0.30–0.78 |
-| write span | 0.35–1.08 | 0.47–1.19 | 0.32–0.93 |
-| write ostream | 0.18–0.75 | 0.23–0.90 | 0.18–0.47 |
-| JSON5 front end | 0.32–0.96 | 0.32–0.96 | 0.23–0.87 |
-| JSON5 read | 0.17–0.90 | 0.16–0.81 | 0.11–0.80 |
+| front end | 0.34–0.92 | 0.29–0.84 | 0.27–0.74 |
+| read into `bq::doc` | 0.23–0.86 | 0.22–0.83 | 0.16–0.63 |
+| write from `bq::doc` | 0.27–0.92 | 0.32–0.97 | 0.30–0.73 |
+| write reserved | 0.31–0.94 | 0.38–0.98 | 0.31–0.81 |
+| write span | 0.35–1.08 | 0.47–1.19 | 0.35–0.97 |
+| write ostream | 0.18–0.75 | 0.23–0.90 | 0.19–0.46 |
+| JSON5 front end | 0.32–0.96 | 0.32–0.96 | 0.24–0.90 |
+| JSON5 read | 0.17–0.90 | 0.16–0.81 | 0.11–0.83 |
 
 - The front end is slowest on files of short tokens (`numbers`, `update-center`, `citm_catalog`).
 - Read is slowest on number arrays (`canada`, `mesh`, `numbers`): one Entry and one Payload
@@ -82,10 +82,10 @@ over the 14 files. GCC and Clang use Boost 1.83, MSVC uses Boost 1.92.
   into a span) and pass the result to the stream in one call.
 - The text check accepts a printable ASCII byte with one range check before the UTF-8 decode
   (JSON ticket 15). Clang `write span` gained 7–19% on 10 files (`github_events` 713 → 817,
-  `update-center` 464 → 534 MiB/s); GCC changed within noise.
+  `update-center` 464 → 534 MiB/s); GCC and MSVC changed within noise or gained a little.
 - The builder pushes a frame only for a mapping or sequence, not for each scalar and member (JSON
-  ticket 14). GCC `read` gained 2–8% on most files; Clang changed within noise. Number-heavy files
-  (`canada`, `mesh`, `numbers`) gained little: allocation dominates there.
+  ticket 14). GCC `read` gained 2–8% on most files; Clang and MSVC changed within noise.
+  Number-heavy files (`canada`, `mesh`, `numbers`) gained little: allocation dominates there.
 - On MSVC, base64 was slow until the encoder stopped calling member functions of the alphabet
   template argument for each character (JSON ticket 12): `gsoc-2018` `write span` went from 72 to
   719 MiB/s (ratio 0.08 → 0.86). `github_events`, `twitter`, and `twitterescaped` into a span went
