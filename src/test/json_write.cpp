@@ -227,6 +227,13 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(a_payload_that_is_not_text_is_unpadded_base64_in_a
     BOOST_TEST(leaf("\xC2\x9F") == R"({"$b64":"wp8"})");
     BOOST_TEST(leaf("\xC2\xA0") == "\"\xC2\xA0\"");
     BOOST_TEST(leaf("~") == R"("~")");
+    BOOST_TEST(leaf("abc\x7F") == R"({"$b64":"YWJjfw"})");
+    BOOST_TEST(leaf("abc\x1F") == R"({"$b64":"YWJjHw"})");
+    BOOST_TEST(leaf("abc\xC2\x80") == R"({"$b64":"YWJjwoA"})");
+    BOOST_TEST(leaf("abc\xC0\xAF") == R"({"$b64":"YWJjwK8"})");
+    BOOST_TEST(leaf("abc\xE2\x82") == R"({"$b64":"YWJj4oI"})");
+    BOOST_TEST(leaf("abc\xF5\x80\x80\x80") == R"({"$b64":"YWJj9YCAgA"})");
+    BOOST_TEST(leaf("abc\t\xC3\xA9 ~") == "\"abc\\t\xC3\xA9 ~\"");
 }
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(a_payload_of_256_bytes_is_text_and_of_257_bytes_is_binary, Tree,

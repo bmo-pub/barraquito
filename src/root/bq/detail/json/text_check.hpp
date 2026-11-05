@@ -54,6 +54,10 @@ constexpr bool is_text(std::string_view text) noexcept {
     }
     for (std::size_t at = 0; at < text.size();) {
         auto const c = static_cast<unsigned char>(text[at]);
+        if (c >= 0x20 && c < 0x7F) {
+            ++at;
+            continue;
+        }
         if ((c < 0x20 && !is_short_escape_control(c)) || c == 0x7F) {
             return false;
         }

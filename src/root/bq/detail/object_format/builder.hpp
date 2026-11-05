@@ -19,11 +19,9 @@ template <document Tree>
 class builder {
 public:
     builder(Tree root, std::size_t max_entries)
-        : root_(std::move(root)), max_entries_(max_entries) {
-        frames_.push_back({&root_});
-    }
+        : root_(std::move(root)), max_entries_(max_entries), pending_(value_target{&root_}) {}
 
-    bool begin_mapping() { return begin_value(frame_kind::mapping); }
+    bool begin_mapping() { return begin_container(); }
 
     bool member_name(std::string_view name) {
         if (!count_entry()) {
@@ -40,44 +38,46 @@ public:
             name.remove_prefix(1);
         }
         auto& [key, child] = parent.tree->children().emplace_back(name);
-        frames_.push_back({&child});
-        frames_.back().role = role;
+        pending_ = value_target{&child, role};
         return true;
     }
 
     bool end_mapping() {
         auto& mapping = frames_.back();
         if (fit_binary(mapping)) {
-            return end_value(value_kind::payload);
+            return end_container(value_kind::payload);
         }
         if (mapping.role != marker::envelope || !fit_envelope(mapping)) {
             fit_payload(mapping);
         }
-        return end_value(value_kind::other);
+        return end_container(value_kind::other);
     }
 
-    bool begin_sequence() { return begin_value(frame_kind::sequence); }
+    bool begin_sequence() { return begin_container(); }
 
-    bool end_sequence() { return end_value(value_kind::other); }
+    bool end_sequence() { return end_container(value_kind::other); }
 
     bool scalar(token_kind kind, std::string_view text) {
-        auto* const slot = value_slot();
-        if (slot == nullptr) {
+        auto const target = next_value_target();
+        if (!target) {
             return false;
         }
         if (kind != token_kind::null) {
-            slot->tree->payload().assign_range(std::as_bytes(std::span(text)));
+            target->tree->payload().assign_range(std::as_bytes(std::span(text)));
         }
-        return end_value(kind == token_kind::string ? value_kind::string : value_kind::other);
+        record_value(target->role,
+                     kind == token_kind::string ? value_kind::string : value_kind::other);
+        return true;
     }
 
     bool bytes(std::span<std::byte const> data) {
-        auto* const slot = value_slot();
-        if (slot == nullptr) {
+        auto const target = next_value_target();
+        if (!target) {
             return false;
         }
-        slot->tree->payload().assign_range(data);
-        return end_value(value_kind::payload);
+        target->tree->payload().assign_range(data);
+        record_value(target->role, value_kind::payload);
+        return true;
     }
 
     bool end_of_input() { return true; }
@@ -85,7 +85,6 @@ public:
     Tree result() && { return std::move(root_); }
 
 private:
-    enum class frame_kind { slot, mapping, sequence };
     enum class marker { none, payload, binary, envelope, envelope_key, envelope_tree };
     enum class value_kind { string, payload, other };
 
@@ -97,10 +96,14 @@ private:
         bool fits_once() const noexcept { return count == 1 && value != value_kind::other; }
     };
 
+    struct value_target {
+        Tree* tree;
+        marker role = marker::none;
+    };
+
     struct frame {
         Tree* tree;
-        frame_kind kind = frame_kind::slot;
-        marker role = marker::none;
+        marker role;
         std::array<candidate, 5> candidates{};
 
         candidate& candidate_for(marker which) {
@@ -137,33 +140,36 @@ private:
         return true;
     }
 
-    frame* value_slot() {
-        auto& top = frames_.back();
-        if (top.kind != frame_kind::sequence) {
-            return &top;
+    std::optional<value_target> next_value_target() {
+        if (pending_) {
+            return std::exchange(pending_, std::nullopt);
         }
         if (!count_entry()) {
-            return nullptr;
+            return std::nullopt;
         }
-        auto& [key, child] = top.tree->children().emplace_back(std::string_view());
-        return &frames_.emplace_back(&child);
+        auto& [key, child] = frames_.back().tree->children().emplace_back(std::string_view());
+        return value_target{&child};
     }
 
-    bool begin_value(frame_kind kind) {
-        auto* const slot = value_slot();
-        if (slot == nullptr) {
+    bool begin_container() {
+        auto const target = next_value_target();
+        if (!target) {
             return false;
         }
-        slot->kind = kind;
+        frames_.push_back({target->tree, target->role});
         return true;
     }
 
-    bool end_value(value_kind value) {
-        auto const role = frames_.back().role;
-        frames_.pop_back();
+    void record_value(marker role, value_kind value) {
         if (role != marker::none) {
             frames_.back().candidate_for(role).value = value;
         }
+    }
+
+    bool end_container(value_kind value) {
+        auto const role = frames_.back().role;
+        frames_.pop_back();
+        record_value(role, value);
         return true;
     }
 
@@ -219,6 +225,7 @@ private:
     Tree root_;
     std::size_t max_entries_;
     std::size_t entries_ = 1;
+    std::optional<value_target> pending_;
     std::vector<frame> frames_;
 };
 
