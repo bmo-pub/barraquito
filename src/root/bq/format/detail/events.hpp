@@ -41,4 +41,9 @@ concept structure_sink =
         { sink.bytes(bytes) } -> std::same_as<bool>;
     };
 
+template <class Sink>
+concept walker_sink = structure_sink<Sink> && requires(Sink& sink, std::span<std::byte const> bytes) {
+    { sink.binary_name(bytes) } -> std::same_as<bool>;
+};
+
 } // namespace bq::detail::object_format

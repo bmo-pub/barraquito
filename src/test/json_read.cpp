@@ -20,6 +20,7 @@
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -149,53 +150,187 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(a_b64_member_that_does_not_fit_is_a_key, Tree, doc
                         bq::make_tree<Tree>({{"$", {{"$b64", "/w"}, {"x", "1"}}}})));
 }
 
-BOOST_AUTO_TEST_CASE_TEMPLATE(an_envelope_member_is_an_entry_with_its_key_and_tree, Tree,
-                              documents) {
-    BOOST_TEST(reads_as(R"({"a":"1",)"
-                        R"("$env":{"$key":{"$b64":"/w"},"$tree":{"x":"2"}},)"
-                        R"("$env":{"$tree":{"$b64":"/g"},"$key":"k"},)"
-                        R"("$env":{"$key":{"$b64":"Ag"}},)"
-                        R"("b":"3"})",
-                        bq::make_tree<Tree>({
-                            {"a", "1"},
-                            {"\xFF", {{"x", "2"}}},
-                            {"k", "\xFE"},
-                            {"\x02"},
-                            {"b", "3"},
-                        })));
-    BOOST_TEST(reads_as(R"({"$env":{"$key":"$","$tree":"v"}})", bq::make_tree<Tree>({{"$", "v"}})));
-    BOOST_TEST(
-        reads_as(R"([{"$env":{"$key":"k"}}])", bq::make_tree<Tree>({{bq::append(""sv), {{"k"}}}})));
+BOOST_AUTO_TEST_CASE_TEMPLATE(a_b64_name_is_a_binary_key, Tree, documents) {
+    BOOST_TEST(reads_as(R"({"name":"n","$b64:/0E":"x","$b64:/g":"y"})",
+                        bq::make_tree<Tree>({{"name", "n"}, {"\xFF\x41", "x"}, {"\xFE", "y"}})));
+    BOOST_TEST(reads_as(R"({"$b64:/w==":"1","$b64: /0 E\n":"2"})",
+                        bq::make_tree<Tree>({{"\xFF", "1"}, {"\xFF\x41", "2"}})));
+    BOOST_TEST(reads_as(R"({"$b64:AQ":{"$b64:Ag":""},"$b64:JA":"$"})",
+                        bq::make_tree<Tree>({{"\x01", {{"\x02"}}}, {"$", "$"}})));
+    BOOST_TEST(reads_as(R"({"$b64:AQ":"1","$b64:AQ":"2"})",
+                        bq::make_tree<Tree>(
+                            {{bq::append("\x01"sv), "1"}, {bq::append("\x01"sv), "2"}})));
 }
 
-BOOST_AUTO_TEST_CASE_TEMPLATE(an_envelope_member_that_does_not_fit_is_a_key, Tree, documents) {
-    BOOST_TEST(reads_as(R"({"$env":{"$key":"k","x":"1"}})",
-                        bq::make_tree<Tree>({{"$env", {{"$key", "k"}, {"x", "1"}}}})));
-    BOOST_TEST(reads_as(R"({"$env":{"$key":"k","$":"p"}})",
-                        bq::make_tree<Tree>({{"$env", {{bq::self, "p"}, {"$key", "k"}}}})));
-    BOOST_TEST(
-        reads_as(R"({"$env":{"$key":"k","$key":"l"}})",
-                 bq::make_tree<Tree>(
-                     {{"$env", {{bq::append("$key"sv), "k"}, {bq::append("$key"sv), "l"}}}})));
+BOOST_AUTO_TEST_CASE_TEMPLATE(a_b64_name_that_does_not_fit_is_a_key, Tree, documents) {
+    BOOST_TEST(reads_as(R"({"$b64:":"1"})", bq::make_tree<Tree>({{"$b64:", "1"}})));
+    BOOST_TEST(reads_as(R"({"$b64:!!":"1"})", bq::make_tree<Tree>({{"$b64:!!", "1"}})));
+    BOOST_TEST(reads_as(R"({"$b64:/x":"1"})", bq::make_tree<Tree>({{"$b64:/x", "1"}})));
+    BOOST_TEST(reads_as(R"({"$b64:-w":"1"})", bq::make_tree<Tree>({{"$b64:-w", "1"}})));
+    BOOST_TEST(reads_as(R"({"$$b64:/w":"1"})", bq::make_tree<Tree>({{"$b64:/w", "1"}})));
+    BOOST_TEST(reads_as(R"({"$b64x:/w":"1"})", bq::make_tree<Tree>({{"$b64x:/w", "1"}})));
+}
+
+BOOST_AUTO_TEST_CASE_TEMPLATE(items_are_entries_with_the_same_key, Tree, documents) {
+    BOOST_TEST(reads_as(R"({"$key":"item","$items":["1","2"]})",
+                        bq::make_tree<Tree>({{bq::append("item"sv), "1"},
+                                             {bq::append("item"sv), "2"}})));
+    BOOST_TEST(reads_as(R"({"$":"p","$items":["1","2"]})",
+                        bq::make_tree<Tree>({{bq::self, "p"},
+                                             {bq::append(""sv), "1"},
+                                             {bq::append(""sv), "2"}})));
+    BOOST_TEST(reads_as(R"({"$key":{"$b64":"/0E"},"$items":["1","2"]})",
+                        bq::make_tree<Tree>({{bq::append("\xFF\x41"sv), "1"},
+                                             {bq::append("\xFF\x41"sv), "2"}})));
     BOOST_TEST(reads_as(
-        R"({"$env":{"$key":"k","$tree":"1","$tree":"2"}})",
+        R"({"a":{"$key":"x","$items":["1","2"]},"b":"3"})",
         bq::make_tree<Tree>(
-            {{"$env",
-              {{"$key", "k"}, {bq::append("$tree"sv), "1"}, {bq::append("$tree"sv), "2"}}}})));
-    BOOST_TEST(
-        reads_as(R"({"$env":{"$tree":"1"}})", bq::make_tree<Tree>({{"$env", {{"$tree", "1"}}}})));
-    BOOST_TEST(
-        reads_as(R"({"$env":{"$key":42}})", bq::make_tree<Tree>({{"$env", {{"$key", "42"}}}})));
-    BOOST_TEST(
-        reads_as(R"({"$env":{"$key":{"k":"v"}}})",
-                 bq::make_tree<Tree>({{"$env", {{"$key", bq::make_tree<Tree>({{"k", "v"}})}}}})));
-    BOOST_TEST(reads_as(R"({"$env":"k"})", bq::make_tree<Tree>({{"$env", "k"}})));
-    BOOST_TEST(reads_as(R"({"$env":[{"$key":"k"}]})",
-                        bq::make_tree<Tree>({{"$env", {{bq::append(""sv), {{"$key", "k"}}}}}})));
+            {{"a", {{bq::append("x"sv), "1"}, {bq::append("x"sv), "2"}}}, {"b", "3"}})));
+    BOOST_TEST(reads_as(R"({"$key":"$x","$items":[{"y":"1"},"","3"]})",
+                        bq::make_tree<Tree>({{bq::append("$x"sv), {{"y", "1"}}},
+                                             {bq::append("$x"sv)},
+                                             {bq::append("$x"sv), "3"}})));
+    BOOST_TEST(reads_as(R"({"$key":"k","$items":["1"]})", bq::make_tree<Tree>({{"k", "1"}})));
+    BOOST_TEST(reads_as(R"({"$items":[]})", Tree()));
+}
+
+BOOST_AUTO_TEST_CASE_TEMPLATE(items_members_may_come_in_any_order, Tree, documents) {
+    auto const expected =
+        bq::make_tree<Tree>({{bq::self, "p"}, {bq::append("k"sv), "1"}, {bq::append("k"sv), "2"}});
+    BOOST_TEST(reads_as(R"({"$items":["1","2"],"$key":"k","$":"p"})", expected));
+    BOOST_TEST(reads_as(R"({"$key":"k","$":"p","$items":["1","2"]})", expected));
+    BOOST_TEST(reads_as(R"({"$items":["1","2"],"$":"p","$key":"k"})", expected));
+}
+
+BOOST_AUTO_TEST_CASE_TEMPLATE(items_that_do_not_fit_are_keys, Tree, documents) {
+    BOOST_TEST(reads_as(R"({"$items":"1"})", bq::make_tree<Tree>({{"$items", "1"}})));
+    BOOST_TEST(reads_as(R"({"$items":{"a":"1"}})",
+                        bq::make_tree<Tree>({{"$items", {{"a", "1"}}}})));
+    BOOST_TEST(reads_as(R"({"$items":["1"],"x":"2"})",
+                        bq::make_tree<Tree>({{"$items", {{bq::append(""sv), "1"}}}, {"x", "2"}})));
+    BOOST_TEST(reads_as(R"({"$key":"k"})", bq::make_tree<Tree>({{"$key", "k"}})));
+    BOOST_TEST(reads_as(R"({"$key":42,"$items":["1"]})",
+                        bq::make_tree<Tree>({{"$key", "42"}, {"$items", {{bq::append(""sv), "1"}}}})));
+    BOOST_TEST(reads_as(
+        R"({"$key":"k","$key":"l","$items":["1"]})",
+        bq::make_tree<Tree>({{bq::append("$key"sv), "k"},
+                             {bq::append("$key"sv), "l"},
+                             {"$items", {{bq::append(""sv), "1"}}}})));
+    BOOST_TEST(reads_as(R"({"$items":["1"],"$items":["2"]})",
+                        bq::make_tree<Tree>({{bq::append("$items"sv), {{bq::append(""sv), "1"}}},
+                                             {bq::append("$items"sv), {{bq::append(""sv), "2"}}}})));
+    BOOST_TEST(reads_as(R"({"$":null,"$items":["1"]})",
+                        bq::make_tree<Tree>({{"$"}, {"$items", {{bq::append(""sv), "1"}}}})));
+    BOOST_TEST(reads_as(R"({"$$items":["1"]})",
+                        bq::make_tree<Tree>({{"$items", {{bq::append(""sv), "1"}}}})));
+    BOOST_TEST(reads_as(R"({"$key":"k","$items":["1"],"$b64":"/w"})",
+                        bq::make_tree<Tree>({{"$key", "k"},
+                                             {"$items", {{bq::append(""sv), "1"}}},
+                                             {"$b64", "/w"}})));
+}
+
+BOOST_AUTO_TEST_CASE_TEMPLATE(pairs_are_entries_in_order, Tree, documents) {
+    BOOST_TEST(reads_as(R"({"$pairs":[{"a":"1"},{"b":"2"},{"a":"3"}]})",
+                        bq::make_tree<Tree>({
+                            {bq::append("a"sv), "1"},
+                            {"b", "2"},
+                            {bq::append("a"sv), "3"},
+                        })));
+    BOOST_TEST(reads_as(R"({"$pairs":[{"$$x":"1"},{"$b64:/g":"2"},{"$$x":"3"}],"$":"p"})",
+                        bq::make_tree<Tree>({
+                            {bq::self, "p"},
+                            {bq::append("$x"sv), "1"},
+                            {"\xFE", "2"},
+                            {bq::append("$x"sv), "3"},
+                        })));
+    BOOST_TEST(reads_as(R"({"$pairs":[{"":"1"},{"a":{"$pairs":[{"x":"y"}]}},{"":null}]})",
+                        bq::make_tree<Tree>({
+                            {bq::append(""sv), "1"},
+                            {"a", {{"x", "y"}}},
+                            {bq::append(""sv)},
+                        })));
+    BOOST_TEST(reads_as(R"({"$pairs":[{"$key":"k"},{"$b64:":"v"}]})",
+                        bq::make_tree<Tree>({{"$key", "k"}, {"$b64:", "v"}})));
+    BOOST_TEST(reads_as(R"({"$pairs":[]})", Tree()));
+}
+
+BOOST_AUTO_TEST_CASE_TEMPLATE(pairs_that_do_not_fit_are_keys, Tree, documents) {
+    auto const pair = [](std::string_view key, std::string_view value) {
+        return bq::make_tree<Tree>({{key, value}});
+    };
+    BOOST_TEST(reads_as(R"({"$pairs":"1"})", bq::make_tree<Tree>({{"$pairs", "1"}})));
+    BOOST_TEST(reads_as(R"({"$pairs":{"a":"1"}})",
+                        bq::make_tree<Tree>({{"$pairs", {{"a", "1"}}}})));
+    BOOST_TEST(reads_as(R"({"$pairs":[{"a":"1"},"2"]})",
+                        bq::make_tree<Tree>({{"$pairs", {{bq::append(""sv), pair("a", "1")},
+                                                         {bq::append(""sv), "2"}}}})));
+    BOOST_TEST(reads_as(
+        R"({"$pairs":[{"a":"1","b":"2"}]})",
+        bq::make_tree<Tree>({{"$pairs", {{bq::append(""sv), {{"a", "1"}, {"b", "2"}}}}}})));
+    BOOST_TEST(reads_as(R"({"$pairs":[{}]})",
+                        bq::make_tree<Tree>({{"$pairs", {{bq::append(""sv)}}}})));
+    BOOST_TEST(reads_as(R"({"$pairs":[{"$":"p"}]})",
+                        bq::make_tree<Tree>({{"$pairs", {{bq::append(""sv), "p"}}}})));
+    BOOST_TEST(reads_as(R"({"$pairs":[{"$b64":"/w"}]})",
+                        bq::make_tree<Tree>({{"$pairs", {{bq::append(""sv), "\xFF"}}}})));
+    BOOST_TEST(reads_as(
+        R"({"$pairs":[{"$key":"k","$items":["1"]}]})",
+        bq::make_tree<Tree>({{"$pairs", {{bq::append(""sv), pair("k", "1")}}}})));
+    BOOST_TEST(reads_as(R"({"$pairs":[{"a":"1"}],"x":"2"})",
+                        bq::make_tree<Tree>({{"$pairs", {{bq::append(""sv), pair("a", "1")}}},
+                                             {"x", "2"}})));
+    BOOST_TEST(reads_as(R"({"$pairs":[{"a":"1"}],"$key":"k"})",
+                        bq::make_tree<Tree>({{"$pairs", {{bq::append(""sv), pair("a", "1")}}},
+                                             {"$key", "k"}})));
+    BOOST_TEST(reads_as(
+        R"({"$pairs":[{"a":"1"}],"$pairs":[{"b":"2"}]})",
+        bq::make_tree<Tree>({{bq::append("$pairs"sv), {{bq::append(""sv), pair("a", "1")}}},
+                             {bq::append("$pairs"sv), {{bq::append(""sv), pair("b", "2")}}}})));
+    BOOST_TEST(reads_as(R"({"$$pairs":[{"a":"1"}]})",
+                        bq::make_tree<Tree>({{"$pairs", {{bq::append(""sv), pair("a", "1")}}}})));
+}
+
+BOOST_AUTO_TEST_CASE_TEMPLATE(every_spec_example_writes_and_reads_back, Tree, documents) {
+    std::pair<Tree, std::string_view> const examples[] = {
+        {bq::make_tree<Tree>({{"a", "1"}, {"b", "2"}}), R"({"a":"1","b":"2"})"},
+        {bq::make_tree<Tree>({{bq::append(""sv), "1"}, {bq::append(""sv), "2"}}), R"(["1","2"])"},
+        {bq::make_tree<Tree>({{bq::self, "p"}, {"a", "1"}}), R"({"$":"p","a":"1"})"},
+        {bq::make_tree<Tree>({{"name", "n"}, {"\xFF\x41", "x"}, {"\xFE", "y"}}),
+         R"({"name":"n","$b64:/0E":"x","$b64:/g":"y"})"},
+        {bq::make_tree<Tree>({{bq::append("item"sv), "1"}, {bq::append("item"sv), "2"}}),
+         R"({"$key":"item","$items":["1","2"]})"},
+        {bq::make_tree<Tree>({{bq::self, "p"}, {bq::append(""sv), "1"}, {bq::append(""sv), "2"}}),
+         R"({"$":"p","$items":["1","2"]})"},
+        {bq::make_tree<Tree>({{bq::append("\xFF\x41"sv), "1"}, {bq::append("\xFF\x41"sv), "2"}}),
+         R"({"$key":{"$b64":"/0E"},"$items":["1","2"]})"},
+        {bq::make_tree<Tree>({{bq::append("a"sv), "1"}, {"b", "2"}, {bq::append("a"sv), "3"}}),
+         R"({"$pairs":[{"a":"1"},{"b":"2"},{"a":"3"}]})"},
+        {bq::make_tree<Tree>({{bq::self, "p"},
+                              {bq::append("$x"sv), "1"},
+                              {"\xFE", "2"},
+                              {bq::append("$x"sv), "3"}}),
+         R"({"$":"p","$pairs":[{"$$x":"1"},{"$b64:/g":"2"},{"$$x":"3"}]})"},
+        {bq::make_tree<Tree>(
+             {{"a", {{bq::append("x"sv), "1"}, {bq::append("x"sv), "2"}}}, {"b", "3"}}),
+         R"({"a":{"$key":"x","$items":["1","2"]},"b":"3"})"},
+    };
+    for (auto const& [tree, text] : examples) {
+        std::string written;
+        BOOST_TEST_REQUIRE(bq::json::write(tree, std::ranges::subrange(std::back_inserter(written),
+                                                                       std::unreachable_sentinel))
+                               .has_value());
+        BOOST_TEST(written == text);
+        BOOST_TEST(reads_as(text, tree));
+    }
+}
+
+BOOST_AUTO_TEST_CASE_TEMPLATE(env_and_tree_are_ordinary_keys, Tree, documents) {
+    BOOST_TEST(reads_as(R"({"$env":{"$key":{"$b64":"/w"},"$tree":"v"}})",
+                        bq::make_tree<Tree>({{"$env", {{"$key", "\xFF"}, {"$tree", "v"}}}})));
+    BOOST_TEST(reads_as(R"({"$env":{"$key":"k"}})",
+                        bq::make_tree<Tree>({{"$env", {{"$key", "k"}}}})));
     BOOST_TEST(reads_as(R"({"$key":"k","$tree":"v"})",
                         bq::make_tree<Tree>({{"$key", "k"}, {"$tree", "v"}})));
-    BOOST_TEST(reads_as(R"({"$env":{"$key":"k","$tree":{"$key":"l"}}})",
-                        bq::make_tree<Tree>({{"k", {{"$key", "l"}}}})));
 }
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(strings_store_their_decoded_content, Tree, documents) {
@@ -307,7 +442,7 @@ BOOST_AUTO_TEST_CASE(the_allocator_constructs_the_root_and_reaches_every_entry) 
     auto const text =
         R"({"a key too long for the small string buffer":)"
         R"(["a payload too long for the inline buffer",{"$b64":"AAECAwQFBgcICQoLDA0ODxAR"}],)"
-        R"("$env":{"$key":{"$b64":"/w"},"$tree":{"$":"beside","k":"v"}}})"sv;
+        R"("$b64:/w":{"$":"beside","k":"v"}})"sv;
     bq::test::counting_resource counting;
     std::pmr::monotonic_buffer_resource arena(&counting);
     bq::test::switchable_resource failing(true);
@@ -351,7 +486,7 @@ BOOST_AUTO_TEST_CASE(any_tree_with_string_keys_and_byte_payloads_can_be_read_and
         bq::flexarray<std::byte, bq::test::sensor_blob, bq::test::misaligned_allocator<std::byte>>,
         std::hash<std::string>, std::equal_to<std::string>, std::allocator<void>, std::vector>;
     auto const text = R"({"$":"p","a":["1",{"$b64":"/w"}],"$$b":"",)"
-                      R"("$env":{"$key":{"$b64":"AQ"},"$tree":"x"}})"sv;
+                      R"("$b64:AQ":"x"})"sv;
     auto const result = read<tree>(text);
     BOOST_TEST_REQUIRE(result.has_value());
     BOOST_TEST(result->children().size() == 3u);
@@ -399,7 +534,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(text_only_documents_survive_a_round_trip, Tree, do
     BOOST_TEST(reads_as(R"("")", Tree()));
 }
 
-BOOST_AUTO_TEST_CASE_TEMPLATE(binary_payloads_and_envelopes_survive_a_round_trip, Tree, documents) {
+BOOST_AUTO_TEST_CASE_TEMPLATE(binary_payloads_and_keys_survive_a_round_trip, Tree, documents) {
     auto const long_text = std::string(257, 'a');
     auto const original = bq::make_tree<Tree>({
         {"leaf", "\x00\x01\xFF"sv},
@@ -413,6 +548,8 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(binary_payloads_and_envelopes_survive_a_round_trip
         {bq::append("\x01"sv)},
         {bq::append("\x01"sv), {{bq::self, "p"}, {"$env", "e"}}},
         {"$env", {{"$key", "k"}, {"$tree", "t"}}},
+        {"$b64:AQ", "named like a binary key"},
+        {"same", {{bq::append("\xFE"sv), "1"}, {bq::append("\xFE"sv), {{bq::self, "\xFF"}}}}},
         {"$b64", "/w"},
         {"list", {{bq::append(""sv), "\xFF"}, {bq::append(""sv), {{"\xFF"}}}}},
     });

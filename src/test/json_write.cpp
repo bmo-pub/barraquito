@@ -3,6 +3,8 @@
 #include <bq/format/json/read.hpp>
 #include <bq/format/json/write.hpp>
 #include <bq/make_tree.hpp>
+#include <bq/ordered_multimap.hpp>
+#include <bq/tree.hpp>
 
 #include "json_support.hpp"
 
@@ -11,6 +13,7 @@
 
 #include <algorithm>
 #include <array>
+#include <map>
 #include <cstddef>
 #include <expected>
 #include <iterator>
@@ -162,12 +165,13 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(children_with_only_empty_keys_are_an_array, Tree, 
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(empty_keys_beside_a_named_key_are_empty_member_names, Tree,
                               documents) {
-    auto const tree = bq::make_tree<Tree>({
-        {bq::append(""sv), "a"},
-        {"name", "b"},
-        {bq::append(""sv), "c"},
-    });
-    BOOST_TEST(written(tree) == R"({"":"a","name":"b","":"c"})");
+    BOOST_TEST(written(bq::make_tree<Tree>({{"", "a"}, {"name", "b"}})) ==
+               R"({"":"a","name":"b"})");
+    BOOST_TEST(written(bq::make_tree<Tree>({
+                   {bq::append(""sv), "a"},
+                   {"name", "b"},
+                   {bq::append(""sv), "c"},
+               })) == R"({"$pairs":[{"":"a"},{"name":"b"},{"":"c"}]})");
 }
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(a_payload_beside_children_is_a_dollar_member_written_first, Tree,
@@ -195,14 +199,37 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(a_key_starting_with_dollar_gets_one_more_dollar, T
     BOOST_TEST(written(tree) == R"({"$$x":"1","$$$a":"2","$$":"3","a$b":"4"})");
 }
 
-BOOST_AUTO_TEST_CASE_TEMPLATE(repeated_keys_are_repeated_members_in_children_order, Tree,
+BOOST_AUTO_TEST_CASE_TEMPLATE(mixed_repeated_keys_are_pairs_in_children_order, Tree, documents) {
+    BOOST_TEST(written(bq::make_tree<Tree>({
+                   {bq::append("a"sv), "1"},
+                   {"b", "2"},
+                   {bq::append("a"sv), "3"},
+               })) == R"({"$pairs":[{"a":"1"},{"b":"2"},{"a":"3"}]})");
+    BOOST_TEST(written(bq::make_tree<Tree>({
+                   {bq::self, "p"},
+                   {bq::append("$x"sv), "1"},
+                   {"\xFE", "2"},
+                   {bq::append("$x"sv), "3"},
+               })) == R"({"$":"p","$pairs":[{"$$x":"1"},{"$b64:/g":"2"},{"$$x":"3"}]})");
+    BOOST_TEST(written(bq::make_tree<Tree>({
+                   {bq::append(""sv), "1"},
+                   {"a", {{"x", "y"}}},
+                   {bq::append(""sv)},
+               })) == R"({"$pairs":[{"":"1"},{"a":{"x":"y"}},{"":""}]})");
+}
+
+BOOST_AUTO_TEST_CASE_TEMPLATE(different_keys_after_many_entries_are_still_an_object, Tree,
                               documents) {
-    auto const tree = bq::make_tree<Tree>({
-        {bq::append("item"sv), "1"},
-        {"other", "2"},
-        {bq::append("item"sv), "3"},
-    });
-    BOOST_TEST(written(tree) == R"({"item":"1","other":"2","item":"3"})");
+    Tree tree;
+    std::string expected = "{";
+    for (int i = 0; i < 40; ++i) {
+        auto const key = "k" + std::to_string(i);
+        tree.children().emplace_back(key);
+        expected += (i == 0 ? "\"" : ",\"") + key + "\":\"\"";
+    }
+    BOOST_TEST(written(tree) == expected + "}");
+    tree.children().emplace_back("k7");
+    BOOST_TEST(written(tree).starts_with(R"({"$pairs":[{"k0":""},{"k1":""},)"));
 }
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(strings_use_only_short_escapes_and_raw_utf8, Tree, documents) {
@@ -250,28 +277,85 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(a_binary_payload_beside_children_is_a_b64_object_i
     BOOST_TEST(written(tree) == R"({"$":{"$b64":"/w"},"a":"1"})");
 }
 
-BOOST_AUTO_TEST_CASE_TEMPLATE(a_key_that_is_not_text_is_an_envelope_member, Tree, documents) {
+BOOST_AUTO_TEST_CASE_TEMPLATE(a_key_that_is_not_text_is_a_b64_name, Tree, documents) {
     auto const tree = bq::make_tree<Tree>({
-        {"a", "1"},
-        {"\xFF", {{"x", "2"}}},
-        {"\x01", "\xFE"},
-        {"\x02"},
-        {"b", "3"},
+        {"name", "n"},
+        {"\xFF\x41", "x"},
+        {"\xFE", "y"},
     });
-    BOOST_TEST(written(tree) == R"({"a":"1",)"
-                                R"("$env":{"$key":{"$b64":"/w"},"$tree":{"x":"2"}},)"
-                                R"("$env":{"$key":{"$b64":"AQ"},"$tree":{"$b64":"/g"}},)"
-                                R"("$env":{"$key":{"$b64":"Ag"}},)"
-                                R"("b":"3"})");
+    BOOST_TEST(written(tree) == R"({"name":"n","$b64:/0E":"x","$b64:/g":"y"})");
+    BOOST_TEST(written(bq::make_tree<Tree>({{"\x01", {{"x", "2"}}}, {"\x02"}})) ==
+               R"({"$b64:AQ":{"x":"2"},"$b64:Ag":""})");
 }
 
-BOOST_AUTO_TEST_CASE_TEMPLATE(a_key_of_256_bytes_is_a_name_and_of_257_bytes_is_an_envelope, Tree,
-                              documents) {
-    auto const key = std::string(256, 'a');
+BOOST_AUTO_TEST_CASE_TEMPLATE(a_text_key_of_any_length_is_a_name, Tree, documents) {
+    auto const key = std::string(257, 'a');
     BOOST_TEST(written(bq::make_tree<Tree>({{std::string_view(key), "v"}})) ==
                R"({")" + key + R"(":"v"})");
-    BOOST_TEST(written(bq::make_tree<Tree>({{std::string_view(key + "a"), "v"}})) ==
-               R"({"$env":{"$key":{"$b64":")" + base64_of_257_a + R"("},"$tree":"v"}})");
+}
+
+BOOST_AUTO_TEST_CASE_TEMPLATE(repeated_equal_keys_are_items, Tree, documents) {
+    BOOST_TEST(written(bq::make_tree<Tree>({{bq::append("item"sv), "1"},
+                                             {bq::append("item"sv), "2"}})) ==
+               R"({"$key":"item","$items":["1","2"]})");
+    BOOST_TEST(written(bq::make_tree<Tree>({{bq::self, "p"},
+                                             {bq::append(""sv), "1"},
+                                             {bq::append(""sv), "2"}})) ==
+               R"({"$":"p","$items":["1","2"]})");
+    BOOST_TEST(written(bq::make_tree<Tree>({{bq::append("\xFF\x41"sv), "1"},
+                                             {bq::append("\xFF\x41"sv), "2"}})) ==
+               R"({"$key":{"$b64":"/0E"},"$items":["1","2"]})");
+    BOOST_TEST(written(bq::make_tree<Tree>(
+                   {{"a", {{bq::append("x"sv), "1"}, {bq::append("x"sv), "2"}}}, {"b", "3"}})) ==
+               R"({"a":{"$key":"x","$items":["1","2"]},"b":"3"})");
+    BOOST_TEST(written(bq::make_tree<Tree>({{bq::self, "p"},
+                                             {bq::append("$x"sv), {{"y", "1"}}},
+                                             {bq::append("$x"sv)},
+                                             {bq::append("$x"sv), "3"}})) ==
+               R"({"$":"p","$key":"$x","$items":[{"y":"1"},"","3"]})");
+}
+
+BOOST_AUTO_TEST_CASE_TEMPLATE(empty_keys_without_a_payload_and_single_keys_keep_their_shape, Tree,
+                              documents) {
+    BOOST_TEST(written(bq::make_tree<Tree>({{bq::append(""sv), "1"}, {bq::append(""sv), "2"}})) ==
+               R"(["1","2"])");
+    BOOST_TEST(written(bq::make_tree<Tree>({{"item", "1"}})) == R"({"item":"1"})");
+    BOOST_TEST(written(bq::make_tree<Tree>({{bq::self, "p"}, {"", "1"}})) ==
+               R"({"$":"p","":"1"})");
+}
+
+template <class T>
+using unique_children = bq::ordered_map<std::string, T>;
+
+template <class T>
+using sorted_children = std::multimap<std::string, T>;
+
+template <template <class> class Children>
+using bytes_tree = bq::tree<bq::flexarray<std::byte>, Children>;
+
+template <class Tree>
+Tree text_leaf(std::string_view text) {
+    Tree tree;
+    tree.payload().assign_range(std::as_bytes(std::span(text)));
+    return tree;
+}
+
+BOOST_AUTO_TEST_CASE(repeated_keys_are_detected_in_any_children_type) {
+    using unique_tree = bytes_tree<unique_children>;
+    unique_tree unique;
+    unique.children().emplace_back("a", text_leaf<unique_tree>("1"));
+    unique.children().emplace_back("b", text_leaf<unique_tree>("2"));
+    BOOST_TEST(written(unique) == R"({"a":"1","b":"2"})");
+
+    using sorted_tree = bytes_tree<sorted_children>;
+    sorted_tree sorted;
+    sorted.children().emplace("x", text_leaf<sorted_tree>("1"));
+    sorted.children().emplace("x", text_leaf<sorted_tree>("2"));
+    BOOST_TEST(written(sorted) == R"({"$key":"x","$items":["1","2"]})");
+    sorted.children().emplace("y", text_leaf<sorted_tree>("3"));
+    BOOST_TEST(written(sorted) == R"({"$pairs":[{"x":"1"},{"x":"2"},{"y":"3"}]})");
+    sorted.children().erase(sorted.children().find("x"));
+    BOOST_TEST(written(sorted) == R"({"x":"2","y":"3"})");
 }
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(the_result_is_the_end_of_the_written_text, Tree, documents) {
@@ -454,12 +538,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(an_indent_applies_to_markers, Tree, documents) {
                                                " \"bin\": {\n"
                                                "  \"$b64\": \"/w\"\n"
                                                " },\n"
-                                               " \"$env\": {\n"
-                                               "  \"$key\": {\n"
-                                               "   \"$b64\": \"AQ\"\n"
-                                               "  },\n"
-                                               "  \"$tree\": \"v\"\n"
-                                               " }\n"
+                                               " \"$b64:AQ\": \"v\"\n"
                                                "}");
 }
 

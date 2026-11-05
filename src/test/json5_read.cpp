@@ -269,8 +269,14 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(markers_and_escapes_apply_to_the_decoded_name, Tre
     BOOST_TEST(reads_as("{'$b64': 'AAE'}", payload<Tree>("\x00\x01"sv)));
     BOOST_TEST(reads_as(R"({\u0024: 'v'})", payload<Tree>("v")));
     BOOST_TEST(reads_as("{$$x: '1', $: 'p'}", bq::make_tree<Tree>({{bq::self, "p"}, {"$x", "1"}})));
-    BOOST_TEST(reads_as("{$env: {$key: 'k', $tree: 'v'}}", bq::make_tree<Tree>({{"k", "v"}})));
+    BOOST_TEST(reads_as("{'$b64:AQ': 'v'}", bq::make_tree<Tree>({{"\x01", "v"}})));
+    BOOST_TEST(reads_as("{$env: {$tree: 'v'}}", bq::make_tree<Tree>({{"$env", {{"$tree", "v"}}}})));
     BOOST_TEST(reads_as("{$schema: 'x'}", bq::make_tree<Tree>({{"$schema", "x"}})));
+    BOOST_TEST(reads_as("{$pairs: [{a: '1'}, {b: '2'}, {a: '3'},],}",
+                        bq::make_tree<Tree>(
+                            {{bq::append("a"sv), "1"}, {"b", "2"}, {bq::append("a"sv), "3"}})));
+    BOOST_TEST(reads_as("{$items: ['1', '2',], $key: 'k',}",
+                        bq::make_tree<Tree>({{bq::append("k"sv), "1"}, {bq::append("k"sv), "2"}})));
 }
 
 BOOST_AUTO_TEST_SUITE_END()

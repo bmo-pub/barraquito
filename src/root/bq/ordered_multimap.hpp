@@ -680,6 +680,19 @@ public:
         return find_node(key, hash_(key)) != nullptr;
     }
 
+    [[nodiscard]] bool has_duplicate_keys() const {
+        if constexpr (UniqueKeys) {
+            return false;
+        } else {
+            for (slot* s = begin_slot(); s != end_slot(); ++s) {
+                if (next_match(as_node(*s))) {
+                    return true;
+                }
+            }
+            return false;
+        }
+    }
+
     void swap(table& other) noexcept(std::is_nothrow_swappable_v<Hash> &&
                                      std::is_nothrow_swappable_v<KeyEqual>) {
         std::ranges::swap(hash_, other.hash_);

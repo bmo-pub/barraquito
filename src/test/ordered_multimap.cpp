@@ -668,6 +668,100 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(find_nth_ignores_the_order_of_hash_collisions, Ord
     BOOST_TEST(map.find_nth("k0", -1)->second == 9);
 }
 
+BOOST_AUTO_TEST_CASE_TEMPLATE(has_duplicate_keys_is_false_when_all_keys_differ, Order,
+                              order_containers) {
+    small_multimap<Order, 0> indexed;
+    multimap<Order> plain;
+    BOOST_TEST(!indexed.has_duplicate_keys());
+    BOOST_TEST(!plain.has_duplicate_keys());
+    indexed.emplace_back("a", 1);
+    plain.emplace_back("a", 1);
+    BOOST_TEST(!indexed.has_duplicate_keys());
+    BOOST_TEST(!plain.has_duplicate_keys());
+    for (int i = 0; i < 40; ++i) {
+        indexed.emplace_back("k" + std::to_string(i), i);
+        plain.emplace_back("k" + std::to_string(i), i);
+        BOOST_TEST(!indexed.has_duplicate_keys());
+        BOOST_TEST(!plain.has_duplicate_keys());
+    }
+    map<Order> unique;
+    unique.emplace_back("a", 1);
+    unique.emplace_back("b", 2);
+    BOOST_TEST(!unique.has_duplicate_keys());
+}
+
+BOOST_AUTO_TEST_CASE_TEMPLATE(has_duplicate_keys_is_true_when_two_keys_are_equal, Order,
+                              order_containers) {
+    small_multimap<Order, 0> indexed;
+    multimap<Order> plain;
+    multimap<Order> large;
+    for (int i = 0; i < 40; ++i) {
+        large.emplace_back("k" + std::to_string(i), i);
+    }
+    for (auto* map : {&plain, &large}) {
+        map->emplace(map->begin() + std::ssize(*map) / 2, "x", 1);
+        map->emplace_back("x", 2);
+        BOOST_TEST(map->has_duplicate_keys());
+    }
+    indexed.emplace_back("x", 1);
+    indexed.emplace_back("y", 2);
+    indexed.emplace_back("x", 3);
+    BOOST_TEST(indexed.has_duplicate_keys());
+
+    for (auto* map : {&plain, &large}) {
+        map->erase(map->find("x"));
+        BOOST_TEST(!map->has_duplicate_keys());
+        map->emplace(map->begin(), "x", 3);
+        BOOST_TEST(map->has_duplicate_keys());
+    }
+    indexed.erase(indexed.find("x"));
+    BOOST_TEST(!indexed.has_duplicate_keys());
+    indexed.emplace(indexed.begin(), "x", 4);
+    BOOST_TEST(indexed.has_duplicate_keys());
+}
+
+BOOST_AUTO_TEST_CASE_TEMPLATE(has_duplicate_keys_ignores_hash_collisions, Order,
+                              order_containers) {
+    colliding_multimap<Order> map;
+    for (int i = 0; i < 8; ++i) {
+        map.emplace_back("k" + std::to_string(i), i);
+    }
+    BOOST_TEST(!map.has_duplicate_keys());
+    map.emplace_back("k3", 8);
+    BOOST_TEST(map.has_duplicate_keys());
+}
+
+struct length_hash {
+    std::size_t operator()(std::string const& key) const noexcept { return key.size(); }
+};
+
+template <class Order>
+using indexed_length_multimap =
+    typename Order::template multimap<std::string, int, length_hash, std::equal_to<std::string>,
+                                      std::allocator<std::pair<std::string const, int>>, 0>;
+
+BOOST_AUTO_TEST_CASE_TEMPLATE(has_duplicate_keys_ignores_hash_collisions_in_the_index, Order,
+                              order_containers) {
+    indexed_length_multimap<Order> map;
+    for (auto const* key : {"a", "bb", "cc", "dd", "eee", "fff"}) {
+        map.emplace_back(key, 0);
+    }
+    BOOST_TEST(!map.has_duplicate_keys());
+    map.emplace(map.begin(), "cc", 1);
+    BOOST_TEST(map.has_duplicate_keys());
+}
+
+BOOST_AUTO_TEST_CASE_TEMPLATE(has_duplicate_keys_allocates_nothing, Order, order_containers) {
+    bq::test::counting_resource resource;
+    pmr_multimap<Order> map(&resource);
+    for (int i = 0; i < 10; ++i) {
+        map.emplace_back(std::pmr::string("k" + std::to_string(i % 7), &resource), "v");
+    }
+    auto const allocations = resource.allocations.size();
+    BOOST_TEST(map.has_duplicate_keys());
+    BOOST_TEST(resource.allocations.size() == allocations);
+}
+
 BOOST_AUTO_TEST_CASE_TEMPLATE(find_nth_returns_end_on_an_empty_container, Order, order_containers) {
     small_multimap<Order, 0> indexed;
     multimap<Order> plain;

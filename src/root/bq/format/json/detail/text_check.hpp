@@ -5,8 +5,6 @@
 
 namespace bq::detail::json {
 
-inline constexpr std::size_t max_text_size = 256;
-
 constexpr bool is_short_escape_control(unsigned char c) noexcept {
     return c == '\b' || c == '\t' || c == '\n' || c == '\f' || c == '\r';
 }
@@ -49,9 +47,6 @@ constexpr std::size_t utf8_sequence_size(std::string_view text, std::size_t at) 
 }
 
 constexpr bool is_text(std::string_view text) noexcept {
-    if (text.size() > max_text_size) {
-        return false;
-    }
     for (std::size_t at = 0; at < text.size();) {
         auto const c = static_cast<unsigned char>(text[at]);
         if (c >= 0x20 && c < 0x7F) {

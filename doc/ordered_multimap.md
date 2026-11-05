@@ -43,7 +43,9 @@ template <class Key, class Mapped, class Hash = std::hash<Key>,
   order, or `end()` if the key is absent or has too few elements (`n` is a signed
   `difference_type`: `0` is the first, `-1` the last, other negative values count from the end);
   `count`,
-  `contains`, `erase(key)` returning the number erased, `rekey(pos, key)`. With transparent
+  `contains`, `erase(key)` returning the number erased, `rekey(pos, key)`,
+  `has_duplicate_keys()` (whether two elements have equal keys; see the index section for its
+  cost; always `false` for `ordered_map`). With transparent
   `Hash` and `KeyEqual` these accept any key type the functors accept (for example
   `std::string_view` for `std::string` keys).
 - **Common**: `swap`, `==` (compares the sequences in order), `get_allocator`, `hash_function`,
@@ -197,6 +199,11 @@ unspecified. `find_nth(key, n)` always counts in sequence order. When the hash i
 `n == 0` and `n == -1` visit only the elements with `key`. Other values of `n`, and all values
 without the hash index, scan the sequence: forward for `n >= 0`, backward for `n < 0`. It
 allocates nothing.
+
+`has_duplicate_keys()` compares stored hashes before keys and hashes no key again. With the hash
+index it compares each element only with the later elements in its bucket; without it, with the
+later elements in the sequence (quadratic, but only up to `IndexThreshold` elements unless all
+hashes are equal). It stores nothing, adds no work to inserts, and allocates nothing.
 
 ## Memory
 

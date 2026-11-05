@@ -26,11 +26,12 @@ public:
 
     template <std::ranges::forward_range R>
     bool member_name(R&& name) {
-        if (!separate() || !string(name) || !put(':') || (indent_ != 0 && !put(' '))) {
-            return false;
-        }
-        state_ = state::after_name;
-        return true;
+        return separate() && string(name) && name_separator();
+    }
+
+    bool binary_name(std::span<std::byte const> key) {
+        return separate() && put('"') && raw(object_format::markers::binary_key) &&
+               sink_.template put_base_encoded<base64>(key) && put('"') && name_separator();
     }
 
     template <std::ranges::forward_range R>
@@ -53,6 +54,14 @@ public:
 
 private:
     enum class state { start, after_open, after_name, after_value };
+
+    bool name_separator() {
+        if (!put(':') || (indent_ != 0 && !put(' '))) {
+            return false;
+        }
+        state_ = state::after_name;
+        return true;
+    }
 
     bool open(char bracket) {
         if (!separate() || !put(bracket)) {
