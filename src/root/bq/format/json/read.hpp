@@ -2,7 +2,9 @@
 
 #include <bq/doc.hpp>
 #include <bq/format/detail/builder.hpp>
+#include <bq/format/detail/interop_builder.hpp>
 #include <bq/format/json/detail/parser.hpp>
+#include <bq/format/profile.hpp>
 
 #include <algorithm>
 #include <concepts>
@@ -52,10 +54,16 @@ inline bq::json::read_errc read_errc_of(parse_errc errc) noexcept {
     return read_errc::syntax;
 }
 
-template <class Tree, class I, class S>
+template <class Tree>
+object_format::builder<Tree> builder_for(bq::format::native_t);
+
+template <class Tree>
+object_format::interop_builder<Tree> builder_for(bq::format::interop_t);
+
+template <class Tree, class Profile, class I, class S>
 auto read(I it, S end, bq::json::read_options const& options, Tree root)
     -> std::expected<Tree, bq::json::read_error> {
-    object_format::builder<Tree> builder(std::move(root), options.max_entries);
+    decltype(builder_for<Tree>(std::declval<Profile>())) builder(std::move(root), options.max_entries);
     parser parser(std::move(it), std::move(end), builder, options.max_depth);
     if (!parser.parse()) {
         auto const& [errc, at] = parser.failure();
@@ -65,19 +73,21 @@ auto read(I it, S end, bq::json::read_options const& options, Tree root)
     return std::move(builder).result();
 }
 
-template <class Tree, class I>
+template <class Tree, class Profile, class I>
 auto read(I&& input, bq::json::read_options const& options, Tree root)
     -> std::expected<Tree, bq::json::read_error> {
     using range = std::remove_cvref_t<I>;
     if constexpr (std::is_bounded_array_v<range>) {
         char const* const first = std::ranges::data(input);
         char const* const last = std::ranges::find(input, '\0');
-        return read(first, last, options, std::move(root));
+        return read<Tree, Profile>(first, last, options, std::move(root));
     } else if constexpr (std::ranges::contiguous_range<I> && std::ranges::sized_range<I>) {
         char const* const first = std::ranges::data(input);
-        return read(first, first + std::ranges::size(input), options, std::move(root));
+        return read<Tree, Profile>(first, first + std::ranges::size(input), options,
+                                   std::move(root));
     } else {
-        return read(std::ranges::begin(input), std::ranges::end(input), options, std::move(root));
+        return read<Tree, Profile>(std::ranges::begin(input), std::ranges::end(input), options,
+                                   std::move(root));
     }
 }
 
@@ -92,20 +102,68 @@ namespace bq::json {
 template <class Tree = bq::doc, bq::detail::json::char_input I>
     requires bq::detail::object_format::document<Tree>
 auto read(I&& input, read_options const& options = {}) -> std::expected<Tree, read_error> {
-    return bq::detail::json::read<Tree>(std::forward<I>(input), options, Tree());
+    return bq::detail::json::read<Tree, bq::format::native_t>(std::forward<I>(input), options,
+                                                              Tree());
 }
 
 template <class Tree = bq::doc, bq::detail::json::char_input I, class Allocator>
     requires bq::detail::object_format::document<Tree> && std::uses_allocator_v<Tree, Allocator>
 auto read(I&& input, read_options const& options, Allocator const& allocator)
     -> std::expected<Tree, read_error> {
-    return bq::detail::json::read<Tree>(std::forward<I>(input), options, Tree(allocator));
+    return bq::detail::json::read<Tree, bq::format::native_t>(std::forward<I>(input), options,
+                                                              Tree(allocator));
 }
 
 template <class Tree = bq::doc, bq::detail::json::char_input I, class Allocator>
     requires bq::detail::object_format::document<Tree> && std::uses_allocator_v<Tree, Allocator>
 auto read(I&& input, Allocator const& allocator) -> std::expected<Tree, read_error> {
-    return bq::detail::json::read<Tree>(std::forward<I>(input), {}, Tree(allocator));
+    return bq::detail::json::read<Tree, bq::format::native_t>(std::forward<I>(input), {},
+                                                              Tree(allocator));
+}
+
+template <class Tree = bq::doc, bq::detail::json::char_input I>
+    requires bq::detail::object_format::document<Tree>
+auto read(I&& input, bq::format::native_t, read_options const& options = {})
+    -> std::expected<Tree, read_error> {
+    return read<Tree>(std::forward<I>(input), options);
+}
+
+template <class Tree = bq::doc, bq::detail::json::char_input I, class Allocator>
+    requires bq::detail::object_format::document<Tree> && std::uses_allocator_v<Tree, Allocator>
+auto read(I&& input, bq::format::native_t, read_options const& options, Allocator const& allocator)
+    -> std::expected<Tree, read_error> {
+    return read<Tree>(std::forward<I>(input), options, allocator);
+}
+
+template <class Tree = bq::doc, bq::detail::json::char_input I, class Allocator>
+    requires bq::detail::object_format::document<Tree> && std::uses_allocator_v<Tree, Allocator>
+auto read(I&& input, bq::format::native_t, Allocator const& allocator)
+    -> std::expected<Tree, read_error> {
+    return read<Tree>(std::forward<I>(input), allocator);
+}
+
+template <class Tree = bq::doc, bq::detail::json::char_input I>
+    requires bq::detail::object_format::document<Tree>
+auto read(I&& input, bq::format::interop_t, read_options const& options = {})
+    -> std::expected<Tree, read_error> {
+    return bq::detail::json::read<Tree, bq::format::interop_t>(std::forward<I>(input), options,
+                                                               Tree());
+}
+
+template <class Tree = bq::doc, bq::detail::json::char_input I, class Allocator>
+    requires bq::detail::object_format::document<Tree> && std::uses_allocator_v<Tree, Allocator>
+auto read(I&& input, bq::format::interop_t, read_options const& options, Allocator const& allocator)
+    -> std::expected<Tree, read_error> {
+    return bq::detail::json::read<Tree, bq::format::interop_t>(std::forward<I>(input), options,
+                                                               Tree(allocator));
+}
+
+template <class Tree = bq::doc, bq::detail::json::char_input I, class Allocator>
+    requires bq::detail::object_format::document<Tree> && std::uses_allocator_v<Tree, Allocator>
+auto read(I&& input, bq::format::interop_t, Allocator const& allocator)
+    -> std::expected<Tree, read_error> {
+    return bq::detail::json::read<Tree, bq::format::interop_t>(std::forward<I>(input), {},
+                                                               Tree(allocator));
 }
 
 } // namespace bq::json

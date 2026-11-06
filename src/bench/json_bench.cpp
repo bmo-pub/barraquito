@@ -1,11 +1,13 @@
-#include <bq/format/json/detail/parser.hpp>
 #include <bq/doc.hpp>
+#include <bq/format/json/detail/parser.hpp>
 #include <bq/format/json/read.hpp>
 #include <bq/format/json/write.hpp>
+#include <bq/format/profile.hpp>
 
 #include <boost/json/src.hpp>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -19,6 +21,7 @@
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -107,6 +110,18 @@ bool boost_read(std::string const& text) {
     boost::system::error_code error;
     auto const value = json::parse(text, error);
     return !error && !value.is_null();
+}
+
+bool bq_interop_read(std::string const& text) {
+    return bq::json::read(text, bq::format::interop).has_value();
+}
+
+std::string bq_interop_written(bq::doc const& doc) {
+    std::string out;
+    (void)bq::json::write(
+        doc, std::ranges::subrange(std::back_inserter(out), std::unreachable_sentinel),
+        bq::format::interop);
+    return out;
 }
 
 std::string bq_written(bq::doc const& doc, std::size_t reserved = 0) {
@@ -248,48 +263,159 @@ std::optional<std::string> load(char const* path) {
     return text.str();
 }
 
+constexpr std::array<std::string_view, 7> default_measures = {
+    "front-end", "read", "write", "interop-read", "interop-write", "json5-front-end", "json5-read"};
+constexpr std::array<std::string_view, 3> sink_measures = {"write-reserved", "write-span",
+                                                           "write-ostream"};
+
+bool is_measure(std::string_view name) {
+    return std::ranges::contains(default_measures, name) ||
+           std::ranges::contains(sink_measures, name);
+}
+
+struct arguments {
+    std::vector<std::string_view> measures;
+    std::vector<char const*> paths;
+};
+
+std::optional<arguments> parse_arguments(int argc, char** argv) {
+    arguments parsed;
+    bool sinks = false;
+    bool filtered = false;
+    int i = 1;
+    for (; i < argc && std::string_view(argv[i]).starts_with("--"); ++i) {
+        std::string_view const flag = argv[i];
+        constexpr std::string_view measure_flag = "--measure=";
+        if (flag == "--sinks") {
+            sinks = true;
+        } else if (flag.starts_with(measure_flag)) {
+            filtered = true;
+            for (auto const part : std::views::split(flag.substr(measure_flag.size()), ',')) {
+                std::string_view const name(part.begin(), part.end());
+                if (!is_measure(name)) {
+                    std::fprintf(stderr, "json_bench: unknown measure %.*s\n",
+                                 static_cast<int>(name.size()), name.data());
+                    return std::nullopt;
+                }
+                parsed.measures.push_back(name);
+            }
+        } else {
+            std::fprintf(stderr, "json_bench: unknown flag %s\n", argv[i]);
+            return std::nullopt;
+        }
+    }
+    if (!filtered) {
+        parsed.measures.assign(default_measures.begin(), default_measures.end());
+    }
+    if (sinks) {
+        parsed.measures.insert(parsed.measures.end(), sink_measures.begin(), sink_measures.end());
+    }
+    parsed.paths.assign(argv + i, argv + argc);
+    return parsed;
+}
+
+template <class Measure>
+class lazy {
+public:
+    explicit lazy(Measure measure) : measure_(std::move(measure)) {}
+
+    double operator()() {
+        if (!value_) {
+            value_ = measure_();
+        }
+        return *value_;
+    }
+
+private:
+    Measure measure_;
+    std::optional<double> value_;
+};
+
 } // namespace
 
 int main(int argc, char** argv) {
+    auto const parsed = parse_arguments(argc, argv);
+    if (!parsed) {
+        return 2;
+    }
+    auto const selected = [&](std::string_view measure) {
+        return std::ranges::contains(parsed->measures, measure);
+    };
+    bool const needs_doc = std::ranges::any_of(
+        parsed->measures, [](std::string_view measure) { return measure.starts_with("write"); });
+    bool const needs_json5 = selected("json5-front-end") || selected("json5-read");
+
+    bool const needs_interop_doc = selected("interop-write");
+
     std::printf("%-22s %9s  %-16s %8s %8s %6s\n", "file", "bytes", "measure", "bq", "boost",
                 "ratio");
     std::fflush(stdout);
-    for (int i = 1; i < argc; ++i) {
-        auto const loaded = load(argv[i]);
+    for (char const* const path : parsed->paths) {
+        auto const loaded = load(path);
         if (!loaded) {
-            std::fprintf(stderr, "json_bench: cannot read %s\n", argv[i]);
+            std::fprintf(stderr, "json_bench: cannot read %s\n", path);
             return 1;
         }
         std::string const& text = *loaded;
-        std::string const name = std::filesystem::path(argv[i]).filename().string();
+        std::string const name = std::filesystem::path(path).filename().string();
         auto const value = json::parse(text);
-        auto const doc = bq::json::read(text).value();
-        std::string const json5 = json5_of(value);
+        auto const doc = needs_doc ? bq::json::read(text).value() : bq::doc();
+        auto const interop_doc =
+            needs_interop_doc ? bq::json::read(text, bq::format::interop).value() : bq::doc();
+        std::string const json5 = needs_json5 ? json5_of(value) : std::string();
         auto const size = text.size();
 
-        double const boost_front = mib_per_second(size, [&] { return boost_front_end(text); });
-        double const boost_value = mib_per_second(size, [&] { return boost_read(text); });
-        double const boost_write =
-            mib_per_second(size, [&] { return !json::serialize(value).empty(); });
-        auto const written_size = bq_written(doc).size();
+        lazy boost_front(
+            [&] { return mib_per_second(size, [&] { return boost_front_end(text); }); });
+        lazy boost_value([&] { return mib_per_second(size, [&] { return boost_read(text); }); });
+        lazy boost_write(
+            [&] { return mib_per_second(size, [&] { return !json::serialize(value).empty(); }); });
+        auto const written_size = needs_doc ? bq_written(doc).size() : 0;
         std::vector<char> span_sink(written_size);
-        report(name, size, "front end", mib_per_second(size, [&] { return bq_front_end(text); }),
-               boost_front);
-        report(name, size, "read", mib_per_second(size, [&] { return bq_read(text); }),
-               boost_value);
-        report(name, size, "write", mib_per_second(size, [&] { return !bq_written(doc).empty(); }),
-               boost_write);
-        report(name, size, "write reserved",
-               mib_per_second(size, [&] { return !bq_written(doc, written_size).empty(); }),
-               boost_write);
-        report(name, size, "write span",
-               mib_per_second(size, [&] { return bq_written_to_span(doc, span_sink); }),
-               boost_write);
-        report(name, size, "write ostream",
-               mib_per_second(size, [&] { return bq_written_to_ostream(doc); }), boost_write);
-        report(name, json5.size(), "JSON5 front end",
-               mib_per_second(json5.size(), [&] { return bq_front_end(json5); }), boost_front);
-        report(name, json5.size(), "JSON5 read",
-               mib_per_second(json5.size(), [&] { return bq_read(json5); }), boost_value);
+
+        if (selected("front-end")) {
+            report(name, size, "front end",
+                   mib_per_second(size, [&] { return bq_front_end(text); }), boost_front());
+        }
+        if (selected("read")) {
+            report(name, size, "read", mib_per_second(size, [&] { return bq_read(text); }),
+                   boost_value());
+        }
+        if (selected("write")) {
+            report(name, size, "write",
+                   mib_per_second(size, [&] { return !bq_written(doc).empty(); }), boost_write());
+        }
+        if (selected("write-reserved")) {
+            report(name, size, "write reserved",
+                   mib_per_second(size, [&] { return !bq_written(doc, written_size).empty(); }),
+                   boost_write());
+        }
+        if (selected("write-span")) {
+            report(name, size, "write span",
+                   mib_per_second(size, [&] { return bq_written_to_span(doc, span_sink); }),
+                   boost_write());
+        }
+        if (selected("write-ostream")) {
+            report(name, size, "write ostream",
+                   mib_per_second(size, [&] { return bq_written_to_ostream(doc); }), boost_write());
+        }
+        if (selected("interop-read")) {
+            report(name, size, "interop read",
+                   mib_per_second(size, [&] { return bq_interop_read(text); }), boost_value());
+        }
+        if (selected("interop-write")) {
+            report(name, size, "interop write",
+                   mib_per_second(size, [&] { return !bq_interop_written(interop_doc).empty(); }),
+                   boost_write());
+        }
+        if (selected("json5-front-end")) {
+            report(name, json5.size(), "JSON5 front end",
+                   mib_per_second(json5.size(), [&] { return bq_front_end(json5); }),
+                   boost_front());
+        }
+        if (selected("json5-read")) {
+            report(name, json5.size(), "JSON5 read",
+                   mib_per_second(json5.size(), [&] { return bq_read(json5); }), boost_value());
+        }
     }
 }

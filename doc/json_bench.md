@@ -7,7 +7,7 @@ result files, and MSVC: [Benchmarks](bench.md).
 ## Run
 
 ```sh
-../bin/gcc-release/bench/json_bench path/to/data/*.json > ../bin/gcc-release/bench/json_bench.txt
+json_bench [--sinks] [--measure=<name>,...] <file>...
 ```
 
 The input is Boost.JSON's 14 benchmark files (`bench/data/` in the Boost.JSON repository:
@@ -16,6 +16,34 @@ The input is Boost.JSON's 14 benchmark files (`bench/data/` in the Boost.JSON re
 `random.json`, `twitter.json`, `twitterescaped.json`, `update-center.json`). They are not part of
 this repository; pass their paths on the command line. A path that cannot be read stops the
 program with an error on stderr.
+
+For everyday profiling, use the core run on six files. Set `DATA` to the `bench/data` directory:
+
+```sh
+../bin/gcc-release/bench/json_bench $DATA/canada.json $DATA/numbers.json \
+    $DATA/citm_catalog.json $DATA/twitter.json $DATA/twitterescaped.json $DATA/gsoc-2018.json
+```
+
+```bat
+..\bin\msvc-release\bench\json_bench.exe %DATA%\canada.json %DATA%\numbers.json ^
+    %DATA%\citm_catalog.json %DATA%\twitter.json %DATA%\twitterescaped.json %DATA%\gsoc-2018.json
+```
+
+For milestone reports, use the full run on all 14 files with the sink rows:
+
+```sh
+../bin/gcc-release/bench/json_bench --sinks $DATA/*.json > ../bin/gcc-release/bench/json_bench.txt
+```
+
+Flags come before the files. An unknown flag or measure name stops the program with an error on
+stderr.
+
+- `--measure=<name>,...` runs only the named measures, in the order of the Method table.
+  Names: `front-end`, `read`, `write`, `write-reserved`, `write-span`, `write-ostream`,
+  `interop-read`, `interop-write`, `json5-front-end`, `json5-read`. Without it, all measures except the sink rows run.
+- `--sinks` adds the sink rows (`write-reserved`, `write-span`, `write-ostream`).
+
+The program measures a Boost.JSON reference only when a selected row needs it.
 
 ## Method
 
@@ -28,11 +56,18 @@ file the Document was read from).
 | front end | JSON5 syntax loop into a null builder | null `basic_parser`, `number_precision::none` |
 | read | `bq::json::read` into `bq::doc` | `json::parse` into `json::value`, default allocators |
 | write | `bq::json::write` from `bq::doc` to a back inserter into an empty string | `json::serialize` |
-| write reserved | as write, into a string with the output size reserved | as write |
-| write span | `bq::json::write` into a `std::span<char>` of the output size | as write |
-| write ostream | `bq::json::write` through a `std::ostreambuf_iterator` into a `std::ostringstream` | as write |
+| write reserved (sink) | as write, into a string with the output size reserved | as write |
+| write span (sink) | `bq::json::write` into a `std::span<char>` of the output size | as write |
+| write ostream (sink) | `bq::json::write` through a `std::ostreambuf_iterator` into a `std::ostringstream` | as write |
+| interop read | as read, with `bq::format::interop` | as read |
+| interop write | as write, with `bq::format::interop`, from the Interop Document | as write |
 | JSON5 front end | as front end, on the JSON5 rendering | front end on the JSON file |
 | JSON5 read | as read, on the JSON5 rendering | read on the JSON file |
+
+The program reads the Document for `write` and `interop write` once per input file, before the
+timed loop, with the Profile of the row. There are no JSON5 Interop rows.
+
+Rows marked (sink) run only with `--sinks` or when `--measure` names them.
 
 The JSON5 rendering is made in the program from each input file: a leading comment, unquoted
 names where possible, single-quoted strings, trailing commas, and a 2-space indent. Boost.JSON
@@ -92,6 +127,27 @@ use Boost 1.83, MSVC uses Boost 1.92.
   from 0.21–0.23 to 0.33–0.39.
 - MSVC builds Documents more slowly than GCC and Clang: `read` on `canada`, `marine_ik`, and
   `mesh` runs at 55–66 MiB/s (GCC 103–128).
+
+### Interop Profile
+
+Core run of 2026-11-06 (6 files, `--measure=read,write,interop-read,interop-write`), ratio to
+Boost.JSON (the bullets give the change from the Native row of the same run):
+
+| Measure | GCC 14 | Clang 19 |
+|---|---|---|
+| interop read | 0.12–0.84 | 0.11–0.89 |
+| interop write | 0.26–1.50 | 0.36–1.57 |
+
+- `interop read` is 37–51% slower than `read` on number arrays (`canada`, `numbers`): each number
+  gets a `$t:num` tag child, so one more Entry and one more Key per number. On `citm_catalog`,
+  `twitter`, and `twitterescaped` it is 17–21% slower; on `gsoc-2018` it is 1% slower (GCC) and 10% faster (Clang).
+- `interop write` is 18–52% faster than `write` on `canada`, `numbers`, and `citm_catalog`: number
+  tokens are written verbatim, without quotes and the text check. It is 4–13% slower on `twitter`
+  and `twitterescaped`. We did not measure the cause.
+- `gsoc-2018` `interop write` is 427 MiB/s on GCC and 723 on Clang, against 858 and 949 for
+  `write`. A possible cause: the Native writer writes long strings with the `$b64` Marker and the
+  bulk base64 encoder, and the Interop writer escapes them as text. This is not measured, and it
+  does not explain the difference between GCC and Clang.
 
 The front end consumes runs of plain bytes (string content, digits, white space) in one step on
 contiguous input. Input-only ranges read byte by byte and count line and column for every byte.

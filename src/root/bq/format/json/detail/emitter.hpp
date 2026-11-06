@@ -14,7 +14,11 @@ namespace bq::detail::json {
 
 using object_format::token_kind;
 
-template <class Sink>
+// Native strings are text that needs only short escapes. WTF-8 strings may also hold other
+// control characters and lone surrogates, written as \uXXXX.
+enum class string_escapes { short_only, wtf8 };
+
+template <class Sink, string_escapes Escapes = string_escapes::short_only>
 class emitter {
 public:
     emitter(Sink& sink, std::size_t indent) : sink_(sink), indent_(indent) {}
@@ -144,10 +148,17 @@ private:
             if (escape == last) {
                 break;
             }
-            if (!escaped(*escape)) {
-                return false;
+            if constexpr (Escapes == string_escapes::wtf8) {
+                run = escape;
+                if (!wtf8_escaped(run, last)) {
+                    return false;
+                }
+            } else {
+                if (!escaped(*escape)) {
+                    return false;
+                }
+                run = std::ranges::next(escape);
             }
-            run = std::ranges::next(escape);
         }
         return put('"');
     }
@@ -173,9 +184,44 @@ private:
         }
     }
 
-    static constexpr bool needs_escape(char c) noexcept { return escape_letter(c) != '\0'; }
+    static constexpr bool needs_escape(char c) noexcept {
+        if constexpr (Escapes == string_escapes::wtf8) {
+            auto const byte = static_cast<unsigned char>(c);
+            if (byte < 0x20 || byte == 0xED) {
+                return true;
+            }
+        }
+        return escape_letter(c) != '\0';
+    }
 
     bool escaped(char c) { return put('\\') && put(escape_letter(c)); }
+
+    template <class I, class S>
+    bool wtf8_escaped(I& at, S last) {
+        char const c = *at;
+        ++at;
+        auto const byte = static_cast<unsigned char>(c);
+        if (escape_letter(c) != '\0') {
+            return escaped(c);
+        }
+        if (byte < 0x20) {
+            return unicode_escape(byte);
+        }
+        if (at == last || static_cast<unsigned char>(*at) < 0xA0) {
+            return put(c);
+        }
+        auto const second = static_cast<unsigned char>(*at);
+        auto const third = static_cast<unsigned char>(*++at);
+        ++at;
+        return unicode_escape(0xD000u | ((second & 0x3Fu) << 6) | (third & 0x3Fu));
+    }
+
+    bool unicode_escape(unsigned unit) {
+        constexpr std::string_view digits = "0123456789abcdef";
+        return put('\\') && put('u') && put(digits[(unit >> 12) & 0xF]) &&
+               put(digits[(unit >> 8) & 0xF]) && put(digits[(unit >> 4) & 0xF]) &&
+               put(digits[unit & 0xF]);
+    }
 
     bool put(char c) { return sink_.put(c); }
 
