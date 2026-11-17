@@ -14,6 +14,7 @@
 #include <cstdlib>
 #include <expected>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <iterator>
 #include <ranges>
@@ -196,6 +197,28 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(lone_surrogates_are_written_as_unicode_escapes, Tr
 BOOST_AUTO_TEST_CASE_TEMPLATE(control_characters_are_written_as_escapes, Tree, documents) {
     auto const tree = bq::make_tree<Tree>({{bq::self, "\x00\x01\x1F\n\"\\\x7F"sv}});
     BOOST_TEST(writes_as(tree, "\"\\u0000\\u0001\\u001f\\n\\\"\\\\\x7F\""));
+}
+
+BOOST_AUTO_TEST_CASE_TEMPLATE(an_escape_is_found_at_every_place_of_an_8_byte_word, Tree,
+                              documents) {
+    std::vector<std::pair<std::string, std::string>> sequences = {
+        {"\"", "\\\""},
+        {"\\", "\\\\"},
+        {"\xED\xA0\x80", "\\ud800"},
+        {"\xED\x9F\xBF", "\xED\x9F\xBF"},
+    };
+    constexpr std::string_view letters_from_backspace = "btn fr";
+    for (char c = 0; c < 0x20; ++c) {
+        auto const letter = c >= '\b' && c <= '\r' ? letters_from_backspace[c - '\b'] : ' ';
+        sequences.emplace_back(std::string(1, c),
+                               letter != ' ' ? std::string{'\\', letter}
+                                             : std::format("\\u{:04x}", static_cast<int>(c)));
+    }
+    auto const cases = bq::test::escape_placements(sequences);
+    for (auto const& [text, escaped] : cases) {
+        BOOST_TEST(writes_as(bq::make_tree<Tree>({{bq::self, text}}), '"' + escaped + '"'));
+        BOOST_TEST(writes_as(bq::make_tree<Tree>({{text, ""}}), "{\"" + escaped + "\":\"\"}"));
+    }
 }
 
 template <class Tree>

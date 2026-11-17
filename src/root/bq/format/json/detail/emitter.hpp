@@ -5,7 +5,12 @@
 #include <bq/format/detail/markers.hpp>
 
 #include <algorithm>
+#include <bit>
 #include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <iterator>
+#include <memory>
 #include <ranges>
 #include <span>
 #include <string_view>
@@ -141,7 +146,7 @@ private:
         auto run = std::ranges::begin(text);
         auto const last = std::ranges::end(text);
         while (true) {
-            auto const escape = std::ranges::find_if(run, last, needs_escape);
+            auto const escape = find_escape(run, last);
             if (!sink_.put_run(run, escape)) {
                 return false;
             }
@@ -161,6 +166,42 @@ private:
             }
         }
         return put('"');
+    }
+
+    // On contiguous input, tests 8 bytes per step. The first flagged byte of a word is exact. A
+    // control byte is only a candidate in Native strings, so each candidate is checked.
+    template <class I, class S>
+    static I find_escape(I first, S last) {
+        if constexpr (std::contiguous_iterator<I> && std::sized_sentinel_for<S, I> &&
+                      sizeof(std::iter_value_t<I>) == 1 &&
+                      std::endian::native == std::endian::little) {
+            constexpr std::uint64_t ones = 0x0101010101010101;
+            constexpr std::uint64_t highs = 0x8080808080808080;
+            auto const zero_bytes = [](std::uint64_t x) { return (x - ones) & ~x & highs; };
+            auto const* const begin = std::to_address(first);
+            auto const* const end = begin + (last - first);
+            auto const* at = begin;
+            while (end - at >= 8) {
+                std::uint64_t word;
+                std::memcpy(&word, at, 8);
+                auto flags = ((word - ones * 0x20) & ~word & highs) |
+                             zero_bytes(word ^ (ones * '"')) | zero_bytes(word ^ (ones * '\\'));
+                if constexpr (Escapes == string_escapes::wtf8) {
+                    flags |= zero_bytes(word ^ (ones * 0xED));
+                }
+                if (flags == 0) {
+                    at += 8;
+                    continue;
+                }
+                at += std::countr_zero(flags) / 8;
+                if (needs_escape(static_cast<char>(*at))) {
+                    return first + (at - begin);
+                }
+                ++at;
+            }
+            first += at - begin;
+        }
+        return std::ranges::find_if(first, last, needs_escape);
     }
 
     static constexpr char escape_letter(char c) noexcept {

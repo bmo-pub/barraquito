@@ -241,6 +241,26 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(strings_use_only_short_escapes_and_raw_utf8, Tree,
                                 "\"caf\xC3\xA9\":\"\xE2\x82\xAC \xF0\x9F\x98\x80\"}");
 }
 
+BOOST_AUTO_TEST_CASE_TEMPLATE(an_escape_is_found_at_every_place_of_an_8_byte_word, Tree,
+                              documents) {
+    auto const cases = bq::test::escape_placements({
+        {"\"", "\\\""},
+        {"\\", "\\\\"},
+        {"\b", "\\b"},
+        {"\f", "\\f"},
+        {"\n", "\\n"},
+        {"\r", "\\r"},
+        {"\t", "\\t"},
+        {"\xED\x9F\xBF", "\xED\x9F\xBF"},
+    });
+    for (auto const& [text, escaped] : cases) {
+        BOOST_TEST(written(bq::make_tree<Tree>({{bq::self, text}})) == '"' + escaped + '"');
+        BOOST_TEST(written(bq::make_tree<Tree>({{text, ""}})) == "{\"" + escaped + "\":\"\"}");
+        BOOST_TEST(written(bq::make_tree<Tree>({{'$' + text, ""}})) ==
+                   "{\"$$" + escaped + "\":\"\"}");
+    }
+}
+
 BOOST_AUTO_TEST_CASE_TEMPLATE(a_payload_that_is_not_text_is_unpadded_base64_in_a_b64_object, Tree,
                               documents) {
     auto const leaf = [](std::string_view payload) {

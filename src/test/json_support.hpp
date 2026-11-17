@@ -12,7 +12,10 @@
 #include <expected>
 #include <iterator>
 #include <ranges>
+#include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 namespace bq::test {
 
@@ -45,5 +48,35 @@ inline constexpr auto syntax = bq::json::read_errc::syntax;
 inline constexpr auto unexpected_end = bq::json::read_errc::unexpected_end;
 inline constexpr auto depth_limit = bq::json::read_errc::depth_limit;
 inline constexpr auto entry_limit = bq::json::read_errc::entry_limit;
+
+struct escape_case {
+    std::string text;
+    std::string escaped;
+};
+
+// Puts each byte sequence at offsets 0-8 and at the end of strings whose lengths are around one
+// and two 8-byte words, then also at both places at once.
+inline std::vector<escape_case>
+escape_placements(std::vector<std::pair<std::string, std::string>> const& sequences) {
+    std::vector<escape_case> cases;
+    for (auto const& [raw, escaped] : sequences) {
+        for (std::size_t const size : {7, 8, 9, 15, 16, 17}) {
+            auto const last = size - raw.size();
+            for (std::size_t offset = 0; offset <= last; ++offset) {
+                if (offset > 8 && offset != last) {
+                    continue;
+                }
+                auto const filler = [](std::size_t count) { return std::string(count, 'a'); };
+                cases.push_back({filler(offset) + raw + filler(last - offset),
+                                 filler(offset) + escaped + filler(last - offset)});
+            }
+            if (last >= raw.size()) {
+                auto const middle = std::string(last - raw.size(), 'a');
+                cases.push_back({raw + middle + raw, escaped + middle + escaped});
+            }
+        }
+    }
+    return cases;
+}
 
 } // namespace bq::test

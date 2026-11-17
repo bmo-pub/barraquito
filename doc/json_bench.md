@@ -118,6 +118,12 @@ use Boost 1.83, MSVC uses Boost 1.92.
 - The text check accepts a printable ASCII byte with one range check before the UTF-8 decode
   (JSON ticket 15). Clang `write span` gained 7–19% on 10 files (`github_events` 713 → 817,
   `update-center` 464 → 534 MiB/s); GCC and MSVC changed within noise or gained a little.
+- The emitter finds the next byte to escape 8 bytes per step on contiguous input (JSON ticket
+  18). Core runs of 2026-11-07, GCC and Clang: Native `write` and `write span` gained 6–22% on
+  `canada`, `numbers`, `twitter`, `twitterescaped`, and `gsoc-2018` (Native numbers are quoted
+  strings, so they pass through the scan); `citm_catalog` changed within noise or gained a
+  little. On MSVC `write` gained 34–58% on all six files (`twitter` 347 → 543, `citm_catalog`
+  662 → 962 MiB/s, `numbers` ratio 1.03): the old scan called a `switch` for each byte.
 - The builder pushes a frame only for a mapping or sequence, not for each scalar and member (JSON
   ticket 14). GCC `read` gained 2–8% on most files; Clang and MSVC changed within noise.
   Number-heavy files (`canada`, `mesh`, `numbers`) gained little: allocation dominates there.
@@ -130,24 +136,37 @@ use Boost 1.83, MSVC uses Boost 1.92.
 
 ### Interop Profile
 
-Core run of 2026-11-06 (6 files, `--measure=read,write,interop-read,interop-write`), ratio to
-Boost.JSON (the bullets give the change from the Native row of the same run):
+Core runs of 2026-11-06 (GCC, Clang) and 2026-11-07 (MSVC) (6 files,
+`--measure=read,write,interop-read,interop-write`), ratio to Boost.JSON (the bullets give the
+change from the Native row of the same run):
 
-| Measure | GCC 14 | Clang 19 |
-|---|---|---|
-| interop read | 0.12–0.84 | 0.11–0.89 |
-| interop write | 0.26–1.50 | 0.36–1.57 |
+| Measure | GCC 14 | Clang 19 | MSVC 17.14 |
+|---|---|---|---|
+| interop read | 0.12–0.84 | 0.11–0.89 | 0.10–0.51 |
+| interop write | 0.26–1.50 | 0.36–1.57 | 0.21–0.94 |
 
 - `interop read` is 37–51% slower than `read` on number arrays (`canada`, `numbers`): each number
   gets a `$t:num` tag child, so one more Entry and one more Key per number. On `citm_catalog`,
   `twitter`, and `twitterescaped` it is 17–21% slower; on `gsoc-2018` it is 1% slower (GCC) and 10% faster (Clang).
+  MSVC is the same: 39–52% slower on `canada` and `numbers`, 15–21% on the mixed files, 2% faster
+  on `gsoc-2018`.
 - `interop write` is 18–52% faster than `write` on `canada`, `numbers`, and `citm_catalog`: number
   tokens are written verbatim, without quotes and the text check. It is 4–13% slower on `twitter`
-  and `twitterescaped`. We did not measure the cause.
-- `gsoc-2018` `interop write` is 427 MiB/s on GCC and 723 on Clang, against 858 and 949 for
-  `write`. A possible cause: the Native writer writes long strings with the `$b64` Marker and the
-  bulk base64 encoder, and the Interop writer escapes them as text. This is not measured, and it
-  does not explain the difference between GCC and Clang.
+  and `twitterescaped`. We did not measure the cause. On MSVC the gain is smaller or negative:
+  `numbers` +39%, `citm_catalog` +4%, `canada` −13%.
+- `gsoc-2018` `interop write` was 427 MiB/s on GCC and 723 on Clang, against 858 and 949 for
+  `write`; MSVC 175 against 428 (ratio 0.21). The Native writer writes long strings with the
+  `$b64` Marker and the bulk base64 encoder; the Interop writer escapes them as text, and the
+  byte-by-byte escape scan was about 80% of its time (GCC). With the 8-byte scan (JSON ticket 18,
+  core runs of 2026-11-07), it is 903–916 MiB/s on GCC (+107%) and 1071–1073 on Clang (+41–43%),
+  about 0.9 of Native `write` in the same run. `twitter` and `twitterescaped` `interop write`
+  gained 21–27%; `canada` and `numbers` (number tokens, no scan) changed within noise. On MSVC
+  it went from 175 to 581 MiB/s (ratio 0.21 → 0.74), equal to Native `write`; `twitter` and
+  `twitterescaped` `interop write` gained 60–72%. MSVC `canada` `interop write` is 26% below
+  `write`; number tokens do not use the scan, and this is not yet diagnosed.
+- MSVC Native `write` in the Interop run is 7–15% below the run of 2026-11-05 on `numbers`,
+  `citm_catalog`, `twitter`, and `twitterescaped` (`citm_catalog` 781 → 662 MiB/s; Boost.JSON
+  unchanged). Not yet confirmed by a second run.
 
 The front end consumes runs of plain bytes (string content, digits, white space) in one step on
 contiguous input. Input-only ranges read byte by byte and count line and column for every byte.
