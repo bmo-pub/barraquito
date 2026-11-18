@@ -146,7 +146,7 @@ change from the Native row of the same run):
 | interop write | 0.26–1.50 | 0.36–1.57 | 0.21–0.94 |
 
 - `interop read` is 37–51% slower than `read` on number arrays (`canada`, `numbers`): each number
-  gets a `$t:num` tag child, so one more Entry and one more Key per number. On `citm_catalog`,
+  gets a `$t:num` tag child (now the `$bq:t` → `num` child), so one more Entry and one more Key per number. On `citm_catalog`,
   `twitter`, and `twitterescaped` it is 17–21% slower; on `gsoc-2018` it is 1% slower (GCC) and 10% faster (Clang).
   MSVC is the same: 39–52% slower on `canada` and `numbers`, 15–21% on the mixed files, 2% faster
   on `gsoc-2018`.

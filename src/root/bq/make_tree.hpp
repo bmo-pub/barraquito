@@ -55,21 +55,15 @@ class tree_init_operation {
     };
 
 public:
-    tree_init_operation(selector_only selector) noexcept
-        : selector_(selector.selector_), apply_(selector.apply_) {}
+    tree_init_operation(selector_only selector,
+                        std::initializer_list<tree_init_operation> operations = {}) noexcept
+        : selector_(selector.selector_), operations_(operations), apply_(selector.apply_) {}
 
     template <class Selector, class Value>
         requires tree_init_writable<Tree, Selector, Value>
     tree_init_operation(Selector&& selector, Value&& value) noexcept
         : selector_(std::addressof(selector)), value_(std::addressof(value)),
           apply_(&write<Selector, Value>) {}
-
-    template <class Selector>
-        requires tree_init_creatable<Tree, Selector>
-    tree_init_operation(Selector&& selector,
-                        std::initializer_list<tree_init_operation> operations) noexcept
-        : selector_(std::addressof(selector)), operations_(operations),
-          apply_(&create<Selector>) {}
 
     template <class Selector, class Element>
         requires(!std::same_as<Element, tree_init_operation> &&

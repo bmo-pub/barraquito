@@ -14,6 +14,8 @@ namespace bq::detail::object_format {
 
 enum class token_kind { string, number, true_value, false_value, null };
 
+enum class node_kind { scalar, sequence, mapping };
+
 template <class K>
 inline constexpr bool is_char_string = false;
 
@@ -42,8 +44,9 @@ concept structure_sink =
     };
 
 template <class Sink>
-concept walker_sink = structure_sink<Sink> && requires(Sink& sink, std::span<std::byte const> bytes) {
-    { sink.binary_name(bytes) } -> std::same_as<bool>;
-};
+concept walker_sink =
+    structure_sink<Sink> && requires(Sink& sink, std::span<std::byte const> bytes) {
+        { sink.binary_name(bytes) } -> std::same_as<bool>;
+    };
 
 } // namespace bq::detail::object_format

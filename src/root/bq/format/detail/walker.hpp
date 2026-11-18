@@ -12,12 +12,13 @@
 
 namespace bq::detail::object_format {
 
-inline constexpr std::size_t max_text_payload_size = 256;
-
 template <walker_sink Sink, class TextCheck>
 class walker {
 public:
-    walker(Sink& sink, TextCheck is_text) : sink_(sink), is_text_(is_text) {}
+    // A Key is text when is_text accepts it, at any size. A Payload is text when is_text accepts
+    // it and it has at most max_payload_text_size bytes. Other Keys and Payloads are bytes.
+    walker(Sink& sink, TextCheck is_text, std::size_t max_payload_text_size)
+        : sink_(sink), is_text_(is_text), max_payload_text_size_(max_payload_text_size) {}
 
     template <document Tree>
     bool walk(Tree const& tree) {
@@ -53,8 +54,8 @@ private:
 
     template <class Tree>
     bool pairs(Tree const& tree) {
-        if (!sink_.begin_mapping() || !payload_member(tree) ||
-            !sink_.member_name(markers::pairs) || !sink_.begin_sequence()) {
+        if (!sink_.begin_mapping() || !payload_member(tree) || !sink_.member_name(markers::pairs) ||
+            !sink_.begin_sequence()) {
             return false;
         }
         for (auto const& [key, child] : tree.children()) {
@@ -132,7 +133,7 @@ private:
     }
 
     bool payload_value(std::string_view bytes) {
-        if (bytes.size() <= max_text_payload_size && is_text_(bytes)) {
+        if (bytes.size() <= max_payload_text_size_ && is_text_(bytes)) {
             return sink_.scalar(token_kind::string, bytes);
         }
         return sink_.bytes(std::as_bytes(std::span(bytes)));
@@ -140,11 +141,12 @@ private:
 
     Sink& sink_;
     TextCheck is_text_;
+    std::size_t max_payload_text_size_;
 };
 
 template <document Tree, walker_sink Sink, class TextCheck>
-bool walk(Tree const& tree, Sink& sink, TextCheck is_text) {
-    return walker<Sink, TextCheck>(sink, is_text).walk(tree);
+bool walk(Tree const& tree, Sink& sink, TextCheck is_text, std::size_t max_payload_text_size) {
+    return walker<Sink, TextCheck>(sink, is_text, max_payload_text_size).walk(tree);
 }
 
 } // namespace bq::detail::object_format

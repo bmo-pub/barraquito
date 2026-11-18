@@ -55,7 +55,7 @@ inline bq::json::read_errc read_errc_of(parse_errc errc) noexcept {
 }
 
 template <class Tree>
-object_format::builder<Tree> builder_for(bq::format::native_t);
+object_format::builder<Tree, object_format::empty_policy> builder_for(bq::format::native_t);
 
 template <class Tree>
 object_format::interop_builder<Tree> builder_for(bq::format::interop_t);

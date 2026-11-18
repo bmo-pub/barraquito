@@ -1,7 +1,7 @@
 #pragma once
 
 #include <bq/format/detail/events.hpp>
-#include <bq/format/detail/interop_names.hpp>
+#include <bq/format/detail/interop.hpp>
 
 #include <cstddef>
 #include <span>
@@ -20,6 +20,17 @@ public:
 
     bool begin_mapping() { return begin_container(); }
 
+    // A tagged or anchored mapping gets its marker at once; any other only when it ends empty.
+    bool begin_mapping(std::string_view tag, std::string_view anchor = {}) {
+        if (!begin_container()) {
+            return false;
+        }
+        if (!tag.empty() || !anchor.empty()) {
+            assign_marker(node_kind::mapping, tag, anchor);
+        }
+        return true;
+    }
+
     bool member_name(std::string_view name) {
         if (!count_entry()) {
             return false;
@@ -29,19 +40,35 @@ public:
         return true;
     }
 
+    // A Key in Document spelling, such as a Key alias or a merge key: it is not escaped.
+    bool reserved_name(std::string_view name) {
+        if (!count_entry()) {
+            return false;
+        }
+        pending_ = &frames_.back()->children().emplace_back(name).second;
+        return true;
+    }
+
+    bool binary_name(std::span<std::byte const> name) {
+        return member_name({reinterpret_cast<char const*>(name.data()), name.size()});
+    }
+
     bool end_mapping() {
-        if (frames_.back()->children().empty()) {
-            assign(*frames_.back(), interop_names::object);
+        auto& mapping = *frames_.back();
+        if (mapping.children().empty() && mapping.payload().empty()) {
+            assign(mapping, interop::mapping_marker);
         }
         frames_.pop_back();
         return true;
     }
 
-    bool begin_sequence() {
+    bool begin_sequence() { return begin_sequence({}); }
+
+    bool begin_sequence(std::string_view tag, std::string_view anchor = {}) {
         if (!begin_container()) {
             return false;
         }
-        assign(*frames_.back(), interop_names::array);
+        assign_marker(node_kind::sequence, tag, anchor);
         return true;
     }
 
@@ -57,17 +84,56 @@ public:
         }
         switch (kind) {
         case token_kind::number:
-            return tagged(*target, text, interop_names::number);
+            return typed(*target, text, interop::types::number);
         case token_kind::true_value:
         case token_kind::false_value:
-            return tagged(*target, text, interop_names::boolean);
+            return typed(*target, text, interop::types::boolean);
         case token_kind::null:
-            assign(*target, interop_names::null);
-            return true;
+            return typed(*target, text, interop::types::null);
         default:
             assign(*target, escaped(text));
             return true;
         }
+    }
+
+    // A scalar whose Interop type the Format decided: an empty type is a string.
+    bool typed_scalar(std::string_view text, std::string_view type, std::string_view anchor = {}) {
+        auto* const target = next_value_target();
+        if (target == nullptr) {
+            return false;
+        }
+        if (type.empty()) {
+            assign(*target, escaped(text));
+        } else if (!typed(*target, text, type)) {
+            return false;
+        }
+        return anchor.empty() || attribute(*target, interop::anchor_key, anchor);
+    }
+
+    // A value alias: the leaf `$bq:*name`.
+    bool alias(std::string_view name) {
+        auto* const target = next_value_target();
+        if (target == nullptr) {
+            return false;
+        }
+        marker_.assign(interop::alias_prefix);
+        marker_ += name;
+        assign(*target, marker_);
+        return true;
+    }
+
+    // Decoded `!!binary` bytes: `fill(std::span<std::byte>)` writes `size` bytes in place.
+    template <class Fill>
+    bool bytes(std::size_t size, Fill&& fill, std::string_view anchor = {}) {
+        auto* const target = next_value_target();
+        if (target == nullptr) {
+            return false;
+        }
+        auto& payload = target->payload();
+        payload.resize(size);
+        std::forward<Fill>(fill)(std::span(payload.data(), payload.size()));
+        return attribute(*target, interop::type_key, interop::types::bytes) &&
+               (anchor.empty() || attribute(*target, interop::anchor_key, anchor));
     }
 
     bool end_of_input() { return true; }
@@ -79,17 +145,26 @@ private:
         tree.payload().assign_range(std::as_bytes(std::span(text)));
     }
 
-    bool tagged(Tree& tree, std::string_view text, std::string_view tag) {
-        assign(tree, text);
+    void assign_marker(node_kind kind, std::string_view tag, std::string_view anchor) {
+        interop::format_marker(marker_, kind, tag, anchor);
+        assign(*frames_.back(), marker_);
+    }
+
+    bool typed(Tree& tree, std::string_view text, std::string_view type) {
+        assign(tree, escaped(text));
+        return attribute(tree, interop::type_key, type);
+    }
+
+    bool attribute(Tree& tree, std::string_view key, std::string_view value) {
         if (!count_entry()) {
             return false;
         }
-        tree.children().emplace_back(tag);
+        assign(tree.children().emplace_back(key).second, value);
         return true;
     }
 
     std::string_view escaped(std::string_view text) {
-        if (interop_names::reserved_dollars(text) == 0) {
+        if (interop::reserved_dollars(text) == 0) {
             return text;
         }
         escaped_.assign(1, '$');
@@ -130,6 +205,7 @@ private:
     Tree* pending_;
     std::vector<Tree*> frames_;
     std::string escaped_;
+    std::string marker_;
 };
 
 } // namespace bq::detail::object_format

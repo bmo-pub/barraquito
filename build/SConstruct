@@ -27,9 +27,26 @@ def find_boost():
     return None, 'system include path'
 
 
+def find_rapidyaml():
+    bundled = project.Dir('dep/rapidyaml').abspath
+    if os.path.isfile(os.path.join(bundled, 'ryml_all.hpp')):
+        return bundled, 'dep/rapidyaml'
+    root = os.environ.get('RYML_ROOT')
+    if root and os.path.isfile(os.path.join(root, 'ryml_all.hpp')):
+        return root, 'RYML_ROOT'
+    return None, None
+
+
 boost_path, boost_origin = find_boost()
 print(f'barraquito: {config}, Boost from {boost_origin}' +
       (f' ({boost_path})' if boost_path else ''))
+
+rapidyaml_path, rapidyaml_origin = find_rapidyaml()
+if rapidyaml_path:
+    print(f'barraquito: rapidyaml from {rapidyaml_origin} ({rapidyaml_path})')
+else:
+    print('barraquito: note: rapidyaml not found in dep/rapidyaml or RYML_ROOT; '
+          'skipping the YAML library, tests and bench')
 
 
 def gnu_environment(compiler, tools, libcxx=False):
@@ -39,6 +56,8 @@ def gnu_environment(compiler, tools, libcxx=False):
                CPPPATH=[source_root])
     if boost_path:
         env.Append(CXXFLAGS=['-isystem', boost_path])
+    if rapidyaml_path:
+        env.Append(CXXFLAGS=['-isystem', rapidyaml_path], CPPDEFINES=[('RYML_USE_ASSERT', 0)])
     if libcxx:
         env.Append(CXXFLAGS=['-stdlib=libc++'], LINKFLAGS=['-stdlib=libc++'])
     if variant == 'debug':
@@ -52,12 +71,15 @@ def gnu_environment(compiler, tools, libcxx=False):
 
 
 def msvc_environment():
-    env = Environment(variables=vars, tools=['msvc', 'mslink'])
+    env = Environment(variables=vars, tools=['msvc', 'mslink', 'mslib'])
     env.Append(CXXFLAGS=['/std:c++latest', '/EHsc', '/permissive-', '/W4', '/Zc:__cplusplus',
                          '/utf-8', '/bigobj', '/Zc:preprocessor'],
                CPPPATH=[source_root], CPPDEFINES=['BOOST_ALL_NO_LIB'])
     if boost_path:
         env.Append(CXXFLAGS=[f'/external:I{boost_path}', '/external:W0'])
+    if rapidyaml_path:
+        env.Append(CXXFLAGS=[f'/external:I{rapidyaml_path}', '/external:W0'],
+                   CPPDEFINES=[('RYML_USE_ASSERT', 0)])
     if variant == 'debug':
         env.Append(CXXFLAGS=['/Od', '/Z7', '/MDd'], LINKFLAGS=['/DEBUG'])
     else:
@@ -66,11 +88,11 @@ def msvc_environment():
 
 
 if toolchain == 'gcc':
-    env = gnu_environment('g++', ['g++', 'gnulink'])
+    env = gnu_environment('g++', ['g++', 'gnulink', 'ar'])
 elif toolchain == 'clang':
-    env = gnu_environment('clang++', ['clangxx', 'gnulink'])
+    env = gnu_environment('clang++', ['clangxx', 'gnulink', 'ar'])
 elif toolchain == 'clang-libcxx':
-    env = gnu_environment('clang++', ['clangxx', 'gnulink'], libcxx=True)
+    env = gnu_environment('clang++', ['clangxx', 'gnulink', 'ar'], libcxx=True)
 else:
     env = msvc_environment()
 
@@ -79,9 +101,27 @@ Help(vars.GenerateHelpText(env))
 objects = Dir(f'#/{config}/obj')
 VariantDir(objects, project.Dir('src'), duplicate=False)
 
-test_sources = objects.glob('test/*.cpp')
+
+def is_yaml_source(source):
+    return source.name.startswith('yaml')
+
+
+def without_missing_yaml(sources):
+    return [source for source in sources if rapidyaml_path or not is_yaml_source(source)]
+
+
+yaml_libs = []
+if rapidyaml_path:
+    dep_objects = Dir(f'#/{config}/dep')
+    VariantDir(dep_objects, project.Dir('dep'), duplicate=False)
+    rapidyaml_library = env.StaticLibrary(project.Dir(f'bin/{config}/lib').File('rapidyaml').abspath,
+                                          dep_objects.File('rapidyaml.cpp'))
+    env.Alias('rapidyaml', rapidyaml_library)
+    yaml_libs = rapidyaml_library
+
+test_sources = without_missing_yaml(objects.glob('test/*.cpp'))
 test_binary = project.Dir(f'bin/{config}/test').File('barraquito_test' + env['PROGSUFFIX'])
-test_program = env.Program(test_binary, test_sources)
+test_program = env.Program(test_binary, test_sources, LIBS=yaml_libs)
 
 run_tests = env.Alias('test', test_program, f'"{test_program[0].abspath}"')
 AlwaysBuild(run_tests)
@@ -91,9 +131,11 @@ if toolchain == 'msvc':
     bench_env.Append(LINKFLAGS=['setargv.obj'])
 bench_dir = project.Dir(f'bin/{config}/bench')
 bench_programs = []
-for bench_source in objects.glob('bench/*.cpp'):
+for bench_source in without_missing_yaml(objects.glob('bench/*.cpp')):
     bench_name = os.path.splitext(bench_source.name)[0]
-    bench_program = bench_env.Program(bench_dir.File(bench_name + env['PROGSUFFIX']), bench_source)
+    bench_libs = yaml_libs if is_yaml_source(bench_source) else []
+    bench_program = bench_env.Program(bench_dir.File(bench_name + env['PROGSUFFIX']), bench_source,
+                                      LIBS=bench_libs)
     env.Alias(bench_name, bench_program)
     bench_programs.append(bench_program)
 env.Alias('bench', bench_programs)

@@ -8,6 +8,7 @@ bulk character runs of the JSON emitter).
 | Benchmark | Source | Description |
 |---|---|---|
 | `json_bench` | `src/bench/json_bench.cpp` | [JSON speed report](json_bench.md), against Boost.JSON |
+| `yaml_bench` | `src/bench/yaml_bench.cpp` | [YAML binary read report](yaml_bench.md), against `bq::json` |
 
 ## Build
 
