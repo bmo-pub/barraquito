@@ -51,18 +51,19 @@ else:
 
 
 class Corpus:
-    def __init__(self, folder, define, user, sources=(), env_var=None):
+    def __init__(self, folder, define, user, sources=(), env_var=None, env_subfolder=None):
         self.folder = folder
         self.define = define
         self.user = user
         self.sources = sources
         self.env_var = env_var
+        self.env_subfolder = env_subfolder
         self.path = None
 
 
-# A corpus is present when its folder exists, or else the folder named by its environment variable.
-# The define holds the folder's absolute path as a string literal (forward slashes). Test sources
-# listed in `sources` build only with the corpus.
+# A corpus is present when its folder exists, or else the folder named by its environment variable
+# (with `env_subfolder` beneath it when set). The define holds the folder's absolute path as a
+# string literal (forward slashes). Test sources listed in `sources` build only with the corpus.
 CORPORA = (
     Corpus('json/bench/data', 'BQ_CORPUS_JSON_BENCH_DATA',
            'the JSON bench-file round-trip test and json_bench defaults'),
@@ -78,6 +79,9 @@ CORPORA = (
     Corpus('msgpack-test-suite', 'BQ_CORPUS_MSGPACK_TEST_SUITE',
            'the msgpack-test-suite corpus test', sources=('msgpack_corpus.cpp',),
            env_var='MSGPACK_TEST_SUITE_ROOT'),
+    Corpus('UnrealEngine/Engine/Config', 'BQ_CORPUS_UNREAL_ENGINE_CONFIG',
+           'the Unreal INI corpus test', sources=('ue_ini_corpus.cpp',),
+           env_var='UNREAL_ENGINE_ROOT', env_subfolder='Engine/Config'),
 )
 
 
@@ -85,6 +89,8 @@ def find_corpora():
     for corpus in CORPORA:
         folder = project.Dir('dep').Dir(corpus.folder).abspath
         fallback = os.environ.get(corpus.env_var) if corpus.env_var else None
+        if fallback and corpus.env_subfolder:
+            fallback = os.path.join(fallback, corpus.env_subfolder)
         if os.path.isdir(folder):
             corpus.path = folder.replace(os.sep, '/')
             print(f'barraquito: corpus dep/{corpus.folder} found')
@@ -92,7 +98,8 @@ def find_corpora():
             corpus.path = os.path.abspath(fallback).replace(os.sep, '/')
             print(f'barraquito: corpus {corpus.folder} from {corpus.env_var} ({corpus.path})')
         else:
-            searched = f'dep/{corpus.folder}' + (f' or {corpus.env_var}' if corpus.env_var else '')
+            env_folder = '/'.join(filter(None, (corpus.env_var, corpus.env_subfolder)))
+            searched = f'dep/{corpus.folder}' + (f' or {env_folder}' if corpus.env_var else '')
             print(f'barraquito: note: {searched} not found; skipping {corpus.user}')
 
 

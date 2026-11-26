@@ -69,7 +69,7 @@ std::expected<bq::doc, bq::yaml::read_error> read(std::string const& text, Profi
 // Cases whose expected result this reader cannot meet, by test ID. Only parser differences
 // (rapidyaml 0.16.0 accepts or rejects the input itself) and mapping differences (YAML 1.2 rules
 // that the Document mapping replaces on purpose) belong here.
-std::map<std::string, std::string, std::less<>> const skipped = {
+std::map<std::string, std::string, std::less<>> const skipped_cases = {
     {"6BCT", "rapidyaml rejects a tab after `foo:` and after a nested `-` indicator"},
     {"DC7X", "rapidyaml rejects a tab after `seq:` before its block sequence"},
     {"J3BT", "rapidyaml rejects a tab after a block scalar indicator: `block:\\t|`"},
@@ -142,7 +142,7 @@ BOOST_AUTO_TEST_CASE(error_cases_fail_in_both_profiles) {
     BOOST_TEST_REQUIRE(cases.size() == 402u, "dep/yaml-test-suite must be on the data branch");
     std::size_t checked = 0;
     for (auto const& test : cases) {
-        if (!test.has("error") || skipped.contains(test.id)) {
+        if (!test.has("error") || skipped_cases.contains(test.id)) {
             continue;
         }
         ++checked;
@@ -161,7 +161,7 @@ BOOST_AUTO_TEST_CASE(valid_cases_read_in_both_profiles_or_are_unsupported) {
     BOOST_TEST_REQUIRE(cases.size() == 402u, "dep/yaml-test-suite must be on the data branch");
     std::size_t checked = 0;
     for (auto const& test : cases) {
-        if (test.has("error") || skipped.contains(test.id)) {
+        if (test.has("error") || skipped_cases.contains(test.id)) {
             continue;
         }
         ++checked;
@@ -182,7 +182,7 @@ BOOST_AUTO_TEST_CASE(single_document_cases_match_their_json) {
     BOOST_TEST_REQUIRE(cases.size() == 402u, "dep/yaml-test-suite must be on the data branch");
     std::size_t checked = 0;
     for (auto const& test : cases) {
-        if (test.has("error") || !test.has("in.json") || skipped.contains(test.id)) {
+        if (test.has("error") || !test.has("in.json") || skipped_cases.contains(test.id)) {
             continue;
         }
         auto const json = contents(test.folder / "in.json");

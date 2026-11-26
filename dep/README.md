@@ -61,6 +61,7 @@ finds to the tests and bench apps as a string define:
 | `dep/toml-test`, else `TOML_TEST_ROOT` | `BQ_CORPUS_TOML_TEST` | toml-test corpus test (`src/test/toml_corpus.cpp`; TOML 1.1 list) |
 | `dep/cbor-test-vectors`, else `CBOR_TEST_VECTORS_ROOT` | `BQ_CORPUS_CBOR_TEST_VECTORS` | cbor-test-vectors corpus test (`src/test/cbor_corpus.cpp`; Interop reader and writer) |
 | `dep/msgpack-test-suite`, else `MSGPACK_TEST_SUITE_ROOT` | `BQ_CORPUS_MSGPACK_TEST_SUITE` | msgpack-test-suite corpus test (`src/test/msgpack_corpus.cpp`; Native and Interop) |
+| `dep/UnrealEngine/Engine/Config`, else `UNREAL_ENGINE_ROOT/Engine/Config` | `BQ_CORPUS_UNREAL_ENGINE_CONFIG` | Unreal INI corpus test (`src/test/ue_ini_corpus.cpp`; `UNREAL_ENGINE_ROOT` is an engine root) |
 
 | Folder | Source | License | Pinned | Used by |
 |---|---|---|---|---|
@@ -71,7 +72,7 @@ finds to the tests and bench apps as a string define:
 | `dep/json5-tests` | <https://github.com/json5/json5-tests> | MIT | `ceb24d4` | JSON5 tests |
 | `dep/json` | <https://github.com/boostorg/json> | BSL-1.0 | `e93b106` (boost-1.93.0.beta1) | JSON round trip and bench (`bench/data/*.json`; 12 of 14 files are CRLF on a Windows checkout with `core.autocrlf=true`) |
 | `dep/yaml-test-suite` | <https://github.com/yaml/yaml-test-suite> | MIT | `6ad3d2c` (`data` branch, = tag `data-2022-01-17`) | YAML corpus test (`<ID>/in.yaml`, `in.json`, `error`) |
-| `dep/UnrealEngine` | Unreal Engine source, `Engine/Config/**/*.ini` only | Unreal Engine EULA | 5.8.0, CL 55116800 (`++UE5+Release-5.8`) | Unreal INI tests and bench |
+| `dep/UnrealEngine` | Unreal Engine source, `Engine/Config/**/*.ini` only | Unreal Engine EULA | 5.8.0, CL 55116800 (`++UE5+Release-5.8`) | Unreal INI tests |
 
 To get them:
 
@@ -86,7 +87,8 @@ git clone -c core.autocrlf=false https://github.com/yaml/yaml-test-suite dep/yam
 ```
 
 `dep/UnrealEngine` needs an Epic Games account linked to GitHub; copy `Engine/Config` from an
-engine checkout into `dep/UnrealEngine/Engine/Config`.
+engine checkout into `dep/UnrealEngine/Engine/Config`, or set `UNREAL_ENGINE_ROOT` to the
+engine checkout (the folder that holds `Engine/Config`).
 
 Notes:
 
