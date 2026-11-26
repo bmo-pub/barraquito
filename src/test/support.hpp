@@ -20,6 +20,7 @@
 #include <new>
 #include <optional>
 #include <ranges>
+#include <span>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -308,41 +309,50 @@ bool fails_with(Merge merge, std::size_t depth, bq::merge_errc reason) {
     return false;
 }
 
+template <class T>
 struct input_only_end {
-    char const* end;
+    T const* end;
 };
 
-class input_only_iterator {
+template <class T>
+class basic_input_only_iterator {
 public:
-    using value_type = char;
+    using value_type = T;
     using difference_type = std::ptrdiff_t;
 
-    input_only_iterator() = default;
-    explicit input_only_iterator(char const* at) : at_(at) {}
+    basic_input_only_iterator() = default;
+    explicit basic_input_only_iterator(T const* at) : at_(at) {}
 
-    char operator*() const { return *at_; }
+    T operator*() const { return *at_; }
 
-    input_only_iterator& operator++() {
+    basic_input_only_iterator& operator++() {
         ++at_;
         return *this;
     }
 
     void operator++(int) { ++at_; }
 
-    friend bool operator==(input_only_iterator const& it, input_only_end end) {
+    friend bool operator==(basic_input_only_iterator const& it, input_only_end<T> end) {
         return it.at_ == end.end;
     }
 
 private:
-    char const* at_ = nullptr;
+    T const* at_ = nullptr;
 };
+
+using input_only_iterator = basic_input_only_iterator<char>;
 
 static_assert(std::input_iterator<input_only_iterator>);
 static_assert(!std::forward_iterator<input_only_iterator>);
 
 inline auto input_only(std::string_view text) {
     return std::ranges::subrange(input_only_iterator(text.data()),
-                                 input_only_end{text.data() + text.size()});
+                                 input_only_end<char>{text.data() + text.size()});
+}
+
+inline auto input_only(std::span<std::byte const> bytes) {
+    return std::ranges::subrange(basic_input_only_iterator<std::byte>(bytes.data()),
+                                 input_only_end<std::byte>{bytes.data() + bytes.size()});
 }
 
 } // namespace bq::test

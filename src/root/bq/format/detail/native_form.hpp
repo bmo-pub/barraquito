@@ -56,6 +56,29 @@ form_elements native_form(Tree const& tree) {
     return tree.children().empty() ? form_elements{} : container_form(tree);
 }
 
+struct element_counts {
+    std::size_t container_count = 0;
+    std::size_t marker_array_count = 0;
+};
+
+constexpr element_counts element_counts_of(form_elements const& elements,
+                                           std::size_t children) noexcept {
+    std::size_t const payload = elements.payload_member ? 1 : 0;
+    switch (elements.kind) {
+    case form::payload:
+        break;
+    case form::sequence:
+        return {children, 0};
+    case form::mapping:
+        return {children + payload, 0};
+    case form::items:
+        return {payload + (elements.key_member ? 1 : 0) + 1, children};
+    case form::pairs:
+        return {payload + 1, children};
+    }
+    return {};
+}
+
 enum class payload_kind { empty, text, bytes };
 
 template <class TextCheck>

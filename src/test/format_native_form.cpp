@@ -5,12 +5,15 @@
 
 #include <boost/test/unit_test.hpp>
 
+#include <cstddef>
 #include <string_view>
+#include <utility>
 
 namespace {
 
 using namespace std::string_view_literals;
 
+using bq::detail::format::native::element_counts_of;
 using bq::detail::format::native::form;
 using bq::detail::format::native::key_spelling;
 using bq::detail::format::native::native_form;
@@ -102,6 +105,39 @@ BOOST_AUTO_TEST_CASE(a_key_is_text_at_any_size_escaped_when_it_starts_with_dolla
 BOOST_AUTO_TEST_CASE(a_key_that_fails_the_text_check_is_binary) {
     BOOST_TEST((spell_key("\xFF"sv, is_text) == key_spelling::binary));
     BOOST_TEST((spell_key("$\xFF"sv, is_text) == key_spelling::binary));
+}
+
+BOOST_AUTO_TEST_CASE(element_counts_follow_each_children_rule) {
+    auto const counts = [](bq::doc const& tree) {
+        auto const result = element_counts_of(native_form(tree), tree.children().size());
+        return std::pair(result.container_count, result.marker_array_count);
+    };
+    BOOST_TEST((counts(bq::make_tree<bq::doc>({{bq::self, "p"}})) ==
+                std::pair<std::size_t, std::size_t>(0, 0)));
+    BOOST_TEST(
+        (counts(bq::make_tree<bq::doc>({{bq::append(""sv), "x"}, {bq::append(""sv), "y"}})) ==
+         std::pair<std::size_t, std::size_t>(2, 0)));
+    BOOST_TEST((counts(bq::make_tree<bq::doc>({{"a", "1"}, {"b", "2"}})) ==
+                std::pair<std::size_t, std::size_t>(2, 0)));
+    BOOST_TEST((counts(bq::make_tree<bq::doc>({{bq::self, "p"}, {"a", "1"}, {"b", "2"}})) ==
+                std::pair<std::size_t, std::size_t>(3, 0)));
+    BOOST_TEST((counts(bq::make_tree<bq::doc>(
+                    {{bq::append(""sv), "1"}, {bq::append(""sv), "2"}, {bq::self, "p"}})) ==
+                std::pair<std::size_t, std::size_t>(2, 2)));
+    BOOST_TEST(
+        (counts(bq::make_tree<bq::doc>(
+             {{bq::append("k"sv), "1"}, {bq::append("k"sv), "2"}, {bq::append("k"sv), "3"}})) ==
+         std::pair<std::size_t, std::size_t>(2, 3)));
+    BOOST_TEST((counts(bq::make_tree<bq::doc>(
+                    {{bq::self, "p"}, {bq::append("k"sv), "1"}, {bq::append("k"sv), "2"}})) ==
+                std::pair<std::size_t, std::size_t>(3, 2)));
+    BOOST_TEST((counts(bq::make_tree<bq::doc>(
+                    {{bq::append("a"sv), "1"}, {"b", "2"}, {bq::append("a"sv), "3"}})) ==
+                std::pair<std::size_t, std::size_t>(1, 3)));
+    BOOST_TEST(
+        (counts(bq::make_tree<bq::doc>(
+             {{bq::self, "p"}, {bq::append("a"sv), "1"}, {"b", "2"}, {bq::append("a"sv), "3"}})) ==
+         std::pair<std::size_t, std::size_t>(2, 3)));
 }
 
 BOOST_AUTO_TEST_SUITE_END()

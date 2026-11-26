@@ -59,6 +59,8 @@ finds to the tests and bench apps as a string define:
 | `dep/json5-tests` | `BQ_CORPUS_JSON5_TESTS` | json5-tests corpus test (`src/test/json_corpus.cpp`) |
 | `dep/yaml-test-suite` | `BQ_CORPUS_YAML_TEST_SUITE` | yaml-test-suite corpus test (`src/test/yaml_corpus.cpp`; needs rapidyaml) |
 | `dep/toml-test`, else `TOML_TEST_ROOT` | `BQ_CORPUS_TOML_TEST` | toml-test corpus test (`src/test/toml_corpus.cpp`; TOML 1.1 list) |
+| `dep/cbor-test-vectors`, else `CBOR_TEST_VECTORS_ROOT` | `BQ_CORPUS_CBOR_TEST_VECTORS` | cbor-test-vectors corpus test (`src/test/cbor_corpus.cpp`; Interop reader and writer) |
+| `dep/msgpack-test-suite`, else `MSGPACK_TEST_SUITE_ROOT` | `BQ_CORPUS_MSGPACK_TEST_SUITE` | msgpack-test-suite corpus test (`src/test/msgpack_corpus.cpp`; Native and Interop) |
 
 | Folder | Source | License | Pinned | Used by |
 |---|---|---|---|---|

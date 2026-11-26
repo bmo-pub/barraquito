@@ -1,5 +1,6 @@
 #pragma once
 
+#include <bq/detail/binary.hpp>
 #include <bq/detail/config.hpp>
 
 #include <algorithm>
@@ -122,17 +123,6 @@ inline constexpr int base_group_bytes = A.group_bytes();
 
 } // namespace detail
 
-namespace detail {
-
-template <class T>
-concept base_byte = std::same_as<T, std::byte> || std::same_as<T, char> ||
-                    std::same_as<T, unsigned char> || std::same_as<T, signed char>;
-
-template <class R>
-concept base_byte_range = std::ranges::input_range<R> && base_byte<std::ranges::range_value_t<R>>;
-
-} // namespace detail
-
 enum class base_line_break { lf, crlf };
 
 struct base_encode_options {
@@ -168,7 +158,7 @@ constexpr std::size_t base_encoded_size(std::size_t bytes,
 }
 
 template <std::ranges::view V, base_alphabet A>
-    requires detail::base_byte_range<V>
+    requires detail::byte_element_range<V>
 class base_encode_view : public std::ranges::view_interface<base_encode_view<V, A>> {
     class iterator {
         using base_iterator = std::ranges::iterator_t<V>;
@@ -337,7 +327,7 @@ struct base_encode_closure : std::ranges::range_adaptor_closure<base_encode_clos
     base_encode_options options;
 
     template <std::ranges::viewable_range R>
-        requires base_byte_range<R>
+        requires byte_element_range<R>
     constexpr auto operator()(R&& bytes) const {
         return base_encode_view<std::views::all_t<R>, A>(std::views::all(std::forward<R>(bytes)),
                                                          options);
@@ -347,7 +337,7 @@ struct base_encode_closure : std::ranges::range_adaptor_closure<base_encode_clos
 template <base_alphabet A>
 struct base_encode_fn : std::ranges::range_adaptor_closure<base_encode_fn<A>> {
     template <std::ranges::viewable_range R>
-        requires base_byte_range<R>
+        requires byte_element_range<R>
     constexpr auto operator()(R&& bytes) const {
         return base_encode_closure<A>{{}, {}}(std::forward<R>(bytes));
     }
@@ -426,7 +416,7 @@ constexpr std::size_t base_known_remaining(It const& it, S const& end) noexcept 
 } // namespace detail
 
 template <base_alphabet A, std::ranges::input_range I, std::ranges::output_range<char> R>
-    requires detail::base_byte_range<I>
+    requires detail::byte_element_range<I>
 constexpr std::expected<std::ranges::borrowed_iterator_t<R>, base_encode_error>
 base_encode(I&& input, R&& out, base_encode_options options = {}) {
     constexpr auto group_bytes = static_cast<std::size_t>(detail::base_group_bytes<A>);

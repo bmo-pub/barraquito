@@ -73,6 +73,11 @@ CORPORA = (
            sources=('yaml_corpus.cpp',)),
     Corpus('toml-test', 'BQ_CORPUS_TOML_TEST', 'the toml-test corpus test',
            sources=('toml_corpus.cpp',), env_var='TOML_TEST_ROOT'),
+    Corpus('cbor-test-vectors', 'BQ_CORPUS_CBOR_TEST_VECTORS', 'the cbor-test-vectors corpus test',
+           sources=('cbor_corpus.cpp',), env_var='CBOR_TEST_VECTORS_ROOT'),
+    Corpus('msgpack-test-suite', 'BQ_CORPUS_MSGPACK_TEST_SUITE',
+           'the msgpack-test-suite corpus test', sources=('msgpack_corpus.cpp',),
+           env_var='MSGPACK_TEST_SUITE_ROOT'),
 )
 
 
