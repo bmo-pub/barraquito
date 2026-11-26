@@ -1,8 +1,8 @@
 #pragma once
 
 #include <bq/base_encoding.hpp>
-#include <bq/format/detail/events.hpp>
 #include <bq/format/detail/markers.hpp>
+#include <bq/format/json/detail/token_kind.hpp>
 
 #include <algorithm>
 #include <bit>
@@ -16,8 +16,6 @@
 #include <string_view>
 
 namespace bq::detail::json {
-
-using object_format::token_kind;
 
 // Native strings are text that needs only short escapes. WTF-8 strings may also hold other
 // control characters and lone surrogates, written as \uXXXX.
@@ -39,7 +37,7 @@ public:
     }
 
     bool binary_name(std::span<std::byte const> key) {
-        return separate() && put('"') && raw(object_format::markers::binary_key) &&
+        return separate() && put('"') && raw(format::markers::binary_key) &&
                sink_.template put_base_encoded<base64>(key) && put('"') && name_separator();
     }
 
@@ -53,7 +51,7 @@ public:
     }
 
     bool bytes(std::span<std::byte const> data) {
-        if (!begin_mapping() || !member_name(object_format::markers::binary) || !put('"') ||
+        if (!begin_mapping() || !member_name(format::markers::binary) || !put('"') ||
             !sink_.template put_base_encoded<base64>(data) || !put('"')) {
             return false;
         }

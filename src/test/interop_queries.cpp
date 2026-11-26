@@ -64,56 +64,57 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(kind_follows_the_classification, Tree, documents) 
 BOOST_AUTO_TEST_CASE_TEMPLATE(kind_of_a_scalar_with_attributes_ignores_its_payload, Tree,
                               documents) {
     auto const empty_null = bq::make_tree<Tree>({{"$bq:t", "null"}});
-    auto const anchored_marker =
+    auto const anchored_descriptor =
         bq::make_tree<Tree>({{bq::self, "$bq:[]"}, {"$bq:t", "!Ref"}, {"$bq:a", "x"}});
     auto const escaped_key = bq::make_tree<Tree>({{"$$bq:t", "null"}});
-    auto const sequence_marker = bq::make_tree<Tree>({{bq::self, "$bq:[!t]&s"}, {"", "x"}});
+    auto const sequence_descriptor = bq::make_tree<Tree>({{bq::self, "$bq:[!t]&s"}, {"", "x"}});
     BOOST_TEST((bq::interop::kind(empty_null) == node_kind::scalar));
-    BOOST_TEST((bq::interop::kind(anchored_marker) == node_kind::scalar));
+    BOOST_TEST((bq::interop::kind(anchored_descriptor) == node_kind::scalar));
     BOOST_TEST((bq::interop::kind(escaped_key) == node_kind::mapping));
-    BOOST_TEST((bq::interop::kind(sequence_marker) == node_kind::sequence));
+    BOOST_TEST((bq::interop::kind(sequence_descriptor) == node_kind::sequence));
     BOOST_TEST(
         (bq::interop::kind(bq::make_tree<Tree>({{bq::self, "$bq:{}&m"}})) == node_kind::mapping));
     BOOST_TEST(
         (bq::interop::kind(bq::make_tree<Tree>({{bq::self, "$bq:x"}})) == node_kind::scalar));
 }
 
-BOOST_AUTO_TEST_CASE_TEMPLATE(tag_comes_from_the_type_attribute_or_the_marker, Tree, documents) {
-    auto const tree = interop_read<Tree>(
-        R"({"s": "text", "n": null, "i": 1, "b": true, "a": [1], "m": {"k": "v"}, "o": {}})");
-    BOOST_TEST(bq::interop::tag(member(tree, "s")) == ""sv);
-    BOOST_TEST(bq::interop::tag(member(tree, "n")) == "null"sv);
-    BOOST_TEST(bq::interop::tag(member(tree, "i")) == "num"sv);
-    BOOST_TEST(bq::interop::tag(member(tree, "b")) == "bool"sv);
-    BOOST_TEST(bq::interop::tag(member(tree, "a")) == ""sv);
-    BOOST_TEST(bq::interop::tag(member(tree, "m")) == ""sv);
-    BOOST_TEST(bq::interop::tag(member(tree, "o")) == ""sv);
-    BOOST_TEST(bq::interop::tag(tree) == ""sv);
-
-    auto const scalar = bq::make_tree<Tree>({{bq::self, "x"}, {"$bq:a", "s"}, {"$bq:t", "!Ref"}});
-    BOOST_TEST(bq::interop::tag(scalar) == "!Ref"sv);
-    BOOST_TEST(bq::interop::tag(bq::make_tree<Tree>({{bq::self, "$bq:[!GetAtt]"}})) == "!GetAtt"sv);
-    BOOST_TEST(bq::interop::tag(bq::make_tree<Tree>({{bq::self, "$bq:[omap]&s"}})) == "omap"sv);
-    BOOST_TEST(bq::interop::tag(bq::make_tree<Tree>({{bq::self, "$bq:{}&base"}})) == ""sv);
-    BOOST_TEST(bq::interop::tag(bq::make_tree<Tree>({{bq::self, "$bq:[!<a]b&c>]&s"}})) ==
-               "!<a]b&c>"sv);
-    BOOST_TEST(bq::interop::tag(bq::make_tree<Tree>({{bq::self, "$bq:{set}"}, {"k", "v"}})) ==
-               "set"sv);
-    BOOST_TEST(bq::interop::tag(bq::make_tree<Tree>({{bq::self, "$bq:[x"}})) == ""sv);
-    BOOST_TEST(bq::interop::tag(bq::make_tree<Tree>({{bq::self, "$bq:t"}})) == ""sv);
+BOOST_AUTO_TEST_CASE_TEMPLATE(every_registered_attribute_counts_toward_a_scalar, Tree, documents) {
+    auto const tagged = bq::make_tree<Tree>({{bq::self, "0"}, {"$bq:x", "0"}});
+    auto const nested = bq::make_tree<Tree>(
+        {{bq::self, "1"}, {"$bq:t", "int"}, {"$bq:x", "55799"}, {"$bq:x", "1"}});
+    auto const unregistered = bq::make_tree<Tree>({{"$bq:y", "1"}});
+    BOOST_TEST((bq::interop::kind(tagged) == node_kind::scalar));
+    BOOST_TEST((bq::interop::kind(nested) == node_kind::scalar));
+    BOOST_TEST(bq::interop::qualifier(nested) == "int"sv);
+    BOOST_TEST((bq::interop::kind(unregistered) == node_kind::mapping));
 }
 
-BOOST_AUTO_TEST_CASE_TEMPLATE(is_null_needs_the_null_type_attribute, Tree, documents) {
-    auto const tree = interop_read<Tree>(R"({"n": null, "s": "null", "i": 0, "a": [], "o": {}})");
-    BOOST_TEST(bq::interop::is_null(member(tree, "n")));
-    BOOST_TEST(!bq::interop::is_null(member(tree, "s")));
-    BOOST_TEST(!bq::interop::is_null(member(tree, "i")));
-    BOOST_TEST(!bq::interop::is_null(member(tree, "a")));
-    BOOST_TEST(!bq::interop::is_null(member(tree, "o")));
-    BOOST_TEST(!bq::interop::is_null(tree));
-    BOOST_TEST(bq::interop::is_null(bq::make_tree<Tree>({{"$bq:t", "null"}, {"$bq:a", "n"}})));
-    BOOST_TEST(!bq::interop::is_null(bq::make_tree<Tree>({{bq::self, "$bq:{null}"}})));
-    BOOST_TEST(!bq::interop::is_null(bq::make_tree<Tree>({{"$$bq:t", "null"}})));
+BOOST_AUTO_TEST_CASE_TEMPLATE(qualifier_comes_from_the_type_attribute_or_the_descriptor, Tree,
+                              documents) {
+    auto const tree = interop_read<Tree>(
+        R"({"s": "text", "n": null, "i": 1, "b": true, "a": [1], "m": {"k": "v"}, "o": {}})");
+    BOOST_TEST(bq::interop::qualifier(member(tree, "s")) == ""sv);
+    BOOST_TEST(bq::interop::qualifier(member(tree, "n")) == "null"sv);
+    BOOST_TEST(bq::interop::qualifier(member(tree, "i")) == "num"sv);
+    BOOST_TEST(bq::interop::qualifier(member(tree, "b")) == "bool"sv);
+    BOOST_TEST(bq::interop::qualifier(member(tree, "a")) == ""sv);
+    BOOST_TEST(bq::interop::qualifier(member(tree, "m")) == ""sv);
+    BOOST_TEST(bq::interop::qualifier(member(tree, "o")) == ""sv);
+    BOOST_TEST(bq::interop::qualifier(tree) == ""sv);
+
+    auto const scalar = bq::make_tree<Tree>({{bq::self, "x"}, {"$bq:a", "s"}, {"$bq:t", "!Ref"}});
+    BOOST_TEST(bq::interop::qualifier(scalar) == "!Ref"sv);
+    BOOST_TEST(bq::interop::qualifier(bq::make_tree<Tree>({{bq::self, "$bq:[!GetAtt]"}})) ==
+               "!GetAtt"sv);
+    BOOST_TEST(bq::interop::qualifier(bq::make_tree<Tree>({{bq::self, "$bq:[omap]&s"}})) ==
+               "omap"sv);
+    BOOST_TEST(bq::interop::qualifier(bq::make_tree<Tree>({{bq::self, "$bq:{}&base"}})) == ""sv);
+    BOOST_TEST(bq::interop::qualifier(bq::make_tree<Tree>({{bq::self, "$bq:[!<a]b&c>]&s"}})) ==
+               "!<a]b&c>"sv);
+    BOOST_TEST(bq::interop::qualifier(bq::make_tree<Tree>({{bq::self, "$bq:{set}"}, {"k", "v"}})) ==
+               "set"sv);
+    BOOST_TEST(bq::interop::qualifier(bq::make_tree<Tree>({{bq::self, "$bq:[x"}})) == ""sv);
+    BOOST_TEST(bq::interop::qualifier(bq::make_tree<Tree>({{bq::self, "$bq:t"}})) == ""sv);
 }
 
 BOOST_AUTO_TEST_CASE(escaped_adds_one_dollar_to_reserved_spellings_only) {

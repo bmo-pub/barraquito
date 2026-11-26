@@ -41,9 +41,7 @@ struct null_builder {
     bool end_sequence() { return count(); }
     bool member_name(std::string_view name) { return count(name); }
     bool end_of_input() { return true; }
-    bool scalar(bq::detail::object_format::token_kind, std::string_view text) {
-        return count(text);
-    }
+    bool scalar(bq::detail::json::token_kind, std::string_view text) { return count(text); }
 
     bool count(std::string_view text = {}) {
         ++events;
@@ -253,7 +251,7 @@ void report(std::string_view file, std::size_t bytes, std::string_view measure, 
     std::fflush(stdout);
 }
 
-std::optional<std::string> load(char const* path) {
+std::optional<std::string> load(std::string const& path) {
     std::ifstream file(path, std::ios::binary);
     if (!file) {
         return std::nullopt;
@@ -275,8 +273,25 @@ bool is_measure(std::string_view name) {
 
 struct arguments {
     std::vector<std::string_view> measures;
-    std::vector<char const*> paths;
+    std::vector<std::string> paths;
 };
+
+std::optional<std::vector<std::string>> default_paths() {
+#ifdef BQ_CORPUS_JSON_BENCH_DATA
+    std::vector<std::string> paths;
+    for (auto const& entry : std::filesystem::directory_iterator(BQ_CORPUS_JSON_BENCH_DATA)) {
+        if (entry.path().extension() == ".json") {
+            paths.push_back(entry.path().string());
+        }
+    }
+    std::ranges::sort(paths);
+    return paths;
+#else
+    std::fprintf(stderr, "json_bench: no input files: pass paths, or get dep/json and rebuild "
+                         "(see dep/README.md)\n");
+    return std::nullopt;
+#endif
+}
 
 std::optional<arguments> parse_arguments(int argc, char** argv) {
     arguments parsed;
@@ -310,7 +325,15 @@ std::optional<arguments> parse_arguments(int argc, char** argv) {
     if (sinks) {
         parsed.measures.insert(parsed.measures.end(), sink_measures.begin(), sink_measures.end());
     }
-    parsed.paths.assign(argv + i, argv + argc);
+    if (i == argc) {
+        auto paths = default_paths();
+        if (!paths) {
+            return std::nullopt;
+        }
+        parsed.paths = std::move(*paths);
+    } else {
+        parsed.paths.assign(argv + i, argv + argc);
+    }
     return parsed;
 }
 
@@ -350,10 +373,10 @@ int main(int argc, char** argv) {
     std::printf("%-22s %9s  %-16s %8s %8s %6s\n", "file", "bytes", "measure", "bq", "boost",
                 "ratio");
     std::fflush(stdout);
-    for (char const* const path : parsed->paths) {
+    for (auto const& path : parsed->paths) {
         auto const loaded = load(path);
         if (!loaded) {
-            std::fprintf(stderr, "json_bench: cannot read %s\n", path);
+            std::fprintf(stderr, "json_bench: cannot read %s\n", path.c_str());
             return 1;
         }
         std::string const& text = *loaded;

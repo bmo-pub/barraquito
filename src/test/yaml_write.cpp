@@ -503,7 +503,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(every_sink_gets_the_same_text_and_the_same_sink_fu
         BOOST_TEST(result.has_value() == fits, "capacity " << capacity);
         if (!fits) {
             BOOST_TEST((result.error() ==
-                        bq::yaml::write_error{bq::yaml::write_errc::sink_full, capacity}),
+                        bq::yaml::write_error{{bq::yaml::write_errc::sink_full, capacity}}),
                        "capacity " << capacity);
         }
         BOOST_TEST(buffer ==

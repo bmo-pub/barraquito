@@ -3,7 +3,7 @@
 #include <cstddef>
 #include <string_view>
 
-namespace bq::detail::object_format {
+namespace bq::detail::format {
 
 inline constexpr std::string_view utf8_byte_order_mark = "\xEF\xBB\xBF";
 
@@ -68,4 +68,4 @@ constexpr bool is_text(std::string_view text) noexcept {
     return true;
 }
 
-} // namespace bq::detail::object_format
+} // namespace bq::detail::format

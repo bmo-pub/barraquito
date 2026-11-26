@@ -14,10 +14,14 @@ The input is Boost.JSON's 14 benchmark files (`bench/data/` in the Boost.JSON re
 `apache_builds.json`, `canada.json`, `citm_catalog.json`, `github_events.json`, `gsoc-2018.json`,
 `instruments.json`, `marine_ik.json`, `mesh.json`, `mesh.pretty.json`, `numbers.json`,
 `random.json`, `twitter.json`, `twitterescaped.json`, `update-center.json`). They are not part of
-this repository; pass their paths on the command line. A path that cannot be read stops the
-program with an error on stderr.
+this repository. With `dep/json` present ([dep/README.md](../dep/README.md), "Test corpora"), the
+build passes the folder `dep/json/bench/data` to the program, and `json_bench` with no file
+arguments runs all 14 files from it (sorted by name). Without `dep/json` and with no file
+arguments, the program stops with an error on stderr. A path that cannot be read stops the program
+with an error on stderr.
 
-For everyday profiling, use the core run on six files. Set `DATA` to the `bench/data` directory:
+For everyday profiling, use the core run on six files. Set `DATA` to the `bench/data` directory
+(`dep/json/bench/data`):
 
 ```sh
 ../bin/gcc-release/bench/json_bench $DATA/canada.json $DATA/numbers.json \
@@ -32,7 +36,7 @@ For everyday profiling, use the core run on six files. Set `DATA` to the `bench/
 For milestone reports, use the full run on all 14 files with the sink rows:
 
 ```sh
-../bin/gcc-release/bench/json_bench --sinks $DATA/*.json > ../bin/gcc-release/bench/json_bench.txt
+../bin/gcc-release/bench/json_bench --sinks > ../bin/gcc-release/bench/json_bench.txt
 ```
 
 Flags come before the files. An unknown flag or measure name stops the program with an error on
@@ -99,10 +103,14 @@ use Boost 1.83, MSVC uses Boost 1.92.
   through a back inserter, 0.36–0.42 into a span. Each string is scanned
   twice (text check, then escapes). The emitter copies runs of characters that need no escape in
   one step when the sink is sized or unbounded, and writes base64 with the eager
-  `bq::base_encode`. Strings longer than 256 bytes are written as `$b64`: 81% of the `gsoc-2018`
-  output is base64, and Barraquito writes 16% more bytes than Boost.JSON there (3.9 MB from a
-  3.3 MB input). Its `write span` went from 166 to 1122 MiB/s (GCC) and from 214 to 1213 MiB/s
-  (Clang) with the bulk runs; other string-heavy files gained 50–80% into a span.
+  `bq::base_encode`. Until 2026-11-26, strings longer than 256 bytes were written as `$b64`: 81%
+  of the `gsoc-2018` output was base64, and Barraquito wrote 16% more bytes than Boost.JSON there
+  (3.9 MB from a 3.3 MB input). Now the limit is 16 KiB (ADR 0034): 2 `$b64` objects (1041
+  base64 characters) are left, and the output (3.07 MB) is the size of Boost.JSON's. GCC `write`
+  stays at 0.58 (1063 MiB/s), `write span` 0.72: escaping text costs as much as base64 per input
+  byte. On the other five core files the write ratios did not change (core run, GCC).
+  `gsoc-2018` `write span` went from 166 to 1122 MiB/s (GCC) and from 214 to 1213 MiB/s (Clang)
+  with the bulk runs; other string-heavy files gained 50–80% into a span.
 - A back inserter into a container that can append a range (`append_range` or
   `insert(end, first, last)`, as `std::string` and `std::vector<char>`) collects characters in a
   4096-character buffer and appends them in one call (JSON ticket 11). Through it, `write`

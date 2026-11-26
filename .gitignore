@@ -2,3 +2,6 @@ bin
 build/*/
 build/.*
 .clang-format
+/dep/*
+!/dep/README.md
+!/dep/rapidyaml.cpp

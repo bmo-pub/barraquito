@@ -41,7 +41,7 @@ bool fails_at(std::string_view text, bq::json::read_errc errc, std::size_t offse
               std::size_t column, bq::json::read_options options = {}) {
     auto const result = read<Tree>(text, options);
     return !result.has_value() &&
-           result.error() == bq::json::read_error{errc, offset, line, column};
+           result.error() == bq::json::read_error{{errc, offset}, line, column};
 }
 
 inline constexpr auto syntax = bq::json::read_errc::syntax;

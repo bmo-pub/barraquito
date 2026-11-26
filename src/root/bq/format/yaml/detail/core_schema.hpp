@@ -1,6 +1,6 @@
 #pragma once
 
-#include <bq/format/detail/interop.hpp>
+#include <bq/format/yaml/detail/names.hpp>
 
 #include <algorithm>
 #include <array>
@@ -82,7 +82,7 @@ constexpr bool is_float(std::string_view token) noexcept {
 // The Interop type that the YAML 1.2.2 Core schema gives a plain scalar, or an empty name for a
 // string. An integer token reads as int, not float.
 constexpr std::string_view core_type(std::string_view token) noexcept {
-    namespace types = object_format::interop::types;
+    namespace types = names::types;
     constexpr std::array<std::string_view, 5> nulls = {"", "~", "null", "Null", "NULL"};
     constexpr std::array<std::string_view, 6> booleans = {"true",  "True",  "TRUE",
                                                           "false", "False", "FALSE"};

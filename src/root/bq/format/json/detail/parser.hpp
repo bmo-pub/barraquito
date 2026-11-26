@@ -1,6 +1,7 @@
 #pragma once
 
-#include <bq/format/detail/events.hpp>
+#include <bq/format/detail/limits.hpp>
+#include <bq/format/json/detail/token_kind.hpp>
 
 #include <algorithm>
 #include <array>
@@ -47,7 +48,7 @@ class parser {
 
 public:
     parser(I it, S end, Builder& builder, std::size_t max_depth)
-        : it_(std::move(it)), end_(std::move(end)), builder_(builder), max_depth_(max_depth) {
+        : it_(std::move(it)), end_(std::move(end)), builder_(builder), depth_(max_depth) {
         if constexpr (contiguous) {
             first_ = it_;
         }
@@ -64,8 +65,6 @@ public:
     parse_failure const& failure() const noexcept { return failure_; }
 
 private:
-    using token_kind = object_format::token_kind;
-
     bool at_end() const { return it_ == end_; }
 
     char peek() const { return *it_; }
@@ -280,16 +279,15 @@ private:
     }
 
     bool enter() {
-        if (max_depth_ != 0 && depth_ == max_depth_) {
+        if (!depth_.enter()) {
             return fail(parse_errc::depth_limit, token_);
         }
-        ++depth_;
         advance();
         return true;
     }
 
     bool leave(bool accepted) {
-        --depth_;
+        depth_.leave();
         advance();
         return event(accepted);
     }
@@ -733,8 +731,7 @@ private:
     std::size_t wide_size_ = 0;
     std::string_view pending_;
     position pending_at_;
-    std::size_t max_depth_;
-    std::size_t depth_ = 0;
+    format::depth_limit depth_;
     [[no_unique_address]] std::conditional_t<contiguous, char const*, std::nullptr_t> first_{};
     [[no_unique_address]] std::conditional_t<contiguous, std::nullptr_t, position> counted_{};
     position token_;

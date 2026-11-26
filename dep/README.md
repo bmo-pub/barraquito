@@ -41,3 +41,56 @@ flags. No CMake is needed. Code that uses YAML links this library.
 The build defines `RYML_USE_ASSERT=0` for the library and for every source file. With assertions
 on, 0.16.0 parses long single-line flow documents in quadratic time (issue #694). The fix (PR #695)
 is not in a release yet. When a release with the fix ships, upgrade to it and remove the define.
+
+## Test corpora
+
+Optional. Each Format's standing unit tests are self-contained; when a corpus below is present,
+the build also builds its corpus test and the bench apps use its files when given no paths. Without
+it, the build prints a note and skips that corpus test. Corpora are git clones pinned to the commit
+below; a full pass (with the Format spec's skip list) is required before a Format is delivered.
+
+SCons (the `CORPORA` table in `build/SConstruct`) passes the absolute path of each corpus folder it
+finds to the tests and bench apps as a string define:
+
+| Build detects | Define | Effect |
+|---|---|---|
+| `dep/json/bench/data` | `BQ_CORPUS_JSON_BENCH_DATA` | JSON bench-file round-trip test (`src/test/json_interop.cpp`); `json_bench` default input |
+| `dep/JSONTestSuite/test_parsing` | `BQ_CORPUS_JSON_TEST_SUITE` | JSONTestSuite corpus test (`src/test/json_corpus.cpp`) |
+| `dep/json5-tests` | `BQ_CORPUS_JSON5_TESTS` | json5-tests corpus test (`src/test/json_corpus.cpp`) |
+| `dep/yaml-test-suite` | `BQ_CORPUS_YAML_TEST_SUITE` | yaml-test-suite corpus test (`src/test/yaml_corpus.cpp`; needs rapidyaml) |
+
+| Folder | Source | License | Pinned | Used by |
+|---|---|---|---|---|
+| `dep/toml-test` | <https://github.com/toml-lang/toml-test> | MIT | `96fd088` (`main`, v2.2.0 + 19; 1.1 list: 218 valid, 502 invalid) | TOML tests (`tests/`, `tests/files-toml-1.1.0`) |
+| `dep/cbor-test-vectors` | <https://github.com/cbor-wg/cbor-test-vectors> | BSD-2-Clause | `7e84843` | CBOR tests (`tests/**/*.cbor`) |
+| `dep/msgpack-test-suite` | <https://github.com/kawanet/msgpack-test-suite> | MIT | `e04f6ed` | MessagePack tests (`dist/msgpack-test-suite.json`) |
+| `dep/JSONTestSuite` | <https://github.com/nst/JSONTestSuite> | MIT | `1ef36fa` | JSON tests (`test_parsing/{y,n,i}_*.json`) |
+| `dep/json5-tests` | <https://github.com/json5/json5-tests> | MIT | `ceb24d4` | JSON5 tests |
+| `dep/json` | <https://github.com/boostorg/json> | BSL-1.0 | `e93b106` (boost-1.93.0.beta1) | JSON round trip and bench (`bench/data/*.json`; 12 of 14 files are CRLF on a Windows checkout with `core.autocrlf=true`) |
+| `dep/yaml-test-suite` | <https://github.com/yaml/yaml-test-suite> | MIT | `6ad3d2c` (`data` branch, = tag `data-2022-01-17`) | YAML corpus test (`<ID>/in.yaml`, `in.json`, `error`) |
+| `dep/UnrealEngine` | Unreal Engine source, `Engine/Config/**/*.ini` only | Unreal Engine EULA | 5.8.0, CL 55116800 (`++UE5+Release-5.8`) | Unreal INI tests and bench |
+
+To get them:
+
+```sh
+git clone https://github.com/toml-lang/toml-test dep/toml-test && git -C dep/toml-test checkout 96fd088
+git clone https://github.com/cbor-wg/cbor-test-vectors dep/cbor-test-vectors && git -C dep/cbor-test-vectors checkout 7e84843
+git clone https://github.com/kawanet/msgpack-test-suite dep/msgpack-test-suite && git -C dep/msgpack-test-suite checkout e04f6ed
+git clone https://github.com/nst/JSONTestSuite dep/JSONTestSuite && git -C dep/JSONTestSuite checkout 1ef36fa
+git clone https://github.com/json5/json5-tests dep/json5-tests && git -C dep/json5-tests checkout ceb24d4
+git clone https://github.com/boostorg/json dep/json && git -C dep/json checkout e93b106
+git clone -c core.autocrlf=false https://github.com/yaml/yaml-test-suite dep/yaml-test-suite && git -C dep/yaml-test-suite checkout 6ad3d2c
+```
+
+`dep/UnrealEngine` needs an Epic Games account linked to GitHub; copy `Engine/Config` from an
+engine checkout into `dep/UnrealEngine/Engine/Config`.
+
+Notes:
+
+- toml-test: use `tests/files-toml-1.1.0`, not every file under `tests/`.
+- cbor-test-vectors: every `.edn` file has a `.cbor` twin, so the CBOR reader itself loads the
+  test files and no EDN parser is needed.
+- yaml-test-suite: the test reads the `data` branch (one folder per test ID, or per numbered
+  sub-case: `in.yaml`, `in.json`, `error`), not `main`'s `src/*.yaml`. Check it out with LF line
+  endings (`core.autocrlf=false`): line breaks in `in.yaml` are part of the scalars. The `name/`
+  and `tags/` index folders are ignored.

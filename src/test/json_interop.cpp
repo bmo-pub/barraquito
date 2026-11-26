@@ -1,5 +1,5 @@
 #include <bq/doc.hpp>
-#include <bq/format/detail/interop.hpp>
+#include <bq/format/detail/annotation.hpp>
 #include <bq/format/json/detail/text_check.hpp>
 #include <bq/format/json/read.hpp>
 #include <bq/format/json/write.hpp>
@@ -12,7 +12,6 @@
 #include <boost/test/unit_test.hpp>
 
 #include <algorithm>
-#include <cstdlib>
 #include <expected>
 #include <filesystem>
 #include <format>
@@ -93,9 +92,9 @@ template <class Tree>
 bool fails_with(Tree const& tree, bq::json::write_errc errc, void const* failing) {
     auto const result = interop_write(tree);
     BOOST_TEST_REQUIRE(!result.has_value());
-    BOOST_TEST((result.error().errc == errc));
+    BOOST_TEST((result.error().code == errc));
     BOOST_TEST(result.error().tree == failing);
-    return !result.has_value() && result.error().errc == errc && result.error().tree == failing;
+    return !result.has_value() && result.error().code == errc && result.error().tree == failing;
 }
 
 template <class Tree>
@@ -259,19 +258,19 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(the_reader_and_the_writer_agree_on_the_number_gram
         bool is_number;
     };
     for (auto const [token, is_number] : std::initializer_list<number_case>{
-             {"0", true},         {"7", true},         {"42", true},        {"+42", true},
-             {"-42", true},       {"-0", true},        {".5", true},        {"5.", true},
-             {"+.5", true},       {"-5.", true},       {"1.25", true},      {"1e5", true},
-             {"1E+5", true},      {"1e-5", true},      {".5e1", true},      {"5.e1", true},
-             {"0e0", true},       {"0x1F", true},      {"0X1f", true},      {"-0x1", true},
-             {"+0xA", true},      {"Infinity", true},  {"-Infinity", true}, {"+Infinity", true},
-             {"NaN", true},       {"-NaN", true},      {"+NaN", true},      {".", false},
-             {"+", false},        {"-", false},        {"1e", false},       {"1e+", false},
-             {"0x", false},       {"0x1.5", false},    {"0x1e+1", false},   {"01", false},
-             {"-01", false},      {"Inf", false},      {"nan", false},      {"infinity", false},
-             {"1..2", false},     {"--1", false},      {"+-1", false},      {"1_000", false},
-             {"1.2.3", false},    {"e5", false},       {".e5", false},      {"1e5.5", false},
-             {"0x-1", false},     {"x1", false},       {"++1", false},      {"NaNa", false},
+             {"0", true},      {"7", true},        {"42", true},        {"+42", true},
+             {"-42", true},    {"-0", true},       {".5", true},        {"5.", true},
+             {"+.5", true},    {"-5.", true},      {"1.25", true},      {"1e5", true},
+             {"1E+5", true},   {"1e-5", true},     {".5e1", true},      {"5.e1", true},
+             {"0e0", true},    {"0x1F", true},     {"0X1f", true},      {"-0x1", true},
+             {"+0xA", true},   {"Infinity", true}, {"-Infinity", true}, {"+Infinity", true},
+             {"NaN", true},    {"-NaN", true},     {"+NaN", true},      {".", false},
+             {"+", false},     {"-", false},       {"1e", false},       {"1e+", false},
+             {"0x", false},    {"0x1.5", false},   {"0x1e+1", false},   {"01", false},
+             {"-01", false},   {"Inf", false},     {"nan", false},      {"infinity", false},
+             {"1..2", false},  {"--1", false},     {"+-1", false},      {"1_000", false},
+             {"1.2.3", false}, {"e5", false},      {".e5", false},      {"1e5.5", false},
+             {"0x-1", false},  {"x1", false},      {"++1", false},      {"NaNa", false},
          }) {
         auto const read = interop_read<Tree>(token);
         bool const reads_as_number = read.has_value() && *read == number<Tree>(token);
@@ -304,15 +303,11 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(numbers_and_booleans_are_members, Tree, documents)
         {.indent = 2}));
 }
 
-BOOST_AUTO_TEST_CASE_TEMPLATE(integer_and_float_types_write_as_numbers, Tree, documents) {
-    auto const tree = bq::make_tree<Tree>({
-        {"a", {{bq::self, "42"}, {"$bq:t", "int"}}},
-        {"b", {{bq::self, "1.5"}, {"$bq:t", "float"}}},
-        {"c", {{bq::self, "0x1F"}, {"$bq:t", "int"}}},
-    });
-    auto const written = interop_write(tree);
-    BOOST_TEST_REQUIRE(written.has_value());
-    BOOST_TEST(*written == R"({"a":42,"b":1.5,"c":0x1F})");
+BOOST_AUTO_TEST_CASE_TEMPLATE(yaml_number_types_are_invalid, Tree, documents) {
+    for (auto const type : {"int"sv, "float"sv}) {
+        auto const tree = bq::make_tree<Tree>({{"a", {{bq::self, "42"}, {"$bq:t", type}}}});
+        BOOST_TEST(fails_with(tree, invalid_value, &first_child(tree)), type);
+    }
 }
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(a_null_type_writes_null_whatever_the_payload, Tree, documents) {
@@ -325,7 +320,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(a_null_type_writes_null_whatever_the_payload, Tree
     auto const unknown = bq::make_tree<Tree>({{"a", {{bq::self, "$bq:x"}, {"$bq:t", "null"}}}});
     auto const written = interop_write(unknown);
     BOOST_TEST_REQUIRE(!written.has_value());
-    BOOST_TEST((written.error().errc == bq::json::write_errc::invalid_value));
+    BOOST_TEST((written.error().code == bq::json::write_errc::invalid_value));
 }
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(a_read_number_converts_from_its_payload, Tree, documents) {
@@ -352,10 +347,8 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(a_typed_payload_must_match_its_type, Tree, documen
     for (auto const token :
          {""sv, "+"sv, "01"sv, "00"sv, "0x"sv, "."sv, "1e"sv, "1.2.3"sv, " 1"sv, "1 "sv, "inf"sv,
           "--1"sv, "0x1.5"sv, "1e1.5"sv, "true"sv, "Infinityx"sv, "nan"sv, ".inf"sv, "0o17"sv}) {
-        for (auto const type : {"num"sv, "int"sv, "float"sv}) {
-            auto const tree = bq::make_tree<Tree>({{"a", {{bq::self, token}, {"$bq:t", type}}}});
-            BOOST_TEST(fails_with(tree, invalid_value, &first_child(tree)), token << ' ' << type);
-        }
+        auto const tree = bq::make_tree<Tree>({{"a", {{bq::self, token}, {"$bq:t", "num"}}}});
+        BOOST_TEST(fails_with(tree, invalid_value, &first_child(tree)), token);
     }
     for (auto const token : {""sv, "1"sv, "True"sv, "yes"sv, "true "sv}) {
         auto const tree = bq::make_tree<Tree>({{"a", {{bq::self, token}, {"$bq:t", "bool"}}}});
@@ -398,9 +391,11 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(anchors_are_invalid, Tree, documents) {
     BOOST_TEST(fails_with(typed, invalid_value, &first_child(typed)));
     auto const string = bq::make_tree<Tree>({{"a", {{bq::self, "x"}, {"$bq:a", "p"}}}});
     BOOST_TEST(fails_with(string, invalid_value, &first_child(string)));
-    for (auto const marker : {"$bq:[]&s"sv, "$bq:{}&base"sv}) {
-        auto const leaf = bq::make_tree<Tree>({{"a", marker}});
-        BOOST_TEST(fails_with(leaf, invalid_value, &first_child(leaf)), marker);
+    auto const bad_name = bq::make_tree<Tree>({{"a", {{bq::self, "x"}, {"$bq:a", "a,b"}}}});
+    BOOST_TEST(fails_with(bad_name, invalid_value, &first_child(bad_name)));
+    for (auto const descriptor : {"$bq:[]&s"sv, "$bq:{}&base"sv}) {
+        auto const leaf = bq::make_tree<Tree>({{"a", descriptor}});
+        BOOST_TEST(fails_with(leaf, invalid_value, &first_child(leaf)), descriptor);
     }
     auto const sequence = bq::make_tree<Tree>({{bq::self, "$bq:[]&s"}, {bq::append(""sv), "x"}});
     BOOST_TEST(fails_with(sequence, invalid_value, &sequence));
@@ -409,10 +404,10 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(anchors_are_invalid, Tree, documents) {
 }
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(container_tags_are_invalid, Tree, documents) {
-    for (auto const marker : {"$bq:[!GetAtt]"sv, "$bq:{set}"sv, "$bq:[bin]"sv, "$bq:{!include}"sv,
-                              "$bq:[!<a]b&c>]"sv}) {
-        auto const leaf = bq::make_tree<Tree>({{"a", marker}});
-        BOOST_TEST(fails_with(leaf, invalid_value, &first_child(leaf)), marker);
+    for (auto const descriptor : {"$bq:[!GetAtt]"sv, "$bq:{set}"sv, "$bq:[bin]"sv,
+                                  "$bq:{!include}"sv, "$bq:[!<a]b&c>]"sv}) {
+        auto const leaf = bq::make_tree<Tree>({{"a", descriptor}});
+        BOOST_TEST(fails_with(leaf, invalid_value, &first_child(leaf)), descriptor);
     }
     auto const sequence =
         bq::make_tree<Tree>({{bq::self, "$bq:[!GetAtt]"}, {bq::append(""sv), "x"}});
@@ -432,14 +427,14 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(aliases_and_merge_keys_are_invalid, Tree, document
     BOOST_TEST(fails_with(anchored_alias, invalid_value, &anchored_alias));
 }
 
-BOOST_AUTO_TEST_CASE_TEMPLATE(a_marker_payload_with_attributes_is_invalid, Tree, documents) {
-    for (auto const marker : {"$bq:[]"sv, "$bq:{}"sv}) {
+BOOST_AUTO_TEST_CASE_TEMPLATE(a_descriptor_payload_with_attributes_is_invalid, Tree, documents) {
+    for (auto const descriptor : {"$bq:[]"sv, "$bq:{}"sv}) {
         for (auto const type : {"num"sv, "bool"sv, "str"sv}) {
-            auto const tree = bq::make_tree<Tree>({{bq::self, marker}, {"$bq:t", type}});
-            BOOST_TEST(fails_with(tree, invalid_value, &tree), marker << ' ' << type);
+            auto const tree = bq::make_tree<Tree>({{bq::self, descriptor}, {"$bq:t", type}});
+            BOOST_TEST(fails_with(tree, invalid_value, &tree), descriptor << ' ' << type);
         }
-        auto const anchored = bq::make_tree<Tree>({{bq::self, marker}, {"$bq:a", "x"}});
-        BOOST_TEST(fails_with(anchored, invalid_value, &anchored), marker);
+        auto const anchored = bq::make_tree<Tree>({{bq::self, descriptor}, {"$bq:a", "x"}});
+        BOOST_TEST(fails_with(anchored, invalid_value, &anchored), descriptor);
     }
 }
 
@@ -454,6 +449,18 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(an_attribute_on_a_container_is_invalid, Tree, docu
     BOOST_TEST(fails_with(sequence, invalid_value, &first_child(sequence)));
     auto const typed = bq::make_tree<Tree>({{bq::self, "1"}, {"$bq:t", "num"}, {"a", "x"}});
     BOOST_TEST(fails_with(typed, invalid_value, &typed));
+}
+
+BOOST_AUTO_TEST_CASE_TEMPLATE(an_extension_attribute_is_invalid, Tree, documents) {
+    auto const tagged = bq::make_tree<Tree>({{bq::self, "0"}, {"$bq:x", "0"}});
+    BOOST_TEST(fails_with(tagged, invalid_value, &first_child(tagged)));
+    auto const typed = bq::make_tree<Tree>({{bq::self, "1"}, {"$bq:t", "num"}, {"$bq:x", "1"}});
+    BOOST_TEST(fails_with(typed, invalid_value, &child(typed, "$bq:x")));
+}
+
+BOOST_AUTO_TEST_CASE_TEMPLATE(a_typed_value_key_is_invalid, Tree, documents) {
+    auto const tree = bq::make_tree<Tree>({{"a", "x"}, {"$bq:(int)1", "y"}});
+    BOOST_TEST(fails_with(tree, invalid_value, &child(tree, "$bq:(int)1")));
 }
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(attribute_children_alone_make_a_scalar, Tree, documents) {
@@ -477,7 +484,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(type_children_count_as_entries, Tree, documents) {
                                       {R"({"a":"x","b":true})"sv, 3uz}}) {
         auto const result = interop_read<Tree>(text, {.max_entries = limit});
         BOOST_TEST_REQUIRE(!result.has_value(), text);
-        BOOST_TEST((result.error().errc == bq::json::read_errc::entry_limit), text);
+        BOOST_TEST((result.error().code == bq::json::read_errc::entry_limit), text);
     }
 }
 
@@ -487,7 +494,8 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(null_is_the_token_with_a_null_type, Tree, document
     BOOST_TEST(reads_as(R"("null")", bq::make_tree<Tree>({{bq::self, "null"}})));
 }
 
-BOOST_AUTO_TEST_CASE_TEMPLATE(an_array_has_the_sequence_marker_and_empty_keys, Tree, documents) {
+BOOST_AUTO_TEST_CASE_TEMPLATE(an_array_has_the_sequence_descriptor_and_empty_keys, Tree,
+                              documents) {
     auto const tree = bq::make_tree<Tree>({
         {bq::self, "$bq:[]"},
         {bq::append(""sv), "x"},
@@ -502,7 +510,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(an_array_has_the_sequence_marker_and_empty_keys, T
                          {.indent = 2}));
 }
 
-BOOST_AUTO_TEST_CASE_TEMPLATE(empty_containers_are_marker_leaves, Tree, documents) {
+BOOST_AUTO_TEST_CASE_TEMPLATE(empty_containers_are_descriptor_leaves, Tree, documents) {
     auto const array = bq::make_tree<Tree>({{bq::self, "$bq:[]"}});
     auto const object = bq::make_tree<Tree>({{bq::self, "$bq:{}"}});
     BOOST_TEST(reads_as("[]", array));
@@ -520,7 +528,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(an_object_with_an_empty_name_stays_an_object, Tree
     BOOST_TEST(writes_as(tree, R"({"":1})"));
 }
 
-BOOST_AUTO_TEST_CASE_TEMPLATE(the_mapping_marker_is_accepted_on_an_object, Tree, documents) {
+BOOST_AUTO_TEST_CASE_TEMPLATE(the_mapping_descriptor_is_accepted_on_an_object, Tree, documents) {
     auto const tree = bq::make_tree<Tree>({{bq::self, "$bq:{}"}, {"a", "x"}});
     auto const written = interop_write(tree);
     BOOST_TEST_REQUIRE(written.has_value());
@@ -569,7 +577,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(array_elements_count_as_entries, Tree, documents) 
         if (limit > 1) {
             auto const result = interop_read<Tree>(text, {.max_entries = limit - 1});
             BOOST_TEST_REQUIRE(!result.has_value(), text);
-            BOOST_TEST((result.error().errc == bq::json::read_errc::entry_limit), text);
+            BOOST_TEST((result.error().code == bq::json::read_errc::entry_limit), text);
         }
     }
 }
@@ -580,33 +588,13 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(an_array_element_with_a_key_is_invalid, Tree, docu
     BOOST_TEST(fails_with(tree, invalid_value, &child(tree, "a")));
 }
 
-BOOST_AUTO_TEST_CASE(the_marker_grammar_reads_the_tag_to_the_last_closing_bracket) {
-    using bq::detail::object_format::interop::container_marker;
-    using bq::detail::object_format::interop::parse_marker;
-    constexpr auto sequence = bq::detail::object_format::interop::node_kind::sequence;
-    constexpr auto mapping = bq::detail::object_format::interop::node_kind::mapping;
-    BOOST_TEST((parse_marker("$bq:[]") == container_marker{sequence, "", ""}));
-    BOOST_TEST((parse_marker("$bq:{}") == container_marker{mapping, "", ""}));
-    BOOST_TEST((parse_marker("$bq:[!GetAtt]") == container_marker{sequence, "!GetAtt", ""}));
-    BOOST_TEST((parse_marker("$bq:[omap]&s") == container_marker{sequence, "omap", "s"}));
-    BOOST_TEST((parse_marker("$bq:{}&base") == container_marker{mapping, "", "base"}));
-    BOOST_TEST((parse_marker("$bq:[!<a]b&c>]&s") == container_marker{sequence, "!<a]b&c>", "s"}));
-    BOOST_TEST((parse_marker("$bq:{!<a}b>}") == container_marker{mapping, "!<a}b>", ""}));
-    BOOST_TEST((parse_marker("$bq:{x]}&a&b") == container_marker{mapping, "x]", "a&b"}));
-    BOOST_TEST((parse_marker("$bq:[[]]") == container_marker{sequence, "[]", ""}));
-    for (auto const text : {"$bq:"sv, "$bq:["sv, "$bq:{]"sv, "$bq:[}"sv, "$bq:[]x"sv, "$bq:[]&"sv,
-                            "$bq:x[]"sv, "$$bq:[]"sv, "[]"sv, ""sv, "$bq:*a"sv}) {
-        BOOST_TEST(!parse_marker(text).has_value(), text);
-    }
-}
-
-BOOST_AUTO_TEST_CASE_TEMPLATE(a_marker_that_does_not_parse_is_invalid, Tree, documents) {
-    for (auto const marker :
+BOOST_AUTO_TEST_CASE_TEMPLATE(a_descriptor_that_does_not_parse_is_invalid, Tree, documents) {
+    for (auto const descriptor :
          {"$bq:["sv, "$bq:{"sv, "$bq:[}"sv, "$bq:{]"sv, "$bq:[]x"sv, "$bq:{}&"sv, "$bq:[]a&b"sv}) {
-        auto const leaf = bq::make_tree<Tree>({{"a", marker}});
-        BOOST_TEST(fails_with(leaf, invalid_value, &first_child(leaf)), marker);
-        auto const parent = bq::make_tree<Tree>({{"a", {{bq::self, marker}, {"", "x"}}}});
-        BOOST_TEST(fails_with(parent, invalid_value, &first_child(parent)), marker);
+        auto const leaf = bq::make_tree<Tree>({{"a", descriptor}});
+        BOOST_TEST(fails_with(leaf, invalid_value, &first_child(leaf)), descriptor);
+        auto const parent = bq::make_tree<Tree>({{"a", {{bq::self, descriptor}, {"", "x"}}}});
+        BOOST_TEST(fails_with(parent, invalid_value, &first_child(parent)), descriptor);
     }
 }
 
@@ -640,7 +628,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(a_full_sink_fails_without_a_tree, Tree, documents)
     std::string buffer(4, '.');
     auto const result = bq::json::write(tree, std::span(buffer), interop);
     BOOST_TEST_REQUIRE(!result.has_value());
-    BOOST_TEST((result.error() == bq::json::write_error{bq::json::write_errc::sink_full, 4}));
+    BOOST_TEST((result.error() == bq::json::write_error{{bq::json::write_errc::sink_full, 4}}));
     BOOST_TEST(buffer == R"({"a")");
 }
 
@@ -670,17 +658,10 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(the_native_tag_is_the_same_as_no_tag, Tree, docume
     BOOST_TEST((bq::json::read<Tree>(tagged) == bq::json::read<Tree>(untagged)));
 }
 
-std::filesystem::path bench_data_directory() {
-    if (auto const* configured = std::getenv("BQ_JSON_BENCH_DATA")) {
-        return configured;
-    }
-    return std::filesystem::path(__FILE__).parent_path() / "../../../json/bench/data";
-}
-
+#ifdef BQ_CORPUS_JSON_BENCH_DATA
 std::vector<std::filesystem::path> bench_files() {
     std::vector<std::filesystem::path> files;
-    std::error_code error;
-    for (auto const& entry : std::filesystem::directory_iterator(bench_data_directory(), error)) {
+    for (auto const& entry : std::filesystem::directory_iterator(BQ_CORPUS_JSON_BENCH_DATA)) {
         if (entry.path().extension() == ".json") {
             files.push_back(entry.path());
         }
@@ -693,6 +674,7 @@ std::string contents(std::filesystem::path const& path) {
     std::ifstream in(path, std::ios::binary);
     return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
 }
+#endif
 
 bool is_identifier(std::string_view name) {
     auto const start = [](char c) {
@@ -703,7 +685,7 @@ bool is_identifier(std::string_view name) {
 }
 
 std::string_view written_text_of(std::string_view key_or_payload) {
-    return bq::detail::object_format::interop::reserved_dollars(key_or_payload) >= 2
+    return bq::detail::format::interop::reserved_dollars(key_or_payload) >= 2
                ? key_or_payload.substr(1)
                : key_or_payload;
 }
@@ -795,12 +777,10 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(the_json5_rendering_reads_as_the_same_document, Tr
 
 // Direct reads on bq::doc only: the files are large, and the other tests cover streamed input and
 // the other Tree types.
+#ifdef BQ_CORPUS_JSON_BENCH_DATA
 BOOST_AUTO_TEST_CASE(bench_files_and_their_json5_rendering_round_trip) {
     auto const files = bench_files();
-    if (files.empty()) {
-        BOOST_TEST_MESSAGE("no bench files in " << bench_data_directory() << ": skipped");
-        return;
-    }
+    BOOST_TEST_REQUIRE(files.size() == 14u);
     for (auto const& file : files) {
         auto const tree = bq::json::read(contents(file), interop);
         BOOST_TEST_REQUIRE(tree.has_value(), file);
@@ -810,6 +790,7 @@ BOOST_AUTO_TEST_CASE(bench_files_and_their_json5_rendering_round_trip) {
         BOOST_TEST((bq::json::read(json5_of(*tree), interop) == tree), file);
     }
 }
+#endif
 
 template <class Tree>
 std::string native_written(Tree const& tree) {

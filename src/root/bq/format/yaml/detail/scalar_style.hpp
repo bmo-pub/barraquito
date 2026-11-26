@@ -15,7 +15,7 @@ inline constexpr std::size_t max_plain_size = 128;
 inline constexpr std::size_t max_line_content_size = 120;
 inline constexpr std::size_t max_implicit_key_size = 1024;
 
-using object_format::is_text;
+using format::is_text;
 
 // One character of a double-quoted scalar: its size in the text and its escape, or an empty
 // escape when it is written raw.
@@ -47,7 +47,7 @@ constexpr quoted_character quoted_character_at(std::string_view text, std::size_
     default:
         break;
     }
-    auto const size = object_format::utf8_sequence_size(text, at);
+    auto const size = format::utf8_sequence_size(text, at);
     if (size == 3) {
         auto const sequence = text.substr(at, 3);
         if (sequence == "\xE2\x80\xA8") {
@@ -56,7 +56,7 @@ constexpr quoted_character quoted_character_at(std::string_view text, std::size_
         if (sequence == "\xE2\x80\xA9") {
             return {3, "\\P"};
         }
-        if (sequence == object_format::utf8_byte_order_mark) {
+        if (sequence == format::utf8_byte_order_mark) {
             return {3, "\\uFEFF"};
         }
         if (sequence == "\xEF\xBF\xBE") {

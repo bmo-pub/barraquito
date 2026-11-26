@@ -8,7 +8,7 @@
 #include <unordered_map>
 #include <vector>
 
-namespace bq::detail::object_format {
+namespace bq::detail::yaml {
 
 struct transparent_string_hash {
     using is_transparent = void;
@@ -20,9 +20,8 @@ struct transparent_string_hash {
 
 enum class anchor_lookup { found, unknown, recursive };
 
-// The closest preceding anchor of a name labels a node from now on. An alias may not refer to the
-// anchor of an open container (one of its ancestors). Every container start calls `open` and
-// every container end calls `close`, with or without a name.
+// Every container start calls `open` and every container end calls `close`, with or without a
+// name.
 class anchor_scope {
 public:
     void define(std::string_view name) {
@@ -84,4 +83,4 @@ private:
     std::size_t next_serial_ = 0;
 };
 
-} // namespace bq::detail::object_format
+} // namespace bq::detail::yaml

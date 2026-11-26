@@ -1,7 +1,6 @@
 #pragma once
 
 #include <bq/base_encoding.hpp>
-#include <bq/format/detail/events.hpp>
 #include <bq/format/detail/markers.hpp>
 #include <bq/format/yaml/detail/scalar_style.hpp>
 
@@ -16,8 +15,6 @@
 #include <vector>
 
 namespace bq::detail::yaml {
-
-using object_format::token_kind;
 
 inline constexpr std::size_t base64_line_size = 76;
 inline constexpr std::size_t base64_line_bytes = base64_line_size / 4 * 3;
@@ -74,7 +71,7 @@ public:
     }
 
     bool binary_name(std::span<std::byte const> data) {
-        constexpr auto prefix = object_format::markers::binary_key;
+        constexpr auto prefix = format::markers::binary_key;
         key_.assign(prefix);
         key_.resize(prefix.size() + base_encoded_size<base64>(data.size()));
         (void)base_encode<base64>(data, std::span(key_).subspan(prefix.size()));
@@ -93,7 +90,7 @@ public:
     }
 
     template <std::ranges::forward_range R>
-    bool scalar(token_kind, R&& text) {
+    bool scalar(R&& text) {
         std::string_view const value(text);
         return text_scalar({}, value, is_plain(value));
     }

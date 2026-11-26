@@ -1,4 +1,4 @@
-#include <bq/format/detail/anchor_scope.hpp>
+#include <bq/format/yaml/detail/anchor_scope.hpp>
 
 #include <boost/test/unit_test.hpp>
 
@@ -6,8 +6,8 @@
 
 namespace {
 
-using bq::detail::object_format::anchor_lookup;
-using bq::detail::object_format::anchor_scope;
+using bq::detail::yaml::anchor_lookup;
+using bq::detail::yaml::anchor_scope;
 
 } // namespace
 

@@ -44,7 +44,7 @@ Tree const& element(Tree const& tree, std::size_t index) {
 
 BOOST_AUTO_TEST_SUITE(yaml_interop_queries)
 
-BOOST_AUTO_TEST_CASE_TEMPLATE(anchor_comes_from_the_anchor_attribute_or_the_marker, Tree,
+BOOST_AUTO_TEST_CASE_TEMPLATE(anchor_comes_from_the_anchor_attribute_or_the_descriptor, Tree,
                               documents) {
     auto const tree = interop_read<Tree>("s: &s x\n"
                                          "t: &t !Ref y\n"
@@ -80,18 +80,18 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(queries_on_tagged_and_anchored_nodes, Tree, docume
                                          "- *a\n");
     BOOST_TEST((bq::interop::kind(tree) == node_kind::sequence));
     BOOST_TEST((bq::interop::kind(element(tree, 0)) == node_kind::scalar));
-    BOOST_TEST(bq::interop::tag(element(tree, 0)) == "!Ref"sv);
+    BOOST_TEST(bq::interop::qualifier(element(tree, 0)) == "!Ref"sv);
     BOOST_TEST(bq::yaml::anchor(element(tree, 0)) == "a"sv);
-    BOOST_TEST(bq::interop::is_null(element(tree, 1)));
+    BOOST_TEST(bq::interop::qualifier(element(tree, 1)) == "null"sv);
     BOOST_TEST((bq::interop::kind(element(tree, 2)) == node_kind::mapping));
-    BOOST_TEST(bq::interop::tag(element(tree, 2)) == "set"sv);
+    BOOST_TEST(bq::interop::qualifier(element(tree, 2)) == "set"sv);
     BOOST_TEST(bq::yaml::anchor(element(tree, 2)) == "b"sv);
     BOOST_TEST((bq::interop::kind(element(tree, 3)) == node_kind::sequence));
-    BOOST_TEST(bq::interop::tag(element(tree, 3)) == "!GetAtt"sv);
-    BOOST_TEST(bq::interop::is_null(element(tree, 4)));
+    BOOST_TEST(bq::interop::qualifier(element(tree, 3)) == "!GetAtt"sv);
+    BOOST_TEST(bq::interop::qualifier(element(tree, 4)) == "null"sv);
     BOOST_TEST(bq::yaml::anchor(element(tree, 4)) == "c"sv);
     BOOST_TEST((bq::interop::kind(element(tree, 5)) == node_kind::scalar));
-    BOOST_TEST(bq::interop::tag(element(tree, 5)) == ""sv);
+    BOOST_TEST(bq::interop::qualifier(element(tree, 5)) == ""sv);
     BOOST_TEST(bq::yaml::alias(element(tree, 5)) == "a"sv);
 }
 

@@ -49,6 +49,47 @@ else:
           'skipping the YAML library, tests and bench')
 
 
+
+class Corpus:
+    def __init__(self, folder, define, user, sources=()):
+        self.folder = folder
+        self.define = define
+        self.user = user
+        self.sources = sources
+        self.path = None
+
+
+# A corpus is present when its folder exists. The define holds the folder's absolute path as a
+# string literal (forward slashes). Test sources listed in `sources` build only with the corpus.
+CORPORA = (
+    Corpus('json/bench/data', 'BQ_CORPUS_JSON_BENCH_DATA',
+           'the JSON bench-file round-trip test and json_bench defaults'),
+    Corpus('JSONTestSuite/test_parsing', 'BQ_CORPUS_JSON_TEST_SUITE',
+           'the JSONTestSuite corpus test'),
+    Corpus('json5-tests', 'BQ_CORPUS_JSON5_TESTS', 'the json5-tests corpus test'),
+    Corpus('yaml-test-suite', 'BQ_CORPUS_YAML_TEST_SUITE', 'the yaml-test-suite corpus test',
+           sources=('yaml_corpus.cpp',)),
+)
+
+
+def find_corpora():
+    for corpus in CORPORA:
+        folder = project.Dir('dep').Dir(corpus.folder).abspath
+        if os.path.isdir(folder):
+            corpus.path = folder.replace(os.sep, '/')
+            print(f'barraquito: corpus dep/{corpus.folder} found')
+        else:
+            print(f'barraquito: note: dep/{corpus.folder} not found; skipping {corpus.user}')
+
+
+find_corpora()
+corpus_defines = [(corpus.define, f'\\"{corpus.path}\\"') for corpus in CORPORA if corpus.path]
+
+
+def without_missing_corpora(sources):
+    missing = {name for corpus in CORPORA if not corpus.path for name in corpus.sources}
+    return [source for source in sources if source.name not in missing]
+
 def gnu_environment(compiler, tools, libcxx=False):
     env = Environment(variables=vars, tools=tools, CXX=compiler, LINK=compiler,
                       ENV={'PATH': os.environ.get('PATH', '')})
@@ -103,7 +144,7 @@ VariantDir(objects, project.Dir('src'), duplicate=False)
 
 
 def is_yaml_source(source):
-    return source.name.startswith('yaml')
+    return source.name.startswith('yaml') or 'yaml' in source.path.split(os.sep)
 
 
 def without_missing_yaml(sources):
@@ -117,23 +158,35 @@ if rapidyaml_path:
     rapidyaml_library = env.StaticLibrary(project.Dir(f'bin/{config}/lib').File('rapidyaml').abspath,
                                           dep_objects.File('rapidyaml.cpp'))
     env.Alias('rapidyaml', rapidyaml_library)
-    yaml_libs = rapidyaml_library
+    yaml_libs = list(rapidyaml_library)
 
-test_sources = without_missing_yaml(objects.glob('test/*.cpp'))
+library_sources = []
+for directory, _, files in sorted(os.walk(source_root.abspath)):
+    relative = os.path.relpath(directory, project.Dir('src').abspath)
+    library_sources += [objects.Dir(relative).File(name) for name in sorted(files)
+                        if name.endswith('.cpp')]
+library = env.StaticLibrary(project.Dir(f'bin/{config}/lib').File('barraquito').abspath,
+                            without_missing_yaml(library_sources))
+env.Alias('library', library)
+
+test_sources = without_missing_corpora(without_missing_yaml(objects.glob('test/*.cpp')))
 test_binary = project.Dir(f'bin/{config}/test').File('barraquito_test' + env['PROGSUFFIX'])
-test_program = env.Program(test_binary, test_sources, LIBS=yaml_libs)
+test_env = env.Clone()
+test_env.Append(CPPDEFINES=corpus_defines)
+test_program = test_env.Program(test_binary, test_sources, LIBS=[library] + yaml_libs)
 
 run_tests = env.Alias('test', test_program, f'"{test_program[0].abspath}"')
 AlwaysBuild(run_tests)
 
 bench_env = env.Clone()
+bench_env.Append(CPPDEFINES=corpus_defines)
 if toolchain == 'msvc':
     bench_env.Append(LINKFLAGS=['setargv.obj'])
 bench_dir = project.Dir(f'bin/{config}/bench')
 bench_programs = []
 for bench_source in without_missing_yaml(objects.glob('bench/*.cpp')):
     bench_name = os.path.splitext(bench_source.name)[0]
-    bench_libs = yaml_libs if is_yaml_source(bench_source) else []
+    bench_libs = [library] + (yaml_libs if is_yaml_source(bench_source) else [])
     bench_program = bench_env.Program(bench_dir.File(bench_name + env['PROGSUFFIX']), bench_source,
                                       LIBS=bench_libs)
     env.Alias(bench_name, bench_program)

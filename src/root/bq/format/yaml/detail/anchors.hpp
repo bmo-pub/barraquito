@@ -1,6 +1,7 @@
 #pragma once
 
-#include <bq/format/detail/events.hpp>
+#include <bq/format/detail/document.hpp>
+#include <bq/format/detail/node_kind.hpp>
 
 #include <algorithm>
 #include <cstddef>
@@ -13,10 +14,8 @@
 
 namespace bq::detail::yaml {
 
-using object_format::node_kind;
+using bq::interop::node_kind;
 
-// What a node can be as the value of a merge key: a mapping without a Payload, a sequence of
-// such mappings, or neither.
 enum class merge_key_source_kind { none, mapping, sequence };
 
 struct tree_size {
@@ -28,8 +27,7 @@ struct every_key_is_a_level {
     constexpr bool operator()(std::string_view) const noexcept { return true; }
 };
 
-// Entries below `tree`, and the levels of Children under it (0 for a leaf). Children whose Key
-// fails `is_level` count as Entries but add no level.
+// Children whose Key fails `is_level` count as Entries but add no level.
 template <class Tree, class IsLevel = every_key_is_a_level>
 tree_size size_of(Tree const& tree, IsLevel is_level = {}) {
     tree_size size;
@@ -64,8 +62,7 @@ struct anchored {
     tree_size size;
 };
 
-// Anchor name → an owned copy of the node as built. A redefined anchor replaces the entry. Names
-// are views that stay valid while the parse runs (into the text or the handler's anchor scope).
+// Names are views that stay valid while the parse runs (into the text or the anchor scope).
 template <class Tree>
 class anchor_table {
 public:
@@ -98,10 +95,8 @@ struct merge_key_source {
     Tree const* mapping;
 };
 
-// Merge keys (Dereferencing rule 4): rebuilds the Children of `mapping` once, with the Entries of
-// each source mapping at its position among the Keys written in `mapping`. A written Key wins
-// over a merged one; between merged Entries, the first wins. `sources` are in input order.
-// `moved(from, to)` is called for each written Entry's value, which gets a new address.
+// Dereferencing rule 4: a written Key wins over a merged one; between merged Entries, the first
+// wins. `moved(from, to)` is called for each written Entry's value, which gets a new address.
 template <class Tree, class Moved = ignore_moves>
 void apply_merge_keys(Tree& mapping, std::span<merge_key_source<Tree> const> sources,
                       Moved moved = {}) {

@@ -1,12 +1,13 @@
 #pragma once
 
 #include <bq/doc.hpp>
-#include <bq/format/detail/builder.hpp>
-#include <bq/format/detail/interop_builder.hpp>
+#include <bq/format/detail/array_text.hpp>
 #include <bq/format/detail/text_check.hpp>
 #include <bq/format/profile.hpp>
+#include <bq/format/yaml/error.hpp>
 #include <bq/format/yaml/detail/handler.hpp>
-#include <bq/format/yaml/detail/native_policy.hpp>
+#include <bq/format/yaml/detail/interop_builder.hpp>
+#include <bq/format/yaml/detail/native_builder.hpp>
 
 #include <ryml_all.hpp>
 
@@ -29,28 +30,6 @@ struct read_options {
     std::size_t max_entries = 0;
 };
 
-enum class read_errc {
-    syntax,
-    unexpected_end,
-    depth_limit,
-    entry_limit,
-    multiple_documents,
-    unsupported_key,
-    unsupported_encoding,
-    unknown_anchor,
-    recursive_alias,
-    invalid_merge
-};
-
-struct read_error {
-    read_errc errc;
-    std::size_t offset;
-    std::size_t line;
-    std::size_t column;
-
-    friend constexpr bool operator==(read_error const&, read_error const&) noexcept = default;
-};
-
 } // namespace bq::yaml
 
 namespace bq::detail::yaml {
@@ -66,7 +45,7 @@ inline bq::yaml::read_error error_at(std::string_view input, bq::yaml::read_errc
     offset = std::min(offset, input.size());
     std::string_view const before = input.substr(0, offset);
     auto const last_line_feed = before.rfind('\n');
-    return {errc, offset, 1 + static_cast<std::size_t>(std::ranges::count(before, '\n')),
+    return {{errc, offset}, 1 + static_cast<std::size_t>(std::ranges::count(before, '\n')),
             last_line_feed == std::string_view::npos ? offset + 1 : offset - last_line_feed};
 }
 
@@ -96,10 +75,10 @@ inline bq::yaml::read_errc read_errc_of(handler_errc errc) noexcept {
 enum class binary_reading { raw, filtered };
 
 template <class Tree>
-object_format::builder<Tree, native_policy<Tree>> builder_for(bq::format::native_t);
+native_builder<Tree> builder_for(bq::format::native_t);
 
 template <class Tree>
-object_format::interop_builder<Tree> builder_for(bq::format::interop_t);
+interop_builder<Tree> builder_for(bq::format::interop_t);
 
 // rapidyaml v0.16.0 has no setter for the options of a live `ParseEngine`: `options()` returns a
 // const reference to the engine's own `m_options` member, which is not const, so writing through
@@ -149,9 +128,8 @@ auto read(std::string_view input, bq::yaml::read_options const& options, Tree ro
     if (starts_with_wide_bom(input)) {
         return std::unexpected(error_at(input, read_errc::unsupported_encoding, 0));
     }
-    std::size_t const skipped = input.starts_with(object_format::utf8_byte_order_mark)
-                                    ? object_format::utf8_byte_order_mark.size()
-                                    : 0;
+    std::size_t const skipped =
+        input.starts_with(format::utf8_byte_order_mark) ? format::utf8_byte_order_mark.size() : 0;
     if (auto const error = parse<Profile>(input, skipped, options, root, binary_reading::raw)) {
         return std::unexpected(*error);
     }
@@ -164,11 +142,10 @@ concept text_input = std::ranges::contiguous_range<I> && std::ranges::sized_rang
 
 template <text_input I>
 std::string_view text_of(I const& input) noexcept {
-    char const* const first = std::ranges::data(input);
     if constexpr (std::is_bounded_array_v<I>) {
-        return {first, std::ranges::find(input, '\0')};
+        return format::array_text(input);
     } else {
-        return {first, std::ranges::size(input)};
+        return {std::ranges::data(input), std::ranges::size(input)};
     }
 }
 
@@ -177,47 +154,47 @@ std::string_view text_of(I const& input) noexcept {
 namespace bq::yaml {
 
 template <class Tree = bq::doc, bq::detail::yaml::text_input I>
-    requires bq::detail::object_format::document<Tree>
+    requires bq::detail::format::document<Tree>
 auto read(I const& input, read_options const& options = {}) -> std::expected<Tree, read_error> {
     return bq::detail::yaml::read(bq::detail::yaml::text_of(input), options, Tree());
 }
 
 template <class Tree = bq::doc, bq::detail::yaml::text_input I, class Allocator>
-    requires bq::detail::object_format::document<Tree> && std::uses_allocator_v<Tree, Allocator>
+    requires bq::detail::format::document<Tree> && std::uses_allocator_v<Tree, Allocator>
 auto read(I const& input, read_options const& options, Allocator const& allocator)
     -> std::expected<Tree, read_error> {
     return bq::detail::yaml::read(bq::detail::yaml::text_of(input), options, Tree(allocator));
 }
 
 template <class Tree = bq::doc, bq::detail::yaml::text_input I, class Allocator>
-    requires bq::detail::object_format::document<Tree> && std::uses_allocator_v<Tree, Allocator>
+    requires bq::detail::format::document<Tree> && std::uses_allocator_v<Tree, Allocator>
 auto read(I const& input, Allocator const& allocator) -> std::expected<Tree, read_error> {
     return bq::detail::yaml::read(bq::detail::yaml::text_of(input), {}, Tree(allocator));
 }
 
 template <class Tree = bq::doc, bq::detail::yaml::text_input I>
-    requires bq::detail::object_format::document<Tree>
+    requires bq::detail::format::document<Tree>
 auto read(I const& input, bq::format::native_t, read_options const& options = {})
     -> std::expected<Tree, read_error> {
     return read<Tree>(input, options);
 }
 
 template <class Tree = bq::doc, bq::detail::yaml::text_input I, class Allocator>
-    requires bq::detail::object_format::document<Tree> && std::uses_allocator_v<Tree, Allocator>
+    requires bq::detail::format::document<Tree> && std::uses_allocator_v<Tree, Allocator>
 auto read(I const& input, bq::format::native_t, read_options const& options,
           Allocator const& allocator) -> std::expected<Tree, read_error> {
     return read<Tree>(input, options, allocator);
 }
 
 template <class Tree = bq::doc, bq::detail::yaml::text_input I, class Allocator>
-    requires bq::detail::object_format::document<Tree> && std::uses_allocator_v<Tree, Allocator>
+    requires bq::detail::format::document<Tree> && std::uses_allocator_v<Tree, Allocator>
 auto read(I const& input, bq::format::native_t, Allocator const& allocator)
     -> std::expected<Tree, read_error> {
     return read<Tree>(input, allocator);
 }
 
 template <class Tree = bq::doc, bq::detail::yaml::text_input I>
-    requires bq::detail::object_format::document<Tree>
+    requires bq::detail::format::document<Tree>
 auto read(I const& input, bq::format::interop_t, read_options const& options = {})
     -> std::expected<Tree, read_error> {
     return bq::detail::yaml::read<bq::format::interop_t>(bq::detail::yaml::text_of(input), options,
@@ -225,7 +202,7 @@ auto read(I const& input, bq::format::interop_t, read_options const& options = {
 }
 
 template <class Tree = bq::doc, bq::detail::yaml::text_input I, class Allocator>
-    requires bq::detail::object_format::document<Tree> && std::uses_allocator_v<Tree, Allocator>
+    requires bq::detail::format::document<Tree> && std::uses_allocator_v<Tree, Allocator>
 auto read(I const& input, bq::format::interop_t, read_options const& options,
           Allocator const& allocator) -> std::expected<Tree, read_error> {
     return bq::detail::yaml::read<bq::format::interop_t>(bq::detail::yaml::text_of(input), options,
@@ -233,7 +210,7 @@ auto read(I const& input, bq::format::interop_t, read_options const& options,
 }
 
 template <class Tree = bq::doc, bq::detail::yaml::text_input I, class Allocator>
-    requires bq::detail::object_format::document<Tree> && std::uses_allocator_v<Tree, Allocator>
+    requires bq::detail::format::document<Tree> && std::uses_allocator_v<Tree, Allocator>
 auto read(I const& input, bq::format::interop_t, Allocator const& allocator)
     -> std::expected<Tree, read_error> {
     return bq::detail::yaml::read<bq::format::interop_t>(bq::detail::yaml::text_of(input), {},

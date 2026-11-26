@@ -62,13 +62,12 @@ Copies, moves and lifetime follow `bq::tree`.
 YAML references in reserved `$bq:` spellings. Query them without parsing those spellings:
 
 ```cpp
-#include <bq/format/interop.hpp>        // bq::interop::kind, tag, is_null, escaped, unescaped
+#include <bq/format/interop.hpp>        // bq::interop::kind, qualifier, escaped, unescaped
 #include <bq/format/yaml/interop.hpp>   // bq::yaml::anchor, alias
 
 auto doc = bq::yaml::read(text, bq::format::interop).value();
 bq::interop::kind(node);          // node_kind::scalar, sequence or mapping (Classification)
-bq::interop::tag(node);           // "int", "!Ref", "set", …; empty when none
-bq::interop::is_null(node);       // the scalar's type is null
+bq::interop::qualifier(node);     // "int", "!Ref", "set", …; empty when none
 bq::yaml::anchor(node);           // the anchor name; empty when none
 bq::yaml::alias(node);            // the anchor name of a value alias; empty when not an alias
 bq::yaml::alias(key);             // the same for a Key alias
@@ -90,7 +89,7 @@ doc.put(bq::single(bq::interop::escaped(untrusted_key)), bq::interop::escaped(un
 ### Terminology
 
 The serialized form that a Document is read from or written to is called *input* or *text*,
-never "document" (ADR 0010).
+never "document" (ADR 0009).
 
 ## Associative Tree
 

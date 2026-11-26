@@ -1,12 +1,14 @@
 #pragma once
 
 #include <bq/base_encoding.hpp>
-#include <bq/format/detail/anchor_scope.hpp>
-#include <bq/format/detail/events.hpp>
-#include <bq/format/detail/interop.hpp>
+#include <bq/format/detail/annotation.hpp>
+#include <bq/format/detail/document.hpp>
+#include <bq/format/detail/node_kind.hpp>
 #include <bq/format/profile.hpp>
+#include <bq/format/yaml/detail/anchor_scope.hpp>
 #include <bq/format/yaml/detail/anchors.hpp>
 #include <bq/format/yaml/detail/core_schema.hpp>
+#include <bq/format/yaml/detail/names.hpp>
 
 #include <ryml_all.hpp>
 
@@ -80,16 +82,15 @@ inline bool is_merge_key(std::string_view text, bool plain, std::string_view tag
     if (tag.empty()) {
         return plain && text == "<<";
     }
-    return tag == object_format::interop::tag_names::merge_key;
+    return tag == names::types::merge;
 }
 
 inline bool is_binary_tag(std::string_view tag) noexcept {
-    return tag == object_format::interop::tag_names::binary;
+    return tag == names::types::binary;
 }
 
 inline bool is_container_core_tag(std::string_view tag) noexcept {
-    namespace tag_names = object_format::interop::tag_names;
-    return tag == tag_names::sequence || tag == tag_names::mapping;
+    return tag == names::types::sequence || tag == names::types::mapping;
 }
 
 // A container tag as stored in a marker: `!!seq` and `!!map` are no tag.
@@ -117,14 +118,12 @@ struct handler_state : c4::yml::ParserState {
     c4::yml::type_bits node_bits;
 };
 
-// The Interop type of a scalar value with its tag name: plain untagged scalars by the Core
-// schema, quoted untagged scalars and `!!str` as strings, any other tag by its name.
 inline std::string_view interop_type(std::string_view text, bool plain,
                                      std::string_view tag) noexcept {
     if (tag.empty()) {
         return plain ? core_type(text) : std::string_view();
     }
-    if (tag == object_format::interop::types::string || is_container_core_tag(tag)) {
+    if (tag == names::types::string || is_container_core_tag(tag)) {
         return {};
     }
     return tag;
@@ -372,7 +371,7 @@ private:
             return uri_tag_name(expanded);
         }
         if (tag.starts_with("!!")) {
-            return tag.substr(2);
+            return core_tag_name(tag.substr(2));
         }
         if (c4::yml::is_custom_tag(raw)) {
             fail_at(handler_errc::syntax, offset_of(raw));
@@ -382,13 +381,23 @@ private:
 
     std::string_view uri_tag_name(std::string_view uri) {
         if (uri.starts_with(core_tag_prefix)) {
-            return uri.substr(core_tag_prefix.size());
+            return core_tag_name(uri.substr(core_tag_prefix.size()));
         }
         if (uri.starts_with('!')) {
             return uri;
         }
+        return verbatim_tag({}, uri);
+    }
+
+    // A yaml.org name is bare only when it is in the type repository (ADR 0030).
+    std::string_view core_tag_name(std::string_view name) {
+        return names::is_repository_name(name) ? name : verbatim_tag(core_tag_prefix, name);
+    }
+
+    std::string_view verbatim_tag(std::string_view prefix, std::string_view rest) {
         auto& verbatim = stored_tags_.emplace_back("!<");
-        verbatim += uri;
+        verbatim += prefix;
+        verbatim += rest;
         verbatim += '>';
         return verbatim;
     }
@@ -454,7 +463,7 @@ private:
                 fail_at(handler_errc::invalid_merge, parent.merge_key_offset);
             }
             parent.expects_merge_key_value = false;
-            builder_.set_aside_tag(kind);
+            builder_.merge_source(kind);
         }
     }
 
@@ -537,7 +546,7 @@ private:
 
     void key_alias(std::string_view name, std::size_t at) {
         if constexpr (is_interop) {
-            reference_name_.assign(object_format::interop::alias_prefix);
+            reference_name_.assign(format::interop::alias_prefix);
             reference_name_ += name;
             reserved_name(reference_name_, at);
         } else {
@@ -545,7 +554,7 @@ private:
             if (target.kind != node_kind::scalar) {
                 fail_at(handler_errc::unsupported_key, at);
             }
-            if (!builder_.member_name(object_format::payload_text(target.copy.payload()))) {
+            if (!builder_.member_name(format::payload_text(target.copy.payload()))) {
                 fail_at(handler_errc::entry_limit, at);
             }
         }
@@ -556,7 +565,7 @@ private:
         if (exceeds_depth(depth_, target.size.height, max_depth_)) {
             fail_at(handler_errc::depth_limit, limit_offset(at));
         }
-        if (!builder_.inject(target.copy, target.kind)) {
+        if (!builder_.alias(target.copy, target.kind, target.size.entries)) {
             fail_at(handler_errc::entry_limit, limit_offset(at));
         }
         value_finished(target.merge_key_kind);
@@ -564,11 +573,11 @@ private:
 
     std::string_view preceding_anchor(std::string_view name, std::size_t at) const {
         switch (anchors_.resolve(name)) {
-        case object_format::anchor_lookup::found:
+        case anchor_lookup::found:
             return name;
-        case object_format::anchor_lookup::unknown:
+        case anchor_lookup::unknown:
             fail_at(handler_errc::unknown_anchor, at);
-        case object_format::anchor_lookup::recursive:
+        case anchor_lookup::recursive:
             fail_at(handler_errc::recursive_alias, at);
         }
         return name;
@@ -583,7 +592,7 @@ private:
     void member_name(std::string_view name, bool plain, std::string_view tag, std::size_t at) {
         if (is_merge_key(name, plain, tag)) {
             if constexpr (is_interop) {
-                reserved_name(object_format::interop::merge_key, at);
+                reserved_name(names::merge_key, at);
             } else {
                 auto& mapping = levels_.back();
                 mapping.expects_merge_key_value = true;
@@ -591,7 +600,7 @@ private:
                 if (!mapping.first_merge_key_offset) {
                     mapping.first_merge_key_offset = at;
                 }
-                (void)builder_.set_aside_member(name);
+                builder_.merge_key(name);
             }
             return;
         }
@@ -666,9 +675,9 @@ private:
                 pending_.reset();
                 return;
             }
-            auto const* const scalar =
-                pending.binary_size ? builder_.bytes(*pending.binary_size, decode)
-                                    : builder_.scalar(object_format::token_kind::string, text);
+            auto const* const scalar = pending.binary_size
+                                           ? builder_.bytes(*pending.binary_size, decode)
+                                           : builder_.scalar(text);
             if (!scalar) {
                 fail_at(handler_errc::entry_limit, limit_offset(pending.offset));
             }
@@ -712,7 +721,7 @@ private:
     std::string_view value_tag_;
     std::optional<std::size_t> value_anchor_offset_;
     std::string_view value_anchor_;
-    object_format::anchor_scope anchors_;
+    anchor_scope anchors_;
     std::conditional_t<is_interop, no_anchor_table, anchor_table<tree_type>> anchored_;
     std::vector<level> levels_;
     std::string reference_name_;

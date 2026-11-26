@@ -157,9 +157,9 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(a_b64_name_is_a_binary_key, Tree, documents) {
                         bq::make_tree<Tree>({{"\xFF", "1"}, {"\xFF\x41", "2"}})));
     BOOST_TEST(reads_as(R"({"$b64:AQ":{"$b64:Ag":""},"$b64:JA":"$"})",
                         bq::make_tree<Tree>({{"\x01", {{"\x02"}}}, {"$", "$"}})));
-    BOOST_TEST(reads_as(R"({"$b64:AQ":"1","$b64:AQ":"2"})",
-                        bq::make_tree<Tree>(
-                            {{bq::append("\x01"sv), "1"}, {bq::append("\x01"sv), "2"}})));
+    BOOST_TEST(
+        reads_as(R"({"$b64:AQ":"1","$b64:AQ":"2"})",
+                 bq::make_tree<Tree>({{bq::append("\x01"sv), "1"}, {bq::append("\x01"sv), "2"}})));
 }
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(a_b64_name_that_does_not_fit_is_a_key, Tree, documents) {
@@ -172,20 +172,19 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(a_b64_name_that_does_not_fit_is_a_key, Tree, docum
 }
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(items_are_entries_with_the_same_key, Tree, documents) {
-    BOOST_TEST(reads_as(R"({"$key":"item","$items":["1","2"]})",
-                        bq::make_tree<Tree>({{bq::append("item"sv), "1"},
-                                             {bq::append("item"sv), "2"}})));
-    BOOST_TEST(reads_as(R"({"$":"p","$items":["1","2"]})",
-                        bq::make_tree<Tree>({{bq::self, "p"},
-                                             {bq::append(""sv), "1"},
-                                             {bq::append(""sv), "2"}})));
-    BOOST_TEST(reads_as(R"({"$key":{"$b64":"/0E"},"$items":["1","2"]})",
-                        bq::make_tree<Tree>({{bq::append("\xFF\x41"sv), "1"},
-                                             {bq::append("\xFF\x41"sv), "2"}})));
+    BOOST_TEST(
+        reads_as(R"({"$key":"item","$items":["1","2"]})",
+                 bq::make_tree<Tree>({{bq::append("item"sv), "1"}, {bq::append("item"sv), "2"}})));
     BOOST_TEST(reads_as(
-        R"({"a":{"$key":"x","$items":["1","2"]},"b":"3"})",
-        bq::make_tree<Tree>(
-            {{"a", {{bq::append("x"sv), "1"}, {bq::append("x"sv), "2"}}}, {"b", "3"}})));
+        R"({"$":"p","$items":["1","2"]})",
+        bq::make_tree<Tree>({{bq::self, "p"}, {bq::append(""sv), "1"}, {bq::append(""sv), "2"}})));
+    BOOST_TEST(reads_as(
+        R"({"$key":{"$b64":"/0E"},"$items":["1","2"]})",
+        bq::make_tree<Tree>({{bq::append("\xFF\x41"sv), "1"}, {bq::append("\xFF\x41"sv), "2"}})));
+    BOOST_TEST(
+        reads_as(R"({"a":{"$key":"x","$items":["1","2"]},"b":"3"})",
+                 bq::make_tree<Tree>(
+                     {{"a", {{bq::append("x"sv), "1"}, {bq::append("x"sv), "2"}}}, {"b", "3"}})));
     BOOST_TEST(reads_as(R"({"$key":"$x","$items":[{"y":"1"},"","3"]})",
                         bq::make_tree<Tree>({{bq::append("$x"sv), {{"y", "1"}}},
                                              {bq::append("$x"sv)},
@@ -204,38 +203,39 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(items_members_may_come_in_any_order, Tree, documen
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(items_that_do_not_fit_are_keys, Tree, documents) {
     BOOST_TEST(reads_as(R"({"$items":"1"})", bq::make_tree<Tree>({{"$items", "1"}})));
-    BOOST_TEST(reads_as(R"({"$items":{"a":"1"}})",
-                        bq::make_tree<Tree>({{"$items", {{"a", "1"}}}})));
+    BOOST_TEST(
+        reads_as(R"({"$items":{"a":"1"}})", bq::make_tree<Tree>({{"$items", {{"a", "1"}}}})));
     BOOST_TEST(reads_as(R"({"$items":["1"],"x":"2"})",
                         bq::make_tree<Tree>({{"$items", {{bq::append(""sv), "1"}}}, {"x", "2"}})));
     BOOST_TEST(reads_as(R"({"$key":"k"})", bq::make_tree<Tree>({{"$key", "k"}})));
-    BOOST_TEST(reads_as(R"({"$key":42,"$items":["1"]})",
-                        bq::make_tree<Tree>({{"$key", "42"}, {"$items", {{bq::append(""sv), "1"}}}})));
-    BOOST_TEST(reads_as(
-        R"({"$key":"k","$key":"l","$items":["1"]})",
-        bq::make_tree<Tree>({{bq::append("$key"sv), "k"},
-                             {bq::append("$key"sv), "l"},
-                             {"$items", {{bq::append(""sv), "1"}}}})));
-    BOOST_TEST(reads_as(R"({"$items":["1"],"$items":["2"]})",
-                        bq::make_tree<Tree>({{bq::append("$items"sv), {{bq::append(""sv), "1"}}},
-                                             {bq::append("$items"sv), {{bq::append(""sv), "2"}}}})));
+    BOOST_TEST(
+        reads_as(R"({"$key":42,"$items":["1"]})",
+                 bq::make_tree<Tree>({{"$key", "42"}, {"$items", {{bq::append(""sv), "1"}}}})));
+    BOOST_TEST(reads_as(R"({"$key":"k","$key":"l","$items":["1"]})",
+                        bq::make_tree<Tree>({{bq::append("$key"sv), "k"},
+                                             {bq::append("$key"sv), "l"},
+                                             {"$items", {{bq::append(""sv), "1"}}}})));
+    BOOST_TEST(
+        reads_as(R"({"$items":["1"],"$items":["2"]})",
+                 bq::make_tree<Tree>({{bq::append("$items"sv), {{bq::append(""sv), "1"}}},
+                                      {bq::append("$items"sv), {{bq::append(""sv), "2"}}}})));
     BOOST_TEST(reads_as(R"({"$":null,"$items":["1"]})",
                         bq::make_tree<Tree>({{"$"}, {"$items", {{bq::append(""sv), "1"}}}})));
     BOOST_TEST(reads_as(R"({"$$items":["1"]})",
                         bq::make_tree<Tree>({{"$items", {{bq::append(""sv), "1"}}}})));
-    BOOST_TEST(reads_as(R"({"$key":"k","$items":["1"],"$b64":"/w"})",
-                        bq::make_tree<Tree>({{"$key", "k"},
-                                             {"$items", {{bq::append(""sv), "1"}}},
-                                             {"$b64", "/w"}})));
+    BOOST_TEST(
+        reads_as(R"({"$key":"k","$items":["1"],"$b64":"/w"})",
+                 bq::make_tree<Tree>(
+                     {{"$key", "k"}, {"$items", {{bq::append(""sv), "1"}}}, {"$b64", "/w"}})));
 }
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(pairs_are_entries_in_order, Tree, documents) {
-    BOOST_TEST(reads_as(R"({"$pairs":[{"a":"1"},{"b":"2"},{"a":"3"}]})",
-                        bq::make_tree<Tree>({
-                            {bq::append("a"sv), "1"},
-                            {"b", "2"},
-                            {bq::append("a"sv), "3"},
-                        })));
+    BOOST_TEST(
+        reads_as(R"({"$pairs":[{"a":"1"},{"b":"2"},{"a":"3"}]})", bq::make_tree<Tree>({
+                                                                      {bq::append("a"sv), "1"},
+                                                                      {"b", "2"},
+                                                                      {bq::append("a"sv), "3"},
+                                                                  })));
     BOOST_TEST(reads_as(R"({"$pairs":[{"$$x":"1"},{"$b64:/g":"2"},{"$$x":"3"}],"$":"p"})",
                         bq::make_tree<Tree>({
                             {bq::self, "p"},
@@ -259,29 +259,29 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(pairs_that_do_not_fit_are_keys, Tree, documents) {
         return bq::make_tree<Tree>({{key, value}});
     };
     BOOST_TEST(reads_as(R"({"$pairs":"1"})", bq::make_tree<Tree>({{"$pairs", "1"}})));
-    BOOST_TEST(reads_as(R"({"$pairs":{"a":"1"}})",
-                        bq::make_tree<Tree>({{"$pairs", {{"a", "1"}}}})));
-    BOOST_TEST(reads_as(R"({"$pairs":[{"a":"1"},"2"]})",
-                        bq::make_tree<Tree>({{"$pairs", {{bq::append(""sv), pair("a", "1")},
-                                                         {bq::append(""sv), "2"}}}})));
+    BOOST_TEST(
+        reads_as(R"({"$pairs":{"a":"1"}})", bq::make_tree<Tree>({{"$pairs", {{"a", "1"}}}})));
+    BOOST_TEST(
+        reads_as(R"({"$pairs":[{"a":"1"},"2"]})",
+                 bq::make_tree<Tree>(
+                     {{"$pairs", {{bq::append(""sv), pair("a", "1")}, {bq::append(""sv), "2"}}}})));
     BOOST_TEST(reads_as(
         R"({"$pairs":[{"a":"1","b":"2"}]})",
         bq::make_tree<Tree>({{"$pairs", {{bq::append(""sv), {{"a", "1"}, {"b", "2"}}}}}})));
-    BOOST_TEST(reads_as(R"({"$pairs":[{}]})",
-                        bq::make_tree<Tree>({{"$pairs", {{bq::append(""sv)}}}})));
+    BOOST_TEST(
+        reads_as(R"({"$pairs":[{}]})", bq::make_tree<Tree>({{"$pairs", {{bq::append(""sv)}}}})));
     BOOST_TEST(reads_as(R"({"$pairs":[{"$":"p"}]})",
                         bq::make_tree<Tree>({{"$pairs", {{bq::append(""sv), "p"}}}})));
     BOOST_TEST(reads_as(R"({"$pairs":[{"$b64":"/w"}]})",
                         bq::make_tree<Tree>({{"$pairs", {{bq::append(""sv), "\xFF"}}}})));
+    BOOST_TEST(reads_as(R"({"$pairs":[{"$key":"k","$items":["1"]}]})",
+                        bq::make_tree<Tree>({{"$pairs", {{bq::append(""sv), pair("k", "1")}}}})));
     BOOST_TEST(reads_as(
-        R"({"$pairs":[{"$key":"k","$items":["1"]}]})",
-        bq::make_tree<Tree>({{"$pairs", {{bq::append(""sv), pair("k", "1")}}}})));
-    BOOST_TEST(reads_as(R"({"$pairs":[{"a":"1"}],"x":"2"})",
-                        bq::make_tree<Tree>({{"$pairs", {{bq::append(""sv), pair("a", "1")}}},
-                                             {"x", "2"}})));
-    BOOST_TEST(reads_as(R"({"$pairs":[{"a":"1"}],"$key":"k"})",
-                        bq::make_tree<Tree>({{"$pairs", {{bq::append(""sv), pair("a", "1")}}},
-                                             {"$key", "k"}})));
+        R"({"$pairs":[{"a":"1"}],"x":"2"})",
+        bq::make_tree<Tree>({{"$pairs", {{bq::append(""sv), pair("a", "1")}}}, {"x", "2"}})));
+    BOOST_TEST(reads_as(
+        R"({"$pairs":[{"a":"1"}],"$key":"k"})",
+        bq::make_tree<Tree>({{"$pairs", {{bq::append(""sv), pair("a", "1")}}}, {"$key", "k"}})));
     BOOST_TEST(reads_as(
         R"({"$pairs":[{"a":"1"}],"$pairs":[{"b":"2"}]})",
         bq::make_tree<Tree>({{bq::append("$pairs"sv), {{bq::append(""sv), pair("a", "1")}}},
@@ -327,8 +327,8 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(every_spec_example_writes_and_reads_back, Tree, do
 BOOST_AUTO_TEST_CASE_TEMPLATE(env_and_tree_are_ordinary_keys, Tree, documents) {
     BOOST_TEST(reads_as(R"({"$env":{"$key":{"$b64":"/w"},"$tree":"v"}})",
                         bq::make_tree<Tree>({{"$env", {{"$key", "\xFF"}, {"$tree", "v"}}}})));
-    BOOST_TEST(reads_as(R"({"$env":{"$key":"k"}})",
-                        bq::make_tree<Tree>({{"$env", {{"$key", "k"}}}})));
+    BOOST_TEST(
+        reads_as(R"({"$env":{"$key":"k"}})", bq::make_tree<Tree>({{"$env", {{"$key", "k"}}}})));
     BOOST_TEST(reads_as(R"({"$key":"k","$tree":"v"})",
                         bq::make_tree<Tree>({{"$key", "k"}, {"$tree", "v"}})));
 }
@@ -497,15 +497,25 @@ BOOST_AUTO_TEST_CASE(any_tree_with_string_keys_and_byte_payloads_can_be_read_and
     BOOST_TEST(written == text);
 }
 
+BOOST_AUTO_TEST_CASE(a_character_array_loses_only_a_trailing_nul) {
+    BOOST_TEST((bq::json::read("{}") == bq::make_doc({})));
+
+    char const inner_nul[] = "{\"a\":\"b\0c\"}";
+    BOOST_TEST((bq::json::read(inner_nul) == bq::make_doc({{"a", std::string_view("b\0c", 3)}})));
+
+    char const unterminated[] = {'1', '2'};
+    BOOST_TEST((bq::json::read(unterminated) == bq::make_doc({{bq::self, "12"}})));
+
+    char const padded[16] = "{\"a\":\"b\"}\0 x";
+    BOOST_TEST(!bq::json::read(padded).has_value());
+}
+
 BOOST_AUTO_TEST_CASE(input_can_be_a_string_a_character_array_or_a_stream) {
     auto const expected = bq::make_doc({{"a", "b"}});
     std::string const text = R"({"a":"b"})";
     BOOST_TEST((bq::json::read(text) == expected));
     BOOST_TEST((bq::json::read(std::string(text)) == expected));
     BOOST_TEST((bq::json::read(R"({"a":"b"})") == expected));
-
-    char const padded[16] = "{\"a\":\"b\"}\0 x";
-    BOOST_TEST((bq::json::read(padded) == expected));
 
     std::istringstream stream(text);
     BOOST_TEST(
@@ -535,9 +545,11 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(text_only_documents_survive_a_round_trip, Tree, do
 }
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(binary_payloads_and_keys_survive_a_round_trip, Tree, documents) {
-    auto const long_text = std::string(257, 'a');
+    auto const longest_text = std::string(16384, 'a');
+    auto const long_text = longest_text + 'a';
     auto const original = bq::make_tree<Tree>({
         {"leaf", "\x00\x01\xFF"sv},
+        {"longest", std::string_view(longest_text)},
         {"long", std::string_view(long_text)},
         {"controls", "a\x01\x7F"},
         {"del", "\x7F"},

@@ -153,7 +153,8 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(an_alias_refers_to_the_closest_preceding_anchor, T
                                })));
 }
 
-BOOST_AUTO_TEST_CASE_TEMPLATE(tags_and_types_stay_and_markers_lose_their_anchors, Tree, documents) {
+BOOST_AUTO_TEST_CASE_TEMPLATE(tags_and_types_stay_and_descriptors_lose_their_anchors, Tree,
+                              documents) {
     BOOST_TEST(dereferences_to(
         "a: &s !!omap [&p !Ref x]\nb: &i !include {c: d}\ne: *s\nf: *i\ng: &n\nh: *n\n"
         "i: &e []\nj: !!binary &b aGk=\nk: *b\n",
@@ -170,7 +171,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(tags_and_types_stay_and_markers_lose_their_anchors
         })));
 }
 
-BOOST_AUTO_TEST_CASE_TEMPLATE(empty_mappings_keep_a_marker_after_anchors_and_merges, Tree,
+BOOST_AUTO_TEST_CASE_TEMPLATE(empty_mappings_keep_a_descriptor_after_anchors_and_merges, Tree,
                               documents) {
     BOOST_TEST(
         dereferences_to("a: &base {}\nb: !include &t {}\nc: {<<: *base}\nd: !x {<<: *base}\ne: *t\n"

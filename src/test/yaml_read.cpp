@@ -47,9 +47,9 @@ bool fails_at(std::string_view text, errc expected, std::size_t offset, std::siz
         return false;
     }
     auto const& error = result.error();
-    BOOST_TEST_MESSAGE("error " << static_cast<int>(error.errc) << " at " << error.offset << " "
+    BOOST_TEST_MESSAGE("error " << error.code.message() << " at " << error.offset << " "
                                 << error.line << ":" << error.column);
-    return error == bq::yaml::read_error{expected, offset, line, column};
+    return error == bq::yaml::read_error{{expected, offset}, line, column};
 }
 
 template <class Tree>
@@ -241,6 +241,11 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(a_value_alias_is_a_copy_of_its_anchored_node, Tree
     BOOST_TEST(
         reads_as("a: &x {$b64: aGk}\nb: *x\n", bq::make_tree<Tree>({{"a", "hi"}, {"b", "hi"}})));
     BOOST_TEST(reads_as("a: &x\nb: *x\n", bq::make_tree<Tree>({{"a"}, {"b"}})));
+}
+
+BOOST_AUTO_TEST_CASE_TEMPLATE(an_alias_as_a_marker_value_is_read_as_a_key, Tree, documents) {
+    BOOST_TEST(reads_as("a: &x AAEC\nb: {$b64: *x}\n",
+                        bq::make_tree<Tree>({{"a", "AAEC"}, {"b", {{"$b64", "AAEC"}}}})));
 }
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(an_alias_refers_to_the_closest_preceding_anchor, Tree, documents) {
@@ -462,7 +467,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(an_alias_bomb_is_stopped_by_the_entry_limit, Tree,
     }
     auto const result = bq::yaml::read<Tree>(text, {.max_entries = 100000});
     BOOST_TEST_REQUIRE(!result.has_value());
-    BOOST_TEST((result.error().errc == errc::entry_limit));
+    BOOST_TEST((result.error().code == errc::entry_limit));
     BOOST_TEST(text.substr(result.error().offset, 3) == "*d,");
 }
 
@@ -524,6 +529,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(a_binary_key_is_its_decoded_bytes, Tree, documents
     BOOST_TEST(
         reads_as("[!!binary JA: v]", bq::make_tree<Tree>({{bq::append(""sv), {{"$", "v"}}}})));
     BOOST_TEST(reads_as("!!binary JA: p\nk: v\n", bq::make_tree<Tree>({{"$", "p"}, {"k", "v"}})));
+    BOOST_TEST(reads_as("!!binary JCR4: w\n", bq::make_tree<Tree>({{"$$x", "w"}})));
 }
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(binary_that_is_not_base64_is_text_without_the_tag, Tree, documents) {
@@ -569,6 +575,27 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(markers_are_fitted_as_in_json, Tree, documents) {
                                                                    })));
     BOOST_TEST(reads_as("$$x: 1\n\"$$\": 2\n", bq::make_tree<Tree>({{"$x", "1"}, {"$", "2"}})));
     BOOST_TEST(reads_as("$: [a]\n", bq::make_tree<Tree>({{"$", {{bq::append(""sv), "a"}}}})));
+}
+
+BOOST_AUTO_TEST_CASE_TEMPLATE(merges_inside_marker_values_leave_the_markers_fitted, Tree,
+                              documents) {
+    BOOST_TEST(reads_as("$key: k\n$items: [{<<: {a: 1}, b: 2}, {c: 3, $: p}]\n$: q\n",
+                        bq::make_tree<Tree>({
+                            {bq::self, "q"},
+                            {bq::append("k"sv), {{"a", "1"}, {"b", "2"}}},
+                            {bq::append("k"sv), {{bq::self, "p"}, {"c", "3"}}},
+                        })));
+}
+
+BOOST_AUTO_TEST_CASE_TEMPLATE(an_alias_as_a_marker_value_is_fitted_like_its_written_node, Tree,
+                              documents) {
+    BOOST_TEST(reads_as(
+        "l: &l p\nm: &m {k: v}\nx: {$: *l, a: *m, s: [*l]}\n",
+        bq::make_tree<Tree>({
+            {"l", "p"},
+            {"m", {{"k", "v"}}},
+            {"x", {{bq::self, "p"}, {"a", {{"k", "v"}}}, {"s", {{bq::append(""sv), "p"}}}}},
+        })));
 }
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(a_utf8_byte_order_mark_is_skipped_and_counted_in_positions, Tree,
@@ -640,6 +667,10 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(reaching_the_entry_limit_is_an_error, Tree, docume
     BOOST_TEST(fails_at<Tree>("- a\n- 'b'\n", errc::entry_limit, 7, 2, 4, {.max_entries = 2}));
     BOOST_TEST(fails_at<Tree>("a: 1\nb: 2\n", errc::entry_limit, 5, 2, 1, {.max_entries = 2}));
     BOOST_TEST(fails_at<Tree>("[a: b]", errc::entry_limit, 1, 1, 2, {.max_entries = 2}));
+    BOOST_TEST(
+        fails_at<Tree>("[a, !!binary aGk]", errc::entry_limit, 13, 1, 14, {.max_entries = 2}));
+    BOOST_TEST(
+        fails_at<Tree>("{!!binary /w: v}", errc::entry_limit, 10, 1, 11, {.max_entries = 1}));
     BOOST_TEST(reads_as("a", bq::make_tree<Tree>({{bq::self, "a"}}), {.max_entries = 1}));
 }
 
@@ -796,9 +827,16 @@ BOOST_AUTO_TEST_CASE(input_can_be_a_string_a_character_array_or_a_byte_vector) {
     BOOST_TEST((bq::yaml::read("a: b") == expected));
     BOOST_TEST((bq::yaml::read(std::vector<char>(text.begin(), text.end())) == expected));
     BOOST_TEST((bq::yaml::read(text, bq::format::native) == expected));
+}
+
+BOOST_AUTO_TEST_CASE(a_character_array_loses_only_a_trailing_nul) {
+    BOOST_TEST((bq::yaml::read("a: b") == bq::make_doc({{"a", "b"}})));
+
+    char const unterminated[] = {'a', ':', ' ', 'b'};
+    BOOST_TEST((bq::yaml::read(unterminated) == bq::make_doc({{"a", "b"}})));
 
     char const padded[16] = "a: b\0 x: [";
-    BOOST_TEST((bq::yaml::read(padded) == expected));
+    BOOST_TEST(!bq::yaml::read(padded).has_value());
 }
 
 BOOST_AUTO_TEST_CASE(the_input_is_left_unchanged) {

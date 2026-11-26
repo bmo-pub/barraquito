@@ -1,0 +1,45 @@
+#pragma once
+
+#include <cstddef>
+
+namespace bq::detail::format {
+
+class depth_limit {
+public:
+    explicit constexpr depth_limit(std::size_t max_depth) noexcept : max_depth_(max_depth) {}
+
+    constexpr bool enter() noexcept {
+        if (max_depth_ != 0 && depth_ == max_depth_) {
+            return false;
+        }
+        ++depth_;
+        return true;
+    }
+
+    constexpr void leave() noexcept { --depth_; }
+
+    constexpr std::size_t depth() const noexcept { return depth_; }
+
+private:
+    std::size_t max_depth_;
+    std::size_t depth_ = 0;
+};
+
+class entry_limit {
+public:
+    explicit constexpr entry_limit(std::size_t max_entries) noexcept : max_entries_(max_entries) {}
+
+    constexpr bool count(std::size_t count = 1) noexcept {
+        if (max_entries_ != 0 && max_entries_ - entries_ < count) {
+            return false;
+        }
+        entries_ += count;
+        return true;
+    }
+
+private:
+    std::size_t max_entries_;
+    std::size_t entries_ = 1;
+};
+
+} // namespace bq::detail::format

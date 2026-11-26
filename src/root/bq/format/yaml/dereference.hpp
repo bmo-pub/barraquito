@@ -1,10 +1,12 @@
 #pragma once
 
-#include <bq/format/detail/anchor_scope.hpp>
-#include <bq/format/detail/events.hpp>
-#include <bq/format/detail/interop.hpp>
+#include <bq/format/detail/annotation.hpp>
+#include <bq/format/detail/annotation_write.hpp>
+#include <bq/format/detail/document.hpp>
 #include <bq/format/interop.hpp>
+#include <bq/format/yaml/detail/anchor_scope.hpp>
 #include <bq/format/yaml/detail/anchors.hpp>
+#include <bq/format/yaml/detail/names.hpp>
 #include <bq/format/yaml/interop.hpp>
 #include <bq/ordered_multimap.hpp>
 
@@ -62,17 +64,17 @@ inline constexpr bool is_ordered_multimap<
     true;
 
 template <class Tree>
-concept dereferenceable = object_format::document<Tree> &&
+concept dereferenceable = format::document<Tree> &&
                           is_ordered_multimap<typename std::remove_cvref_t<Tree>::children_type>;
 
 namespace dereferencing {
 
-namespace interop = object_format::interop;
-using object_format::payload_text;
+namespace annotation = format::interop;
+using format::payload_text;
 
 struct is_level {
     constexpr bool operator()(std::string_view key) const noexcept {
-        return !interop::is_attribute_key(key);
+        return !annotation::attribute_of(key).has_value();
     }
 };
 
@@ -86,8 +88,7 @@ void assign(Tree& tree, std::string_view text) {
     tree.payload().assign_range(std::as_bytes(std::span(text)));
 }
 
-// Dereferencing rules 1–7, in place on one Document. Anchors point into the Document or into
-// the side store, which holds inline merge values removed from it.
+// The side store holds inline merge values removed from the Document; anchors point into both.
 template <class Tree>
 class dereferencer {
 public:
@@ -137,11 +138,11 @@ private:
 
     target& resolve(std::string_view name, std::string_view key, Tree const& node) {
         switch (scope_.resolve(name)) {
-        case object_format::anchor_lookup::found:
+        case anchor_lookup::found:
             break;
-        case object_format::anchor_lookup::unknown:
+        case anchor_lookup::unknown:
             fail(errc::unknown_anchor, key, node);
-        case object_format::anchor_lookup::recursive:
+        case anchor_lookup::recursive:
             fail(errc::recursive_alias, key, node);
         }
         return anchors_.find(name)->second;
@@ -180,13 +181,12 @@ private:
         }
     }
 
-    // A value alias: a leaf `$bq:*name`. An empty name gives `unknown_anchor`.
     static std::optional<std::string_view> alias_of(Tree const& node) {
         auto const payload = payload_text(node.payload());
-        if (!std::ranges::empty(node.children()) || !interop::is_alias(payload)) {
+        if (!std::ranges::empty(node.children()) || !annotation::is_alias(payload)) {
             return std::nullopt;
         }
-        return interop::alias_name(payload);
+        return annotation::alias_name(payload);
     }
 
     void value(std::string_view key, Tree& node, std::size_t depth) {
@@ -214,7 +214,7 @@ private:
         }
         auto& children = node.children();
         for (auto it = children.begin(); it != children.end();) {
-            if (std::string_view(it->first) == interop::anchor_key) {
+            if (std::string_view(it->first) == annotation::anchor_key) {
                 it = children.erase(it);
             } else {
                 count(1, it->first, it->second);
@@ -232,8 +232,8 @@ private:
         std::optional<std::string> tag;
         std::optional<std::string> anchor;
         auto const payload = payload_text(node.payload());
-        if (payload.empty() || interop::parse_marker(payload)) {
-            tag.emplace(bq::interop::tag(node));
+        if (payload.empty() || annotation::parse_descriptor(payload)) {
+            tag.emplace(bq::interop::qualifier(node));
         }
         auto const name = bq::yaml::anchor(node);
         scope_.open(name);
@@ -249,20 +249,20 @@ private:
         }
         (void)scope_.close();
         if (tag) {
-            set_marker(node, kind, *tag);
+            set_descriptor(node, kind, *tag);
         }
         if (anchor) {
             define(*anchor, node);
         }
     }
 
-    void set_marker(Tree& node, node_kind kind, std::string_view tag) {
+    void set_descriptor(Tree& node, node_kind kind, std::string_view tag) {
         if (kind == node_kind::mapping && tag.empty() && !std::ranges::empty(node.children())) {
             node.payload().clear();
             return;
         }
-        interop::format_marker(marker_, kind, tag);
-        assign(node, marker_);
+        annotation::format_descriptor(annotation_, kind, tag);
+        assign(node, annotation_);
     }
 
     void mapping(Tree& node, std::size_t depth) {
@@ -270,12 +270,12 @@ private:
         std::vector<pending_merge_key> merge_keys;
         std::size_t kept = 0;
         for (auto it = children.begin(); it != children.end(); ++it) {
-            if (std::string_view(it->first) == interop::merge_key) {
+            if (std::string_view(it->first) == names::merge_key) {
                 merge_keys.push_back(merge_key_value(it->second, depth, kept));
                 continue;
             }
-            if (interop::is_alias(it->first)) {
-                auto& found = resolve(interop::alias_name(it->first), it->first, it->second);
+            if (annotation::is_alias(it->first)) {
+                auto& found = resolve(annotation::alias_name(it->first), it->first, it->second);
                 if (bq::interop::kind(*found.node) != node_kind::scalar) {
                     fail(errc::unsupported_key, it->first, it->second);
                 }
@@ -306,7 +306,7 @@ private:
     // Merged Entries land at `mapping_depth` + 1, so the merge value's own level and the
     // elements of a merged sequence are not counted as levels.
     pending_merge_key merge_key_value(Tree& node, std::size_t mapping_depth, std::size_t position) {
-        auto const key = interop::merge_key;
+        auto const key = names::merge_key;
         if (auto const name = alias_of(node)) {
             auto& found = resolve(*name, key, node);
             if (!is_merge_key_source(*found.node)) {
@@ -358,8 +358,8 @@ private:
             }
         }
         for (auto it = children.begin(); it != children.end();) {
-            it = std::string_view(it->first) == interop::merge_key ? children.erase(it)
-                                                                   : std::next(it);
+            it = std::string_view(it->first) == names::merge_key ? children.erase(it)
+                                                                 : std::next(it);
         }
         apply_merge_keys(node, std::span<merge_key_source<Tree> const>(sources),
                          [this](Tree const& from, Tree const& to) { relocate(from, to); });
@@ -367,12 +367,11 @@ private:
 
     Tree const& like_;
     bq::yaml::dereference_options options_;
-    object_format::anchor_scope scope_;
-    std::unordered_map<std::string, target, object_format::transparent_string_hash, std::equal_to<>>
-        anchors_;
+    anchor_scope scope_;
+    std::unordered_map<std::string, target, transparent_string_hash, std::equal_to<>> anchors_;
     std::unordered_map<Tree const*, std::string_view> owners_;
     std::deque<Tree> side_;
-    std::string marker_;
+    std::string annotation_;
     std::size_t entries_ = 0;
 };
 
@@ -382,8 +381,7 @@ private:
 
 namespace bq::yaml {
 
-// Turns an Interop Document with anchors, aliases and merge keys into one without references.
-// Works in place on `tree`: pass a copy to keep the caller's Document on error.
+// Works in place: pass a copy to keep the caller's Document on error.
 template <bq::detail::yaml::dereferenceable Tree>
 auto dereference(Tree tree, dereference_options const& options = {})
     -> std::expected<Tree, dereference_error<Tree>> {
