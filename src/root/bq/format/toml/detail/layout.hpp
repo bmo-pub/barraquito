@@ -1,0 +1,41 @@
+#pragma once
+
+#include <bq/format/toml/detail/emitter.hpp>
+
+#include <cstddef>
+#include <string_view>
+
+namespace bq::detail::toml {
+
+inline constexpr std::size_t quotes_size = 2;
+
+// ADR 0021: the longest run of members at the end of a table that can be sections.
+template <class Members, class IsSection>
+std::size_t section_run_start(Members const& members, IsSection is_section) {
+    auto start = members.size();
+    while (start > 0 && is_section(members[start - 1])) {
+        --start;
+    }
+    return start;
+}
+
+// ADR 0021: a scalar array is one line when a lower bound of its line size fits. `prefix_size` is
+// the size of `key = ` before it, or 0. `element_size` gives the bound for one element, or nothing
+// when the element cannot be on one line.
+template <class Tree, class ElementSize>
+bool is_one_line_array(Tree const& array, std::size_t prefix_size, ElementSize element_size) {
+    constexpr std::string_view brackets = "[]";
+    std::size_t size = prefix_size + brackets.size();
+    bool first = true;
+    for (auto const& [key, element] : array.children()) {
+        auto const bound = element_size(element);
+        if (!bound) {
+            return false;
+        }
+        size += (first ? 0 : element_separator.size()) + *bound;
+        first = false;
+    }
+    return size <= max_line_content_size;
+}
+
+} // namespace bq::detail::toml

@@ -58,6 +58,7 @@ finds to the tests and bench apps as a string define:
 | `dep/JSONTestSuite/test_parsing` | `BQ_CORPUS_JSON_TEST_SUITE` | JSONTestSuite corpus test (`src/test/json_corpus.cpp`) |
 | `dep/json5-tests` | `BQ_CORPUS_JSON5_TESTS` | json5-tests corpus test (`src/test/json_corpus.cpp`) |
 | `dep/yaml-test-suite` | `BQ_CORPUS_YAML_TEST_SUITE` | yaml-test-suite corpus test (`src/test/yaml_corpus.cpp`; needs rapidyaml) |
+| `dep/toml-test`, else `TOML_TEST_ROOT` | `BQ_CORPUS_TOML_TEST` | toml-test corpus test (`src/test/toml_corpus.cpp`; TOML 1.1 list) |
 
 | Folder | Source | License | Pinned | Used by |
 |---|---|---|---|---|

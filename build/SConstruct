@@ -51,16 +51,18 @@ else:
 
 
 class Corpus:
-    def __init__(self, folder, define, user, sources=()):
+    def __init__(self, folder, define, user, sources=(), env_var=None):
         self.folder = folder
         self.define = define
         self.user = user
         self.sources = sources
+        self.env_var = env_var
         self.path = None
 
 
-# A corpus is present when its folder exists. The define holds the folder's absolute path as a
-# string literal (forward slashes). Test sources listed in `sources` build only with the corpus.
+# A corpus is present when its folder exists, or else the folder named by its environment variable.
+# The define holds the folder's absolute path as a string literal (forward slashes). Test sources
+# listed in `sources` build only with the corpus.
 CORPORA = (
     Corpus('json/bench/data', 'BQ_CORPUS_JSON_BENCH_DATA',
            'the JSON bench-file round-trip test and json_bench defaults'),
@@ -69,17 +71,24 @@ CORPORA = (
     Corpus('json5-tests', 'BQ_CORPUS_JSON5_TESTS', 'the json5-tests corpus test'),
     Corpus('yaml-test-suite', 'BQ_CORPUS_YAML_TEST_SUITE', 'the yaml-test-suite corpus test',
            sources=('yaml_corpus.cpp',)),
+    Corpus('toml-test', 'BQ_CORPUS_TOML_TEST', 'the toml-test corpus test',
+           sources=('toml_corpus.cpp',), env_var='TOML_TEST_ROOT'),
 )
 
 
 def find_corpora():
     for corpus in CORPORA:
         folder = project.Dir('dep').Dir(corpus.folder).abspath
+        fallback = os.environ.get(corpus.env_var) if corpus.env_var else None
         if os.path.isdir(folder):
             corpus.path = folder.replace(os.sep, '/')
             print(f'barraquito: corpus dep/{corpus.folder} found')
+        elif fallback and os.path.isdir(fallback):
+            corpus.path = os.path.abspath(fallback).replace(os.sep, '/')
+            print(f'barraquito: corpus {corpus.folder} from {corpus.env_var} ({corpus.path})')
         else:
-            print(f'barraquito: note: dep/{corpus.folder} not found; skipping {corpus.user}')
+            searched = f'dep/{corpus.folder}' + (f' or {corpus.env_var}' if corpus.env_var else '')
+            print(f'barraquito: note: {searched} not found; skipping {corpus.user}')
 
 
 find_corpora()
