@@ -61,7 +61,8 @@ finds to the tests and bench apps as a string define:
 | `dep/toml-test`, else `TOML_TEST_ROOT` | `BQ_CORPUS_TOML_TEST` | toml-test corpus test (`src/test/toml_corpus.cpp`; TOML 1.1 list) |
 | `dep/cbor-test-vectors`, else `CBOR_TEST_VECTORS_ROOT` | `BQ_CORPUS_CBOR_TEST_VECTORS` | cbor-test-vectors corpus test (`src/test/cbor_corpus.cpp`; Interop reader and writer) |
 | `dep/msgpack-test-suite`, else `MSGPACK_TEST_SUITE_ROOT` | `BQ_CORPUS_MSGPACK_TEST_SUITE` | msgpack-test-suite corpus test (`src/test/msgpack_corpus.cpp`; Native and Interop) |
-| `dep/json_test_data`, else `JSON_TEST_DATA_ROOT` | `BQ_CORPUS_JSON_TEST_DATA` | json_test_data corpus test (`src/test/ubjson_corpus.cpp`; UBJSON Interop and Native) |
+| `dep/json_test_data`, else `JSON_TEST_DATA_ROOT` | `BQ_CORPUS_JSON_TEST_DATA` | json_test_data corpus test (`src/test/ubjson_corpus.cpp`; UBJSON Interop and Native) and the `.bson` part of `src/test/bson_corpus.cpp` (built with `dep/bson-corpus` only) |
+| `dep/bson-corpus`, else `BSON_CORPUS_ROOT` | `BQ_CORPUS_BSON_CORPUS` | bson-corpus corpus test (`src/test/bson_corpus.cpp`; BSON Interop and Native) |
 | `dep/UnrealEngine/Engine/Config`, else `UNREAL_ENGINE_ROOT/Engine/Config` | `BQ_CORPUS_UNREAL_ENGINE_CONFIG` | Unreal INI corpus test (`src/test/ue_ini_corpus.cpp`; `UNREAL_ENGINE_ROOT` is an engine root) |
 
 | Folder | Source | License | Pinned | Used by |
@@ -73,7 +74,8 @@ finds to the tests and bench apps as a string define:
 | `dep/json5-tests` | <https://github.com/json5/json5-tests> | MIT | `ceb24d4` | JSON5 tests |
 | `dep/json` | <https://github.com/boostorg/json> | BSL-1.0 | `e93b106` (boost-1.93.0.beta1) | JSON round trip and bench (`bench/data/*.json`; 12 of 14 files are CRLF on a Windows checkout with `core.autocrlf=true`) |
 | `dep/yaml-test-suite` | <https://github.com/yaml/yaml-test-suite> | MIT | `6ad3d2c` (`data` branch, = tag `data-2022-01-17`) | YAML corpus test (`<ID>/in.yaml`, `in.json`, `error`) |
-| `dep/json_test_data` | <https://github.com/nlohmann/json_test_data> | none (no LICENSE file; the README names licenses of some subfolders only); fetch-only, never commit or copy into inline tests | `a015e5b` (tag `v3.2.0`; 42 `*.json.ubjson` files) | UBJSON corpus test (`**/*.json.ubjson` and the `.json` twin) |
+| `dep/json_test_data` | <https://github.com/nlohmann/json_test_data> | none (no LICENSE file; the README names licenses of some subfolders only); fetch-only, never commit or copy into inline tests | `a015e5b` (tag `v3.2.0`; 42 `*.json.ubjson` files, 6 `*.json.bson` files) | UBJSON and BSON corpus tests (`**/*.json.ubjson`, `**/*.json.bson` and the `.json` twin) |
+| `dep/bson-corpus` | <https://github.com/mongodb/specifications>, sparse clone of `source/bson-corpus` | CC BY-NC-SA 3.0 (`LICENSE.md`); fetch-only, never commit or copy into inline tests | `4597fe9` (2026-11-27; 31 `tests/*.json` files: 731 valid cases, 4 with `degenerate_bson`, 75 `decodeErrors`) | BSON corpus test (`source/bson-corpus/tests/*.json`) |
 | `dep/UnrealEngine` | Unreal Engine source, `Engine/Config/**/*.ini` only | Unreal Engine EULA | 5.8.0, CL 55116800 (`++UE5+Release-5.8`) | Unreal INI tests |
 
 To get them:
@@ -86,6 +88,7 @@ git clone https://github.com/nst/JSONTestSuite dep/JSONTestSuite && git -C dep/J
 git clone https://github.com/json5/json5-tests dep/json5-tests && git -C dep/json5-tests checkout ceb24d4
 git clone https://github.com/boostorg/json dep/json && git -C dep/json checkout e93b106
 git clone https://github.com/nlohmann/json_test_data dep/json_test_data && git -C dep/json_test_data checkout v3.2.0
+git clone --filter=blob:none --sparse https://github.com/mongodb/specifications dep/bson-corpus && git -C dep/bson-corpus sparse-checkout set source/bson-corpus && git -C dep/bson-corpus checkout 4597fe9
 git clone -c core.autocrlf=false https://github.com/yaml/yaml-test-suite dep/yaml-test-suite && git -C dep/yaml-test-suite checkout 6ad3d2c
 ```
 
@@ -108,3 +111,16 @@ Notes:
   the second-path list is empty. The skip list is empty. The `.ubjson` objects have sorted Keys
   (nlohmann's `std::map`); the `.json` twins keep source order, so the JSON-equivalence guard
   ignores the order of distinct Keys. `.bjdata` and other files are not used.
+- json_test_data (BSON): the BSON test reads the 6 `*.json.bson` files (`json.org/{1..5}.json.bson`,
+  `json_tests/pass3.json.bson`). All 6 write back byte for byte with Interop, and their Native read
+  equals the Native JSON read of the `.json` twin (number comparator, free order of distinct Keys).
+  The skip list is empty.
+- bson-corpus: the test loads `tests/*.json` with the JSON reader and uses only the hex fields
+  `canonical_bson`, `degenerate_bson` and `bson`; Extended JSON, `converted_bson` and
+  `parseErrors` are ignored. Interop: all 731 `canonical_bson` and all 4 `degenerate_bson` (3
+  array, 1 regex) write back as `canonical_bson`, but one skip: `double.json: NaN with payload`
+  (lossy: a double folds every NaN to `nan`, so its payload bits are not kept). The other 9
+  `lossy` cases (1 double NaN, 8 decimal128) write back byte for byte. No `degenerate_bson` has
+  decimal128 at this commit, so the expected decimal128 skip is not needed. Native: all 731
+  `canonical_bson` read, write and read back to the same Document. All 75 `decodeErrors` fail in
+  both Profiles.

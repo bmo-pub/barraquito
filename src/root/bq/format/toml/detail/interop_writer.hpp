@@ -20,10 +20,6 @@
 
 namespace bq::detail::toml {
 
-inline bool is_utf8(std::string_view text) noexcept {
-    return !first_invalid_utf8(text);
-}
-
 // ADR 0022, 0030: only TOML's own names are written; every token is checked by the scalar lexer.
 template <class Emitter>
 class interop_writer {
@@ -145,7 +141,7 @@ private:
                 return fail(errc::invalid_value, child);
             }
             auto const name = format::interop::unescaped(key);
-            if (!is_utf8(name)) {
+            if (!format::is_utf8(name)) {
                 return fail(errc::invalid_text, child);
             }
             members.push_back({name, &child});
@@ -364,7 +360,7 @@ private:
             return fail(errc::invalid_value, tree);
         }
         auto const text = dollars == 0 ? payload : payload.substr(1);
-        return is_utf8(text) ? emitter_.string(text) : fail(errc::invalid_text, tree);
+        return format::is_utf8(text) ? emitter_.string(text) : fail(errc::invalid_text, tree);
     }
 
     static constexpr bool is_token_of(std::string_view token, std::string_view type) noexcept {

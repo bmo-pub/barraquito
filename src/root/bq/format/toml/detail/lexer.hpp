@@ -6,7 +6,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -57,28 +56,6 @@ inline void append_utf8(std::string& out, std::uint32_t code_point) {
         put(0x80 | ((code_point >> 6) & 0x3F));
         put(0x80 | (code_point & 0x3F));
     }
-}
-
-// Skips ASCII 8 bytes per step, so a valid file costs about one extra read.
-inline std::optional<std::size_t> first_invalid_utf8(std::string_view text) noexcept {
-    constexpr std::uint64_t high_bits = 0x8080808080808080;
-    std::size_t at = 0;
-    while (at < text.size()) {
-        if (text.size() - at >= sizeof(std::uint64_t)) {
-            std::uint64_t word;
-            std::memcpy(&word, text.data() + at, sizeof word);
-            if ((word & high_bits) == 0) {
-                at += sizeof word;
-                continue;
-            }
-        }
-        auto const size = format::utf8_sequence_size(text, at);
-        if (size == 0) {
-            return at;
-        }
-        at += size;
-    }
-    return std::nullopt;
 }
 
 class lexer {

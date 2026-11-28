@@ -51,7 +51,7 @@ auto read(std::string_view input, bq::toml::read_options const& options, Tree ro
     if (starts_with_wide_bom(input)) {
         return std::unexpected(error_at(input, {bq::toml::read_errc::invalid_text, 0}));
     }
-    if (auto const invalid = first_invalid_utf8(input)) {
+    if (auto const invalid = format::first_invalid_utf8(input)) {
         return std::unexpected(error_at(input, {bq::toml::read_errc::invalid_text, *invalid}));
     }
     std::size_t const skipped =

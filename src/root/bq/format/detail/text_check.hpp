@@ -1,6 +1,9 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <optional>
 #include <string_view>
 
 namespace bq::detail::format {
@@ -66,6 +69,32 @@ constexpr bool is_text(std::string_view text) noexcept {
         at += size;
     }
     return true;
+}
+
+// Skips ASCII 8 bytes per step, so a valid file costs about one extra read.
+inline std::optional<std::size_t> first_invalid_utf8(std::string_view text) noexcept {
+    constexpr std::uint64_t high_bits = 0x8080808080808080;
+    std::size_t at = 0;
+    while (at < text.size()) {
+        if (text.size() - at >= sizeof(std::uint64_t)) {
+            std::uint64_t word;
+            std::memcpy(&word, text.data() + at, sizeof word);
+            if ((word & high_bits) == 0) {
+                at += sizeof word;
+                continue;
+            }
+        }
+        auto const size = utf8_sequence_size(text, at);
+        if (size == 0) {
+            return at;
+        }
+        at += size;
+    }
+    return std::nullopt;
+}
+
+inline bool is_utf8(std::string_view text) noexcept {
+    return !first_invalid_utf8(text);
 }
 
 } // namespace bq::detail::format
