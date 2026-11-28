@@ -63,6 +63,7 @@ finds to the tests and bench apps as a string define:
 | `dep/msgpack-test-suite`, else `MSGPACK_TEST_SUITE_ROOT` | `BQ_CORPUS_MSGPACK_TEST_SUITE` | msgpack-test-suite corpus test (`src/test/msgpack_corpus.cpp`; Native and Interop) |
 | `dep/json_test_data`, else `JSON_TEST_DATA_ROOT` | `BQ_CORPUS_JSON_TEST_DATA` | json_test_data corpus test (`src/test/ubjson_corpus.cpp`; UBJSON Interop and Native) and the `.bson` part of `src/test/bson_corpus.cpp` (built with `dep/bson-corpus` only) |
 | `dep/bson-corpus`, else `BSON_CORPUS_ROOT` | `BQ_CORPUS_BSON_CORPUS` | bson-corpus corpus test (`src/test/bson_corpus.cpp`; BSON Interop and Native) |
+| `dep/csv-spectrum`, else `CSV_SPECTRUM_ROOT` | `BQ_CORPUS_CSV_SPECTRUM` | csv-spectrum corpus test (`src/test/csv_corpus.cpp`; header read vs JSON twin, round trip) |
 | `dep/UnrealEngine/Engine/Config`, else `UNREAL_ENGINE_ROOT/Engine/Config` | `BQ_CORPUS_UNREAL_ENGINE_CONFIG` | Unreal INI corpus test (`src/test/ue_ini_corpus.cpp`; `UNREAL_ENGINE_ROOT` is an engine root) |
 
 | Folder | Source | License | Pinned | Used by |
@@ -76,6 +77,7 @@ finds to the tests and bench apps as a string define:
 | `dep/yaml-test-suite` | <https://github.com/yaml/yaml-test-suite> | MIT | `6ad3d2c` (`data` branch, = tag `data-2022-01-17`) | YAML corpus test (`<ID>/in.yaml`, `in.json`, `error`) |
 | `dep/json_test_data` | <https://github.com/nlohmann/json_test_data> | none (no LICENSE file; the README names licenses of some subfolders only); fetch-only, never commit or copy into inline tests | `a015e5b` (tag `v3.2.0`; 42 `*.json.ubjson` files, 6 `*.json.bson` files) | UBJSON and BSON corpus tests (`**/*.json.ubjson`, `**/*.json.bson` and the `.json` twin) |
 | `dep/bson-corpus` | <https://github.com/mongodb/specifications>, sparse clone of `source/bson-corpus` | CC BY-NC-SA 3.0 (`LICENSE.md`); fetch-only, never commit or copy into inline tests | `4597fe9` (2026-11-27; 31 `tests/*.json` files: 731 valid cases, 4 with `degenerate_bson`, 75 `decodeErrors`) | BSON corpus test (`source/bson-corpus/tests/*.json`) |
+| `dep/csv-spectrum` | <https://github.com/max-mapper/csv-spectrum> | BSD-2-Clause (`package.json`) | `d30e80f` (commit "2.0.0", `package.json` 2.0.0; upstream has no `v2.0.0` tag; 12 `csvs/*.csv` with 12 `json/*.json` twins; 1 twin skip) | CSV corpus test |
 | `dep/UnrealEngine` | Unreal Engine source, `Engine/Config/**/*.ini` only | Unreal Engine EULA | 5.8.0, CL 55116800 (`++UE5+Release-5.8`) | Unreal INI tests |
 
 To get them:
@@ -89,6 +91,7 @@ git clone https://github.com/json5/json5-tests dep/json5-tests && git -C dep/jso
 git clone https://github.com/boostorg/json dep/json && git -C dep/json checkout e93b106
 git clone https://github.com/nlohmann/json_test_data dep/json_test_data && git -C dep/json_test_data checkout v3.2.0
 git clone --filter=blob:none --sparse https://github.com/mongodb/specifications dep/bson-corpus && git -C dep/bson-corpus sparse-checkout set source/bson-corpus && git -C dep/bson-corpus checkout 4597fe9
+git clone -c core.autocrlf=false https://github.com/max-mapper/csv-spectrum dep/csv-spectrum && git -C dep/csv-spectrum checkout d30e80f
 git clone -c core.autocrlf=false https://github.com/yaml/yaml-test-suite dep/yaml-test-suite && git -C dep/yaml-test-suite checkout 6ad3d2c
 ```
 
@@ -124,3 +127,10 @@ Notes:
   decimal128 at this commit, so the expected decimal128 skip is not needed. Native: all 731
   `canonical_bson` read, write and read back to the same Document. All 75 `decodeErrors` fail in
   both Profiles.
+- csv-spectrum: pinned by commit `d30e80f8b99d2eecb3778f1d7b9ed1cb425502ec`, because upstream
+  has no `v2.0.0` tag. Check it out with `core.autocrlf=false`: `csvs/*_crlf.csv` must keep CRLF
+  and the other files LF. The test reads each `csvs/*.csv` file that has a `json/*.json` twin
+  (all 12 at this commit). Each reads with a header as its twin (JSON Native read), and each
+  reads back from its written text as the same Document. One skip, for the twin check only: `location_coordinates` (the twin is one
+  object, not an array, and its `Contact Phone Number` is `1234567890`, the CSV has
+  `2095257564`). Its round trip still runs.
