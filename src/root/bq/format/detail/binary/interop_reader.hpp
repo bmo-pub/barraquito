@@ -69,8 +69,13 @@ public:
             return false;
         }
         if (text) {
-            interop::assign_text(*target, interop::escaped(bytes, escaped_));
-            return extensions(*target, tags);
+            auto const name = text_type(head);
+            if (name.empty()) {
+                interop::assign_text(*target, interop::escaped(bytes, escaped_));
+                return extensions(*target, tags);
+            }
+            interop::assign_text(*target, bytes);
+            return type(*target, name) && extensions(*target, tags);
         }
         if (head.kind == item_kind::ext) {
             interop::assign_text(*target, bytes);
@@ -82,7 +87,7 @@ public:
             return type(*target, Names::bignum) && extensions(*target, tags.first(tags.size() - 1));
         }
         interop::assign_text(*target, bytes);
-        return type(*target, Names::binary) && extensions(*target, tags);
+        return type(*target, byte_string_type(head)) && extensions(*target, tags);
     }
 
     bool scalar(item_position position, item_head const& head, tag_list tags) {
@@ -108,6 +113,22 @@ private:
         bool map;
         bool counted;
     };
+
+    static std::string_view text_type(item_head const& head) noexcept {
+        if constexpr (requires { Names::text_type(head); }) {
+            return Names::text_type(head);
+        } else {
+            return {};
+        }
+    }
+
+    static std::string_view byte_string_type(item_head const& head) noexcept {
+        if constexpr (requires { Names::byte_string_type(head); }) {
+            return Names::byte_string_type(head);
+        } else {
+            return Names::binary;
+        }
+    }
 
     static bool is_bignum(tag_list tags, std::string_view bytes) noexcept {
         if constexpr (Names::has_bignum) {

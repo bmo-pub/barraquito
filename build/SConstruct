@@ -79,6 +79,8 @@ CORPORA = (
     Corpus('msgpack-test-suite', 'BQ_CORPUS_MSGPACK_TEST_SUITE',
            'the msgpack-test-suite corpus test', sources=('msgpack_corpus.cpp',),
            env_var='MSGPACK_TEST_SUITE_ROOT'),
+    Corpus('json_test_data', 'BQ_CORPUS_JSON_TEST_DATA', 'the json_test_data corpus test',
+           sources=('ubjson_corpus.cpp',), env_var='JSON_TEST_DATA_ROOT'),
     Corpus('UnrealEngine/Engine/Config', 'BQ_CORPUS_UNREAL_ENGINE_CONFIG',
            'the Unreal INI corpus test', sources=('ue_ini_corpus.cpp',),
            env_var='UNREAL_ENGINE_ROOT', env_subfolder='Engine/Config'),

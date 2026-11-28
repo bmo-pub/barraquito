@@ -27,6 +27,8 @@ enum class item_kind {
     break_stop
 };
 
+inline constexpr std::uint8_t no_subtype = 0;
+
 struct item_head {
     item_kind kind = item_kind::unsigned_integer;
     std::uint64_t argument = 0;
@@ -34,6 +36,7 @@ struct item_head {
     bool indefinite = false;
     std::int8_t ext_type = 0;
     bool signed_format = false;
+    std::uint8_t subtype = no_subtype;
 };
 
 enum class decode_status { ok, syntax, unexpected_end };
@@ -49,6 +52,20 @@ constexpr bool is_string(item_kind kind) noexcept {
 constexpr bool has_data(item_kind kind) noexcept {
     return is_string(kind) || kind == item_kind::ext;
 }
+
+// The `argument` of an end-marked container's end.
+inline constexpr std::uint64_t array_end = 0;
+inline constexpr std::uint64_t map_end = 1;
+
+constexpr item_head end_head(item_kind container) noexcept {
+    return {item_kind::break_stop, container == item_kind::map ? map_end : array_end};
+}
+
+template <class P>
+concept marker_free_keys = requires { requires !P::has_key_markers; };
+
+template <class P>
+concept text_keys_only = requires { requires P::has_text_keys_only; };
 
 // ADR 0020.
 template <class P>

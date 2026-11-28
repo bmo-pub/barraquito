@@ -118,6 +118,9 @@ private:
         if (!Names::scalar_head(type, payload, head)) {
             return fail(tree);
         }
+        if (has_data(head.kind)) {
+            return emitted(emitter_.scalar(head, payload), tree);
+        }
         return emitter_.scalar(head);
     }
 
@@ -139,7 +142,7 @@ private:
                 return false;
             }
         }
-        return true;
+        return emitter_.end_array();
     }
 
     template <class Tree>
@@ -158,16 +161,20 @@ private:
                 return false;
             }
         }
-        return true;
+        return emitter_.end_map();
     }
 
     template <class Tree>
     bool map_key(std::string_view key, Tree const& child) {
         if (interop::reserved_dollars(key) != 1) {
-            return emitted(emitter_.text(interop::unescaped(key)), child);
+            return emitted(emitter_.key(interop::unescaped(key)), child);
         }
-        auto const typed = interop::parse_typed_value(key);
-        return typed ? typed_scalar(typed->type, typed->payload, child) : fail(child);
+        if constexpr (text_keys_only<Codec>) {
+            return fail(child);
+        } else {
+            auto const typed = interop::parse_typed_value(key);
+            return typed ? typed_scalar(typed->type, typed->payload, child) : fail(child);
+        }
     }
 
     // ADR 0026: a container's tags are in its qualifier only.

@@ -61,6 +61,7 @@ finds to the tests and bench apps as a string define:
 | `dep/toml-test`, else `TOML_TEST_ROOT` | `BQ_CORPUS_TOML_TEST` | toml-test corpus test (`src/test/toml_corpus.cpp`; TOML 1.1 list) |
 | `dep/cbor-test-vectors`, else `CBOR_TEST_VECTORS_ROOT` | `BQ_CORPUS_CBOR_TEST_VECTORS` | cbor-test-vectors corpus test (`src/test/cbor_corpus.cpp`; Interop reader and writer) |
 | `dep/msgpack-test-suite`, else `MSGPACK_TEST_SUITE_ROOT` | `BQ_CORPUS_MSGPACK_TEST_SUITE` | msgpack-test-suite corpus test (`src/test/msgpack_corpus.cpp`; Native and Interop) |
+| `dep/json_test_data`, else `JSON_TEST_DATA_ROOT` | `BQ_CORPUS_JSON_TEST_DATA` | json_test_data corpus test (`src/test/ubjson_corpus.cpp`; UBJSON Interop and Native) |
 | `dep/UnrealEngine/Engine/Config`, else `UNREAL_ENGINE_ROOT/Engine/Config` | `BQ_CORPUS_UNREAL_ENGINE_CONFIG` | Unreal INI corpus test (`src/test/ue_ini_corpus.cpp`; `UNREAL_ENGINE_ROOT` is an engine root) |
 
 | Folder | Source | License | Pinned | Used by |
@@ -72,6 +73,7 @@ finds to the tests and bench apps as a string define:
 | `dep/json5-tests` | <https://github.com/json5/json5-tests> | MIT | `ceb24d4` | JSON5 tests |
 | `dep/json` | <https://github.com/boostorg/json> | BSL-1.0 | `e93b106` (boost-1.93.0.beta1) | JSON round trip and bench (`bench/data/*.json`; 12 of 14 files are CRLF on a Windows checkout with `core.autocrlf=true`) |
 | `dep/yaml-test-suite` | <https://github.com/yaml/yaml-test-suite> | MIT | `6ad3d2c` (`data` branch, = tag `data-2022-01-17`) | YAML corpus test (`<ID>/in.yaml`, `in.json`, `error`) |
+| `dep/json_test_data` | <https://github.com/nlohmann/json_test_data> | none (no LICENSE file; the README names licenses of some subfolders only); fetch-only, never commit or copy into inline tests | `a015e5b` (tag `v3.2.0`; 42 `*.json.ubjson` files) | UBJSON corpus test (`**/*.json.ubjson` and the `.json` twin) |
 | `dep/UnrealEngine` | Unreal Engine source, `Engine/Config/**/*.ini` only | Unreal Engine EULA | 5.8.0, CL 55116800 (`++UE5+Release-5.8`) | Unreal INI tests |
 
 To get them:
@@ -83,6 +85,7 @@ git clone https://github.com/kawanet/msgpack-test-suite dep/msgpack-test-suite &
 git clone https://github.com/nst/JSONTestSuite dep/JSONTestSuite && git -C dep/JSONTestSuite checkout 1ef36fa
 git clone https://github.com/json5/json5-tests dep/json5-tests && git -C dep/json5-tests checkout ceb24d4
 git clone https://github.com/boostorg/json dep/json && git -C dep/json checkout e93b106
+git clone https://github.com/nlohmann/json_test_data dep/json_test_data && git -C dep/json_test_data checkout v3.2.0
 git clone -c core.autocrlf=false https://github.com/yaml/yaml-test-suite dep/yaml-test-suite && git -C dep/yaml-test-suite checkout 6ad3d2c
 ```
 
@@ -99,3 +102,9 @@ Notes:
   sub-case: `in.yaml`, `in.json`, `error`), not `main`'s `src/*.yaml`. Check it out with LF line
   endings (`core.autocrlf=false`): line breaks in `in.yaml` are part of the scalars. The `name/`
   and `tags/` index folders are ignored.
+- json_test_data: the UBJSON test reads the 42 `*.json.ubjson` files (`json.org` 5,
+  `json_nlohmann_tests` 1, `json_roundtrip` 32, `json_tests` 3, `json_testsuite` 1). All 42 use
+  the "no optimization" style, and all 42 write back byte for byte with `optimization::none`, so
+  the second-path list is empty. The skip list is empty. The `.ubjson` objects have sorted Keys
+  (nlohmann's `std::map`); the `.json` twins keep source order, so the JSON-equivalence guard
+  ignores the order of distinct Keys. `.bjdata` and other files are not used.

@@ -274,7 +274,8 @@ K="a\0b")",
                         one_section<Tree>("K", "a\0b"sv)));
     BOOST_TEST(reads_as(R"([S]
 K="\0001")",
-                        one_section<Tree>("K", "\0001"sv)));
+                        one_section<Tree>("K", "\000"
+                                               "1"sv)));
 }
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(a_hex_escape_takes_every_following_hex_digit, Tree, documents) {
