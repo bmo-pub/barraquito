@@ -1,4 +1,5 @@
 import os
+import sys
 
 TOOLCHAINS = ('gcc', 'clang', 'clang-libcxx', 'msvc')
 VARIANTS = ('debug', 'release')
@@ -37,6 +38,16 @@ def find_rapidyaml():
     return None, None
 
 
+def find_expat():
+    bundled = project.Dir('dep/expat').abspath
+    if os.path.isfile(os.path.join(bundled, 'lib', 'xmlparse.c')):
+        return bundled, 'dep/expat'
+    root = os.environ.get('EXPAT_ROOT')
+    if root and os.path.isfile(os.path.join(root, 'lib', 'xmlparse.c')):
+        return os.path.abspath(root), 'EXPAT_ROOT'
+    return None, None
+
+
 boost_path, boost_origin = find_boost()
 print(f'barraquito: {config}, Boost from {boost_origin}' +
       (f' ({boost_path})' if boost_path else ''))
@@ -48,22 +59,32 @@ else:
     print('barraquito: note: rapidyaml not found in dep/rapidyaml or RYML_ROOT; '
           'skipping the YAML library, tests and bench')
 
+expat_path, expat_origin = find_expat()
+if expat_path:
+    print(f'barraquito: Expat from {expat_origin} ({expat_path})')
+else:
+    print('barraquito: note: Expat not found in dep/expat or EXPAT_ROOT; '
+          'skipping the XML library and tests')
+
 
 
 class Corpus:
-    def __init__(self, folder, define, user, sources=(), env_var=None, env_subfolder=None):
+    def __init__(self, folder, define, user, sources=(), env_var=None, env_subfolder=None,
+                 missing_dependency=None):
         self.folder = folder
         self.define = define
         self.user = user
         self.sources = sources
         self.env_var = env_var
         self.env_subfolder = env_subfolder
+        self.missing_dependency = missing_dependency
         self.path = None
 
 
 # A corpus is present when its folder exists, or else the folder named by its environment variable
 # (with `env_subfolder` beneath it when set). The define holds the folder's absolute path as a
 # string literal (forward slashes). Test sources listed in `sources` build only with the corpus.
+# A corpus whose `missing_dependency` names a library is skipped.
 CORPORA = (
     Corpus('json/bench/data', 'BQ_CORPUS_JSON_BENCH_DATA',
            'the JSON bench-file round-trip test and json_bench defaults'),
@@ -88,11 +109,17 @@ CORPORA = (
     Corpus('UnrealEngine/Engine/Config', 'BQ_CORPUS_UNREAL_ENGINE_CONFIG',
            'the Unreal INI corpus test', sources=('ue_ini_corpus.cpp',),
            env_var='UNREAL_ENGINE_ROOT', env_subfolder='Engine/Config'),
+    Corpus('xmlts', 'BQ_CORPUS_XMLTS', 'the xmlts corpus test', sources=('xml_corpus.cpp',),
+           env_var='XMLTS_ROOT', missing_dependency=None if expat_path else 'Expat'),
 )
 
 
 def find_corpora():
     for corpus in CORPORA:
+        if corpus.missing_dependency:
+            print(f'barraquito: note: {corpus.missing_dependency} not found; '
+                  f'skipping {corpus.user}')
+            continue
         folder = project.Dir('dep').Dir(corpus.folder).abspath
         fallback = os.environ.get(corpus.env_var) if corpus.env_var else None
         if fallback and corpus.env_subfolder:
@@ -126,15 +153,20 @@ def gnu_environment(compiler, tools, libcxx=False):
         env.Append(CXXFLAGS=['-isystem', boost_path])
     if rapidyaml_path:
         env.Append(CXXFLAGS=['-isystem', rapidyaml_path], CPPDEFINES=[('RYML_USE_ASSERT', 0)])
+    if expat_path:
+        env.Append(CXXFLAGS=['-isystem', os.path.join(expat_path, 'lib')],
+                   CPPDEFINES=['XML_STATIC'])
     if libcxx:
         env.Append(CXXFLAGS=['-stdlib=libc++'], LINKFLAGS=['-stdlib=libc++'])
     if variant == 'debug':
-        env.Append(CXXFLAGS=['-O0', '-g'])
+        env.Append(BQ_VARIANT_FLAGS=['-O0', '-g'])
         if env['sanitize']:
             sanitizers = '-fsanitize=address,undefined'
-            env.Append(CXXFLAGS=[sanitizers, '-fno-omit-frame-pointer'], LINKFLAGS=[sanitizers])
+            env.Append(BQ_VARIANT_FLAGS=[sanitizers, '-fno-omit-frame-pointer'],
+                       LINKFLAGS=[sanitizers])
     else:
-        env.Append(CXXFLAGS=['-O2'], CPPDEFINES=['NDEBUG'])
+        env.Append(BQ_VARIANT_FLAGS=['-O2'], CPPDEFINES=['NDEBUG'])
+    env.Append(CXXFLAGS=['$BQ_VARIANT_FLAGS'])
     return env
 
 
@@ -148,10 +180,14 @@ def msvc_environment():
     if rapidyaml_path:
         env.Append(CXXFLAGS=[f'/external:I{rapidyaml_path}', '/external:W0'],
                    CPPDEFINES=[('RYML_USE_ASSERT', 0)])
+    if expat_path:
+        env.Append(CXXFLAGS=[f'/external:I{os.path.join(expat_path, "lib")}', '/external:W0'],
+                   CPPDEFINES=['XML_STATIC'])
     if variant == 'debug':
-        env.Append(CXXFLAGS=['/Od', '/Z7', '/MDd'], LINKFLAGS=['/DEBUG'])
+        env.Append(BQ_VARIANT_FLAGS=['/Od', '/Z7', '/MDd'], LINKFLAGS=['/DEBUG'])
     else:
-        env.Append(CXXFLAGS=['/O2', '/MD'], CPPDEFINES=['NDEBUG'])
+        env.Append(BQ_VARIANT_FLAGS=['/O2', '/MD'], CPPDEFINES=['NDEBUG'])
+    env.Append(CXXFLAGS=['$BQ_VARIANT_FLAGS'])
     return env
 
 
@@ -168,6 +204,14 @@ Help(vars.GenerateHelpText(env))
 
 objects = Dir(f'#/{config}/obj')
 VariantDir(objects, project.Dir('src'), duplicate=False)
+
+
+def is_xml_source(source):
+    return source.name.startswith('xml') or 'xml' in source.path.split(os.sep)
+
+
+def without_missing_expat(sources):
+    return [source for source in sources if expat_path or not is_xml_source(source)]
 
 
 def is_yaml_source(source):
@@ -187,20 +231,51 @@ if rapidyaml_path:
     env.Alias('rapidyaml', rapidyaml_library)
     yaml_libs = list(rapidyaml_library)
 
+
+# The same platform test as dep/expat_config.h, which keys on _WIN32, __APPLE__ and the BSDs.
+def expat_random_source():
+    if sys.platform == 'win32':
+        return 'random_rand_s.c'
+    if sys.platform == 'darwin' or 'bsd' in sys.platform or sys.platform.startswith('dragonfly'):
+        return 'random_arc4random_buf.c'
+    return 'random_getrandom.c'
+
+
+# ADR 0035: Expat is C, built with the toolchain and variant flags of the C++ code.
+xml_libs = []
+if expat_path:
+    expat_env = env.Clone()
+    if toolchain == 'msvc':
+        expat_env.Append(CFLAGS=['$BQ_VARIANT_FLAGS', '/W0'],
+                         CPPDEFINES=['_CRT_SECURE_NO_WARNINGS'])
+    else:
+        expat_env.Tool('gcc' if toolchain == 'gcc' else 'clang')
+        expat_env.Append(CFLAGS=['-std=c11', '$BQ_VARIANT_FLAGS'])
+    expat_env.Append(CPPPATH=[project.Dir('dep')])
+    expat_objects = Dir(f'#/{config}/expat')
+    VariantDir(expat_objects, Dir(expat_path), duplicate=False)
+    expat_sources = ('xmlparse.c', 'xmlrole.c', 'xmltok.c', 'xcs.c', expat_random_source())
+    expat_library = expat_env.StaticLibrary(
+        project.Dir(f'bin/{config}/lib').File('expat').abspath,
+        [expat_objects.Dir('lib').File(name) for name in expat_sources])
+    env.Alias('expat', expat_library)
+    xml_libs = list(expat_library)
+
 library_sources = []
 for directory, _, files in sorted(os.walk(source_root.abspath)):
     relative = os.path.relpath(directory, project.Dir('src').abspath)
     library_sources += [objects.Dir(relative).File(name) for name in sorted(files)
                         if name.endswith('.cpp')]
 library = env.StaticLibrary(project.Dir(f'bin/{config}/lib').File('barraquito').abspath,
-                            without_missing_yaml(library_sources))
+                            without_missing_expat(without_missing_yaml(library_sources)))
 env.Alias('library', library)
 
-test_sources = without_missing_corpora(without_missing_yaml(objects.glob('test/*.cpp')))
+test_sources = without_missing_corpora(
+    without_missing_expat(without_missing_yaml(objects.glob('test/*.cpp'))))
 test_binary = project.Dir(f'bin/{config}/test').File('barraquito_test' + env['PROGSUFFIX'])
 test_env = env.Clone()
 test_env.Append(CPPDEFINES=corpus_defines)
-test_program = test_env.Program(test_binary, test_sources, LIBS=[library] + yaml_libs)
+test_program = test_env.Program(test_binary, test_sources, LIBS=[library] + yaml_libs + xml_libs)
 
 run_tests = env.Alias('test', test_program, f'"{test_program[0].abspath}"')
 AlwaysBuild(run_tests)

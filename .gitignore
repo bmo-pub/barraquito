@@ -5,3 +5,4 @@ build/.*
 /dep/*
 !/dep/README.md
 !/dep/rapidyaml.cpp
+!/dep/expat_config.h

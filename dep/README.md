@@ -42,12 +42,44 @@ The build defines `RYML_USE_ASSERT=0` for the library and for every source file.
 on, 0.16.0 parses long single-line flow documents in quadratic time (issue #694). The fix (PR #695)
 is not in a release yet. When a release with the fix ships, upgrade to it and remove the define.
 
+## Expat
+
+The XML Format reads through [Expat](https://github.com/libexpat/libexpat) (ADR 0035). It is
+optional. Without it, the build prints a note and skips the XML library and the `xml_*` tests.
+Everything else builds. There is no fallback to a system Expat (a system `expat.h` fails the
+version check in `bq/format/xml/detail/expat.hpp`).
+
+Version: **2.11.0**, the release tarball `expat-2.11.0.tar.gz`
+(sha256 `b3e3fcbb629e4d357a9cc0af5b146b85959bcf1cefe87e529d2c0a9234be737f`), MIT license
+(`dep/expat/COPYING`). Fetch-only: do not commit it.
+
+To get it:
+
+```sh
+curl -L -o expat-2.11.0.tar.gz \
+  https://github.com/libexpat/libexpat/releases/download/R_2_11_0/expat-2.11.0.tar.gz
+mkdir -p dep/expat
+tar xzf expat-2.11.0.tar.gz -C dep/expat --strip-components=1
+```
+
+The build looks for `lib/xmlparse.c` in this order and prints which one it used:
+
+1. `dep/expat/lib/xmlparse.c`
+2. `$EXPAT_ROOT/lib/xmlparse.c`
+
+SCons compiles `lib/xmlparse.c`, `lib/xmlrole.c`, `lib/xmltok.c`, `lib/xcs.c` and one random
+source (`lib/random_getrandom.c` on Linux, `lib/random_arc4random_buf.c` on macOS and BSD,
+`lib/random_rand_s.c` on Windows) as C into the static library `bin/<config>/lib/expat`, with
+Barraquito's toolchain, variant and flags, the config header `dep/expat_config.h` (tracked in git)
+and `XML_STATIC`. No CMake or configure step is needed. Code that uses XML links this library.
+
 ## Test corpora
 
 Optional. Each Format's standing unit tests are self-contained; when a corpus below is present,
 the build also builds its corpus test and the bench apps use its files when given no paths. Without
 it, the build prints a note and skips that corpus test. Corpora are git clones pinned to the commit
-below; a full pass (with the Format spec's skip list) is required before a Format is delivered.
+below, or tarballs pinned by sha256; a full pass (with the Format spec's skip list) is required
+before a Format is delivered.
 
 SCons (the `CORPORA` table in `build/SConstruct`) passes the absolute path of each corpus folder it
 finds to the tests and bench apps as a string define:
@@ -64,6 +96,7 @@ finds to the tests and bench apps as a string define:
 | `dep/json_test_data`, else `JSON_TEST_DATA_ROOT` | `BQ_CORPUS_JSON_TEST_DATA` | json_test_data corpus test (`src/test/ubjson_corpus.cpp`; UBJSON Interop and Native) and the `.bson` part of `src/test/bson_corpus.cpp` (built with `dep/bson-corpus` only) |
 | `dep/bson-corpus`, else `BSON_CORPUS_ROOT` | `BQ_CORPUS_BSON_CORPUS` | bson-corpus corpus test (`src/test/bson_corpus.cpp`; BSON Interop and Native) |
 | `dep/csv-spectrum`, else `CSV_SPECTRUM_ROOT` | `BQ_CORPUS_CSV_SPECTRUM` | csv-spectrum corpus test (`src/test/csv_corpus.cpp`; header read vs JSON twin, round trip) |
+| `dep/xmlts`, else `XMLTS_ROOT` | `BQ_CORPUS_XMLTS` | xmlts corpus test (`src/test/xml_corpus.cpp`; needs Expat; canonical guard, Native and Interop round trips) |
 | `dep/UnrealEngine/Engine/Config`, else `UNREAL_ENGINE_ROOT/Engine/Config` | `BQ_CORPUS_UNREAL_ENGINE_CONFIG` | Unreal INI corpus test (`src/test/ue_ini_corpus.cpp`; `UNREAL_ENGINE_ROOT` is an engine root) |
 
 | Folder | Source | License | Pinned | Used by |
@@ -78,6 +111,7 @@ finds to the tests and bench apps as a string define:
 | `dep/json_test_data` | <https://github.com/nlohmann/json_test_data> | none (no LICENSE file; the README names licenses of some subfolders only); fetch-only, never commit or copy into inline tests | `a015e5b` (tag `v3.2.0`; 42 `*.json.ubjson` files, 6 `*.json.bson` files) | UBJSON and BSON corpus tests (`**/*.json.ubjson`, `**/*.json.bson` and the `.json` twin) |
 | `dep/bson-corpus` | <https://github.com/mongodb/specifications>, sparse clone of `source/bson-corpus` | CC BY-NC-SA 3.0 (`LICENSE.md`); fetch-only, never commit or copy into inline tests | `4597fe9` (2026-11-27; 31 `tests/*.json` files: 731 valid cases, 4 with `degenerate_bson`, 75 `decodeErrors`) | BSON corpus test (`source/bson-corpus/tests/*.json`) |
 | `dep/csv-spectrum` | <https://github.com/max-mapper/csv-spectrum> | BSD-2-Clause (`package.json`) | `d30e80f` (commit "2.0.0", `package.json` 2.0.0; upstream has no `v2.0.0` tag; 12 `csvs/*.csv` with 12 `json/*.json` twins; 1 twin skip) | CSV corpus test |
+| `dep/xmlts` | <https://www.w3.org/XML/Test/>, release tarball `xmlts20130923.tar.gz` | mixed Sun, OASIS, IBM, NIST and Edinburgh copyrights (see the catalog files); fetch-only, never commit or copy into inline tests | sha256 `9b61db9f5dbffa545f4b8d78422167083a8568c59bd1129f94138f936cf6fc1f` (641522 bytes; 218 selected tests) | XML corpus test (`xmlconf/xmlconf.xml` and its catalogs) |
 | `dep/UnrealEngine` | Unreal Engine source, `Engine/Config/**/*.ini` only | Unreal Engine EULA | 5.8.0, CL 55116800 (`++UE5+Release-5.8`) | Unreal INI tests |
 
 To get them:
@@ -93,6 +127,14 @@ git clone https://github.com/nlohmann/json_test_data dep/json_test_data && git -
 git clone --filter=blob:none --sparse https://github.com/mongodb/specifications dep/bson-corpus && git -C dep/bson-corpus sparse-checkout set source/bson-corpus && git -C dep/bson-corpus checkout 4597fe9
 git clone -c core.autocrlf=false https://github.com/max-mapper/csv-spectrum dep/csv-spectrum && git -C dep/csv-spectrum checkout d30e80f
 git clone -c core.autocrlf=false https://github.com/yaml/yaml-test-suite dep/yaml-test-suite && git -C dep/yaml-test-suite checkout 6ad3d2c
+```
+
+`dep/xmlts` is a tarball, not a git clone:
+
+```sh
+curl -L -o xmlts20130923.tar.gz https://www.w3.org/XML/Test/xmlts20130923.tar.gz
+mkdir -p dep/xmlts
+tar xzf xmlts20130923.tar.gz -C dep/xmlts
 ```
 
 `dep/UnrealEngine` needs an Epic Games account linked to GitHub; copy `Engine/Config` from an
@@ -134,3 +176,10 @@ Notes:
   reads back from its written text as the same Document. One skip, for the twin check only: `location_coordinates` (the twin is one
   object, not an array, and its `Contact Phone Number` is `1234567890`, the CSV has
   `2095257564`). Its round trip still runs.
+- xmlts: the test reads `xmlconf/xmlconf.xml` (Interop, so the catalog entity references stay
+  as written), then each catalog it references, and selects the XML 1.0 Fifth Edition tests
+  (no `VERSION` other than `1.0`, no `RECOMMENDATION` other than `XML1.0*`, no `EDITION` without
+  `5`) with `TYPE="valid"`, `ENTITIES="none"` and an `OUTPUT` file in the first canonical form
+  (not starting with `<!DOCTYPE`): 218 tests. Each takes the canonical guard (the Native read of
+  the input equals the Native read of `OUTPUT`, up to the order of XML attributes), the Native
+  round trip, and the Interop round trip with stable Interop output. The skip list is empty.
