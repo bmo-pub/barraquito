@@ -6,8 +6,8 @@
 
 namespace {
 
-using bq::detail::yaml::anchor_lookup;
-using bq::detail::yaml::anchor_scope;
+using bq::format::yaml::detail::anchor_lookup;
+using bq::format::yaml::detail::anchor_scope;
 
 } // namespace
 

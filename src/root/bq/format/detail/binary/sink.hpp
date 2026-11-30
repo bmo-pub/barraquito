@@ -14,7 +14,7 @@
 #include <string_view>
 #include <utility>
 
-namespace bq::detail::format::binary {
+namespace bq::format::detail::binary {
 
 template <class O>
 struct output_element {
@@ -22,7 +22,7 @@ struct output_element {
 };
 
 template <class O>
-    requires byte_element<std::iter_value_t<O>>
+    requires bq::detail::byte_element<std::iter_value_t<O>>
 struct output_element<O> {
     using type = std::iter_value_t<O>;
 };
@@ -155,4 +155,4 @@ auto make_sink(O out, S end) {
     }
 }
 
-} // namespace bq::detail::format::binary
+} // namespace bq::format::detail::binary

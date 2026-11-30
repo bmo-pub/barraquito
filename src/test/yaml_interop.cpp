@@ -1,17 +1,16 @@
 #include <bq/doc.hpp>
-#include <bq/format/json/read.hpp>
-#include <bq/format/json/write.hpp>
+#include <bq/format/json.hpp>
 #include <bq/format/profile.hpp>
-#include <bq/format/yaml/read.hpp>
-#include <bq/format/yaml/write.hpp>
+#include <bq/format/yaml.hpp>
 #include <bq/make_tree.hpp>
 
-#include "json_support.hpp"
+#include "format_support.hpp"
 
 #include <ryml_all.hpp>
 
 #include <boost/test/unit_test.hpp>
 
+#include <algorithm>
 #include <expected>
 #include <iterator>
 #include <memory_resource>
@@ -28,11 +27,11 @@ using namespace std::string_view_literals;
 
 using bq::test::documents;
 
-constexpr auto interop = bq::format::interop;
+constexpr auto interop = bq::profile::interop;
 
 template <class Tree>
-std::expected<Tree, bq::yaml::read_error> interop_read(std::string_view text) {
-    return bq::yaml::read<Tree>(text, interop);
+std::expected<Tree, bq::format::yaml::read_error> interop_read(std::string_view text) {
+    return bq::yaml.read<Tree>(text, interop);
 }
 
 template <class Tree>
@@ -68,9 +67,9 @@ std::string_view view(c4::csubstr text) {
 }
 
 template <class Tree>
-std::expected<std::string, bq::yaml::write_error> interop_write(Tree const& tree) {
+std::expected<std::string, bq::format::yaml::write_error> interop_write(Tree const& tree) {
     std::string text;
-    auto const result = bq::yaml::write(
+    auto const result = bq::yaml.write(
         tree, std::ranges::subrange(std::back_inserter(text), std::unreachable_sentinel), interop);
     if (!result) {
         return std::unexpected(result.error());
@@ -95,7 +94,7 @@ bool writes_as(Tree const& tree, std::string_view expected) {
 }
 
 template <class Tree>
-bool fails_with(Tree const& tree, bq::yaml::write_errc errc, void const* failing) {
+bool fails_with(Tree const& tree, bq::format::yaml::write_errc errc, void const* failing) {
     auto const result = interop_write(tree);
     BOOST_TEST_REQUIRE(!result.has_value());
     BOOST_TEST((result.error().code == errc));
@@ -104,9 +103,9 @@ bool fails_with(Tree const& tree, bq::yaml::write_errc errc, void const* failing
 }
 
 template <class Tree>
-std::expected<std::string, bq::json::write_error> json_write(Tree const& tree) {
+std::expected<std::string, bq::format::json::write_error> json_write(Tree const& tree) {
     std::string text;
-    auto const result = bq::json::write(
+    auto const result = bq::json.write(
         tree, std::ranges::subrange(std::back_inserter(text), std::unreachable_sentinel), interop);
     if (!result) {
         return std::unexpected(result.error());
@@ -130,6 +129,13 @@ bool round_trips(std::string_view text) {
 template <class Tree>
 Tree typed(std::string_view token, std::string_view type) {
     return bq::make_tree<Tree>({{bq::self, std::string(token)}, {"$bq:t", std::string(type)}});
+}
+
+template <class Tree>
+Tree const& child(Tree const& tree, std::string_view key) {
+    return std::ranges::find(tree.children(), key,
+                             [](auto const& entry) { return std::string_view(entry.first); })
+        ->second;
 }
 
 } // namespace
@@ -294,21 +300,37 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(an_empty_null_token_is_written_empty_except_at_the
 BOOST_AUTO_TEST_CASE_TEMPLATE(types_outside_the_yaml_repository_are_invalid, Tree, documents) {
     for (auto const type : {"num"sv, "uint8"sv, "55799"sv, "datetime"sv, "[[]]"sv, "Int"sv}) {
         auto const tree = bq::make_tree<Tree>({{"a", typed<Tree>("1", type)}});
-        BOOST_TEST(fails_with(tree, bq::yaml::write_errc::invalid_value,
-                              &std::ranges::begin(tree.children())->second),
+        auto const& scalar = std::ranges::begin(tree.children())->second;
+        BOOST_TEST(fails_with(tree, bq::format::yaml::write_errc::invalid_value,
+                              &std::ranges::begin(scalar.children())->second),
                    type);
     }
+}
+
+BOOST_AUTO_TEST_CASE_TEMPLATE(the_first_faulty_attribute_in_key_order_is_the_failure_node, Tree,
+                              documents) {
+    auto const bad_anchor_then_extension =
+        bq::make_tree<Tree>({{"a", {{bq::self, "x"}, {"$bq:a", "a,b"}, {"$bq:x", "1"}}}});
+    BOOST_TEST(fails_with(bad_anchor_then_extension, bq::format::yaml::write_errc::invalid_value,
+                          &child(child(bad_anchor_then_extension, "a"), "$bq:a")));
+    auto const empty_type_then_repeat =
+        bq::make_tree<Tree>({{"a",
+                              {{bq::self, "x"},
+                               {bq::append("$bq:t"sv), ""},
+                               {bq::append("$bq:t"sv), "str"}}}});
+    BOOST_TEST(fails_with(empty_type_then_repeat, bq::format::yaml::write_errc::invalid_value,
+                          &child(child(empty_type_then_repeat, "a"), "$bq:t")));
 }
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(qualifiers_outside_the_yaml_repository_are_invalid, Tree, documents) {
     for (auto const descriptor :
          {"$bq:[55799]"sv, "$bq:{.}"sv, "$bq:[[[]]]"sv, "$bq:{num}"sv, "$bq:[uint8]"sv}) {
         auto const leaf = bq::make_tree<Tree>({{"a", descriptor}});
-        BOOST_TEST(fails_with(leaf, bq::yaml::write_errc::invalid_value,
+        BOOST_TEST(fails_with(leaf, bq::format::yaml::write_errc::invalid_value,
                               &std::ranges::begin(leaf.children())->second),
                    descriptor);
         auto const container = bq::make_tree<Tree>({{bq::self, descriptor}, {"", "x"}});
-        BOOST_TEST(fails_with(container, bq::yaml::write_errc::invalid_value, &container),
+        BOOST_TEST(fails_with(container, bq::format::yaml::write_errc::invalid_value, &container),
                    descriptor);
     }
 }
@@ -336,7 +358,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(repository_names_local_and_verbatim_tags_are_writt
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(a_typed_value_key_is_invalid, Tree, documents) {
     auto const tree = bq::make_tree<Tree>({{"a", "x"}, {"$bq:(int)1", "y"}});
-    BOOST_TEST(fails_with(tree, bq::yaml::write_errc::invalid_value,
+    BOOST_TEST(fails_with(tree, bq::format::yaml::write_errc::invalid_value,
                           &std::ranges::next(std::ranges::begin(tree.children()))->second));
 }
 
@@ -420,9 +442,9 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(a_reserved_typed_scalar_loses_one_dollar_on_write,
     BOOST_TEST(writes_as(typed<Tree>("$$bq:[]", "!Ref"), "!Ref \"$bq:[]\"\n"));
     BOOST_TEST(writes_as(typed<Tree>("$$bq:x", "!Ref"), "!Ref \"$bq:x\"\n"));
     auto const unknown = typed<Tree>("$bq:x", "!Ref");
-    BOOST_TEST(fails_with(unknown, bq::yaml::write_errc::invalid_value, &unknown));
+    BOOST_TEST(fails_with(unknown, bq::format::yaml::write_errc::invalid_value, &unknown));
     auto const descriptor = typed<Tree>("$bq:[]", "!Ref");
-    BOOST_TEST(fails_with(descriptor, bq::yaml::write_errc::invalid_value, &descriptor));
+    BOOST_TEST(fails_with(descriptor, bq::format::yaml::write_errc::invalid_value, &descriptor));
     BOOST_TEST(round_trips<Tree>("- !Ref $bq:[]\n- !Ref \"$bq:x\"\n- !!int $$bq:y\n"));
 }
 
@@ -469,7 +491,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(yaml_bools_nulls_and_containers_are_written_as_jso
 BOOST_AUTO_TEST_CASE_TEMPLATE(json_bools_nulls_and_containers_are_written_as_yaml, Tree,
                               documents) {
     auto const document =
-        bq::json::read<Tree>(R"({"c":true,"d":null,"e":["x",[]],"f":{},"g":"42"})", interop);
+        bq::json.read<Tree>(R"({"c":true,"d":null,"e":["x",[]],"f":{},"g":"42"})", interop);
     BOOST_TEST_REQUIRE(document.has_value());
     auto const yaml = interop_write(*document);
     BOOST_TEST_REQUIRE(yaml.has_value());
@@ -490,14 +512,16 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(numbers_and_yaml_only_tokens_are_invalid_in_the_ot
         BOOST_TEST_REQUIRE(document.has_value());
         auto const json = json_write(*document);
         BOOST_TEST_REQUIRE(!json.has_value(), token);
-        BOOST_TEST((json.error().code == bq::json::write_errc::invalid_value), token);
-        BOOST_TEST(json.error().tree == &std::ranges::begin(document->children())->second, token);
+        BOOST_TEST((json.error().code == bq::format::json::write_errc::invalid_value), token);
+        auto const& a = child(*document, "a");
+        auto const* const failing = token == "True" ? &a : &child(a, "$bq:t");
+        BOOST_TEST(json.error().tree == failing, token);
     }
     for (auto const token : {"1"sv, "-2.5e3"sv, "Infinity"sv}) {
-        auto const document = bq::json::read<Tree>(R"({"a":)" + std::string(token) + "}", interop);
+        auto const document = bq::json.read<Tree>(R"({"a":)" + std::string(token) + "}", interop);
         BOOST_TEST_REQUIRE(document.has_value());
-        BOOST_TEST(fails_with(*document, bq::yaml::write_errc::invalid_value,
-                              &std::ranges::begin(document->children())->second),
+        BOOST_TEST(fails_with(*document, bq::format::yaml::write_errc::invalid_value,
+                              &child(child(*document, "a"), "$bq:t")),
                    token);
     }
 }
@@ -548,7 +572,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(a_yaml_org_name_outside_the_repository_reads_verba
 BOOST_AUTO_TEST_CASE_TEMPLATE(an_undeclared_tag_handle_is_a_syntax_error, Tree, documents) {
     auto const result = interop_read<Tree>("a: !e!foo x");
     BOOST_TEST_REQUIRE(!result.has_value());
-    BOOST_TEST((result.error().code == bq::yaml::read_errc::syntax));
+    BOOST_TEST((result.error().code == bq::format::yaml::read_errc::syntax));
 }
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(key_tags_are_dropped, Tree, documents) {
@@ -708,7 +732,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(a_binary_key_that_is_text_is_written_as_a_text_key
 }
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(bad_descriptors_and_attributes_are_invalid_values, Tree, documents) {
-    using bq::yaml::write_errc;
+    using bq::format::yaml::write_errc;
     auto const first = [](Tree const& tree) -> Tree const* {
         return &std::ranges::begin(tree.children())->second;
     };
@@ -741,7 +765,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(bad_descriptors_and_attributes_are_invalid_values,
 }
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(an_extension_attribute_is_invalid, Tree, documents) {
-    using bq::yaml::write_errc;
+    using bq::format::yaml::write_errc;
     auto const tagged = bq::make_tree<Tree>({{bq::self, "0"}, {"$bq:x", "0"}});
     BOOST_TEST(fails_with(tagged, write_errc::invalid_value,
                           &std::ranges::begin(tagged.children())->second));
@@ -758,8 +782,11 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(binary_and_tags_are_invalid_values_as_json, Tree, 
         BOOST_TEST_REQUIRE(document.has_value(), text);
         auto const json = json_write(*document);
         BOOST_TEST_REQUIRE(!json.has_value(), text);
-        BOOST_TEST((json.error().code == bq::json::write_errc::invalid_value), text);
-        BOOST_TEST(json.error().tree == &std::ranges::begin(document->children())->second, text);
+        BOOST_TEST((json.error().code == bq::format::json::write_errc::invalid_value), text);
+        auto const& a = child(*document, "a");
+        bool const container = text.contains('[') || text.contains('{');
+        auto const* const failing = container ? &a : &child(a, "$bq:t");
+        BOOST_TEST(json.error().tree == failing, text);
     }
 }
 
@@ -813,17 +840,17 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(merge_keys_are_kept_with_the_value_as_read, Tree, 
 }
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(an_alias_needs_a_preceding_anchor_outside_its_node, Tree, documents) {
-    auto const fails_at = [](std::string_view text, bq::yaml::read_errc errc, std::size_t offset,
-                             std::size_t line, std::size_t column) {
+    auto const fails_at = [](std::string_view text, bq::format::yaml::read_errc errc,
+                             std::size_t offset, std::size_t line, std::size_t column) {
         auto const result = interop_read<Tree>(text);
         if (result.has_value()) {
             return false;
         }
         BOOST_TEST_MESSAGE(text << ": error " << result.error().code.message() << " at "
                                 << result.error().offset);
-        return result.error() == bq::yaml::read_error{{errc, offset}, line, column};
+        return result.error() == bq::format::yaml::read_error{{errc, offset}, line, column};
     };
-    using bq::yaml::read_errc;
+    using bq::format::yaml::read_errc;
     BOOST_TEST(fails_at("a: *x\n", read_errc::unknown_anchor, 3, 1, 4));
     BOOST_TEST(fails_at("a: b\n*x : v\n", read_errc::unknown_anchor, 5, 2, 1));
     BOOST_TEST(fails_at("- *x\n- &x a\n", read_errc::unknown_anchor, 2, 1, 3));
@@ -895,7 +922,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(references_round_trip_through_a_document, Tree, do
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(bad_anchors_and_unresolved_aliases_are_invalid_values, Tree,
                               documents) {
-    using bq::yaml::write_errc;
+    using bq::format::yaml::write_errc;
     auto const first = [](Tree const& tree) -> Tree const* {
         return &std::ranges::begin(tree.children())->second;
     };
@@ -947,10 +974,11 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(references_are_invalid_values_as_json, Tree, docum
         BOOST_TEST_REQUIRE(document.has_value(), text);
         auto const json = json_write(*document);
         BOOST_TEST_REQUIRE(!json.has_value(), text);
-        BOOST_TEST((json.error().code == bq::json::write_errc::invalid_value), text);
+        BOOST_TEST((json.error().code == bq::format::json::write_errc::invalid_value), text);
         auto const& a = std::ranges::begin(document->children())->second;
-        auto const* const failing =
-            text.contains("<<") ? &std::ranges::begin(a.children())->second : &a;
+        auto const* const failing = text.contains("<<") ? &std::ranges::begin(a.children())->second
+                                    : text == "a: &x 1\n" ? &child(a, "$bq:a")
+                                                          : &a;
         BOOST_TEST(json.error().tree == failing, text);
     }
     for (auto const text : {"x: &x 1\na: *x\n"sv, "x: &x 1\n*x : b\n"sv}) {
@@ -961,7 +989,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(references_are_invalid_values_as_json, Tree, docum
         x.children().clear();
         auto const json = json_write(copy);
         BOOST_TEST_REQUIRE(!json.has_value(), text);
-        BOOST_TEST((json.error().code == bq::json::write_errc::invalid_value), text);
+        BOOST_TEST((json.error().code == bq::format::json::write_errc::invalid_value), text);
         BOOST_TEST(json.error().tree ==
                        &std::ranges::next(std::ranges::begin(copy.children()))->second,
                    text);
@@ -977,9 +1005,8 @@ BOOST_AUTO_TEST_CASE(the_allocator_constructs_the_root_and_reaches_every_entry) 
     {
         bq::test::default_resource_scope scope(&failing);
         std::pmr::polymorphic_allocator<> const allocator(&arena);
-        result = bq::yaml::read<bq::test::pmr_doc>(text, interop, {}, allocator).value();
-        BOOST_TEST(
-            (bq::yaml::read<bq::test::pmr_doc>(text, interop, allocator).value() == *result));
+        result = bq::yaml.read<bq::test::pmr_doc>(text, interop, {}, allocator).value();
+        BOOST_TEST((bq::yaml.read<bq::test::pmr_doc>(text, interop, allocator).value() == *result));
     }
     BOOST_TEST(result->get_allocator().resource() == &arena);
     auto const& [key, list] = *result->children().begin();
@@ -994,14 +1021,16 @@ BOOST_AUTO_TEST_CASE(the_allocator_constructs_the_root_and_reaches_every_entry) 
 }
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(limits_apply_to_interop_reading, Tree, documents) {
-    auto const fails = [](std::string_view text, bq::yaml::read_options options,
-                          bq::yaml::read_error expected) {
-        auto const result = bq::yaml::read<Tree>(text, interop, options);
+    auto const fails = [](std::string_view text, bq::format::yaml::read_options options,
+                          bq::format::yaml::read_error expected) {
+        auto const result = bq::yaml.read<Tree>(text, interop, options);
         return !result.has_value() && result.error() == expected;
     };
-    BOOST_TEST(bq::yaml::read<Tree>("[1]", interop, {.max_entries = 3}).has_value());
-    BOOST_TEST(fails("[1]", {.max_entries = 2}, {{bq::yaml::read_errc::entry_limit, 1}, 1, 2}));
-    BOOST_TEST(fails("[[x]]", {.max_depth = 1}, {{bq::yaml::read_errc::depth_limit, 1}, 1, 2}));
+    BOOST_TEST(bq::yaml.read<Tree>("[1]", interop, {.max_entries = 3}).has_value());
+    BOOST_TEST(
+        fails("[1]", {.max_entries = 2}, {{bq::format::yaml::read_errc::entry_limit, 1}, 1, 2}));
+    BOOST_TEST(
+        fails("[[x]]", {.max_depth = 1}, {{bq::format::yaml::read_errc::depth_limit, 1}, 1, 2}));
 }
 
 BOOST_AUTO_TEST_SUITE_END()

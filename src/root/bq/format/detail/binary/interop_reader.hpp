@@ -17,7 +17,7 @@
 #include <utility>
 #include <vector>
 
-namespace bq::detail::format::binary {
+namespace bq::format::detail::binary {
 
 // ADR 0024: a tagged byte string up to this size is a `bignum`; above it, `bin`.
 inline constexpr std::size_t max_bignum_size = 4096;
@@ -25,7 +25,7 @@ inline constexpr std::size_t max_bignum_size = 4096;
 // ADR 0014, 0024.
 template <document Tree, class Names>
 class interop_reader {
-    using node_kind = bq::interop::node_kind;
+    using node_kind = bq::format::annotation::node_kind;
 
 public:
     interop_reader(Tree root, std::size_t max_entries)
@@ -224,4 +224,4 @@ private:
     parse_errc failure_ = parse_errc::entry_limit;
 };
 
-} // namespace bq::detail::format::binary
+} // namespace bq::format::detail::binary

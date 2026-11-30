@@ -18,7 +18,7 @@
 #include <utility>
 #include <vector>
 
-namespace bq::detail::xml {
+namespace bq::format::xml::detail {
 
 // Standard base64 with padding and XML whitespace skipped, or nothing when it is not valid.
 inline std::optional<std::vector<std::byte>> decode_base64(std::string_view text) {
@@ -37,7 +37,7 @@ inline std::optional<std::vector<std::byte>> decode_base64(std::string_view text
     return bytes;
 }
 
-template <format::document Tree>
+template <format::detail::document Tree>
 class native_builder {
 public:
     template <class Options>
@@ -105,11 +105,13 @@ public:
         return true;
     }
 
-    bool external_entity_reference() { return state_.fail(bq::xml::read_errc::unsupported_entity); }
+    bool external_entity_reference() {
+        return state_.fail(bq::format::xml::read_errc::unsupported_entity);
+    }
 
-    bool skipped_entity() { return state_.fail(bq::xml::read_errc::unsupported_entity); }
+    bool skipped_entity() { return state_.fail(bq::format::xml::read_errc::unsupported_entity); }
 
-    bq::xml::read_errc failure() const noexcept { return state_.failure(); }
+    bq::format::xml::read_errc failure() const noexcept { return state_.failure(); }
 
     Tree result() && { return std::move(root_); }
 
@@ -292,4 +294,4 @@ private:
     bool markers_ = false;
 };
 
-} // namespace bq::detail::xml
+} // namespace bq::format::xml::detail

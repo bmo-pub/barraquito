@@ -9,6 +9,7 @@ bulk character runs of the JSON emitter).
 |---|---|---|
 | `json_bench` | `src/bench/json_bench.cpp` | [JSON speed report](json_bench.md), against Boost.JSON |
 | `yaml_bench` | `src/bench/yaml_bench.cpp` | [YAML binary read report](yaml_bench.md), against `bq::json` |
+| `cbor_bench` | `src/bench/cbor_bench.cpp` | Native CBOR write of each file of the JSON bench corpus (or of the files given as arguments), one Document per file, in MiB/s (median of 5 runs of 0.3 s), to three outputs: a `back_inserter` of `std::vector<std::byte>` (buffered), and sized `std::vector<std::byte>` and `std::vector<std::uint8_t>` (both one element at a time). A `back_inserter` of `std::vector<std::uint8_t>` is not an accepted output (ADR 0019) |
 
 ## Build
 

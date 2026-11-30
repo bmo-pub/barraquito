@@ -1,7 +1,6 @@
 #include <bq/doc.hpp>
+#include <bq/format/json.hpp>
 #include <bq/format/json/detail/parser.hpp>
-#include <bq/format/json/read.hpp>
-#include <bq/format/json/write.hpp>
 #include <bq/format/profile.hpp>
 
 #include <boost/json/src.hpp>
@@ -41,7 +40,7 @@ struct null_builder {
     bool end_sequence() { return count(); }
     bool member_name(std::string_view name) { return count(name); }
     bool end_of_input() { return true; }
-    bool scalar(bq::detail::json::token_kind, std::string_view text) { return count(text); }
+    bool scalar(bq::format::json::detail::token_kind, std::string_view text) { return count(text); }
 
     bool count(std::string_view text = {}) {
         ++events;
@@ -86,7 +85,7 @@ struct null_handler {
 bool bq_front_end(std::string const& text) {
     null_builder builder;
     char const* const first = text.data();
-    bq::detail::json::parser parser(first, first + text.size(), builder, 0);
+    bq::format::json::detail::parser parser(first, first + text.size(), builder, 0);
     return parser.parse();
 }
 
@@ -101,7 +100,7 @@ bool boost_front_end(std::string const& text) {
 }
 
 bool bq_read(std::string const& text) {
-    return bq::json::read(text).has_value();
+    return bq::json.read(text).has_value();
 }
 
 bool boost_read(std::string const& text) {
@@ -111,34 +110,34 @@ bool boost_read(std::string const& text) {
 }
 
 bool bq_interop_read(std::string const& text) {
-    return bq::json::read(text, bq::format::interop).has_value();
+    return bq::json.read(text, bq::profile::interop).has_value();
 }
 
 std::string bq_interop_written(bq::doc const& doc) {
     std::string out;
-    (void)bq::json::write(
-        doc, std::ranges::subrange(std::back_inserter(out), std::unreachable_sentinel),
-        bq::format::interop);
+    (void)bq::json.write(doc,
+                         std::ranges::subrange(std::back_inserter(out), std::unreachable_sentinel),
+                         bq::profile::interop);
     return out;
 }
 
 std::string bq_written(bq::doc const& doc, std::size_t reserved = 0) {
     std::string out;
     out.reserve(reserved);
-    (void)bq::json::write(
-        doc, std::ranges::subrange(std::back_inserter(out), std::unreachable_sentinel));
+    (void)bq::json.write(doc,
+                         std::ranges::subrange(std::back_inserter(out), std::unreachable_sentinel));
     return out;
 }
 
 bool bq_written_to_ostream(bq::doc const& doc) {
     std::ostringstream out;
-    auto const end = bq::json::write(
+    auto const end = bq::json.write(
         doc, std::ranges::subrange(std::ostreambuf_iterator<char>(out), std::unreachable_sentinel));
     return end.has_value() && out.tellp() > 0;
 }
 
 bool bq_written_to_span(bq::doc const& doc, std::span<char> out) {
-    return bq::json::write(doc, out).has_value();
+    return bq::json.write(doc, out).has_value();
 }
 
 bool is_name(std::string_view name) {
@@ -382,9 +381,9 @@ int main(int argc, char** argv) {
         std::string const& text = *loaded;
         std::string const name = std::filesystem::path(path).filename().string();
         auto const value = json::parse(text);
-        auto const doc = needs_doc ? bq::json::read(text).value() : bq::doc();
+        auto const doc = needs_doc ? bq::json.read(text).value() : bq::doc();
         auto const interop_doc =
-            needs_interop_doc ? bq::json::read(text, bq::format::interop).value() : bq::doc();
+            needs_interop_doc ? bq::json.read(text, bq::profile::interop).value() : bq::doc();
         std::string const json5 = needs_json5 ? json5_of(value) : std::string();
         auto const size = text.size();
 

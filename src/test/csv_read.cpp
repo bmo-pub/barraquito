@@ -1,5 +1,6 @@
 #include <bq/doc.hpp>
-#include <bq/format/csv/read.hpp>
+#include <bq/format/csv.hpp>
+#include <bq/format/profile.hpp>
 #include <bq/make_tree.hpp>
 
 #include "csv_support.hpp"
@@ -18,14 +19,14 @@ namespace {
 
 using namespace std::string_view_literals;
 
-using bq::csv::read_errc;
-using bq::test::csv::documents;
+using bq::format::csv::read_errc;
+using bq::test::documents;
 using bq::test::csv::fails_at;
 using bq::test::csv::keyed_rows;
 using bq::test::csv::reads_as;
 using bq::test::csv::rows_of;
 
-constexpr bq::csv::read_options cells{.header = false};
+constexpr bq::format::csv::read_options cells{.header = false};
 
 template <class Tree>
 bool reads_as_cells(std::string_view text, std::initializer_list<bq::test::csv::row_cells> rows) {
@@ -43,19 +44,35 @@ bool reads_as_keyed(std::string_view text, std::initializer_list<bq::test::csv::
     return reads_as(text, keyed_rows<Tree>(rows), {});
 }
 
+// One Profile (Interop): it may be named; the Native Profile does not compile.
+template <class Profile>
+concept reads_and_writes_with =
+    requires(bq::doc const& tree, std::span<char> out, Profile profile) {
+        bq::csv.read(std::string_view(), profile);
+        bq::csv.write(tree, out, profile);
+    };
+
+static_assert(reads_and_writes_with<bq::profile::interop_t>);
+static_assert(!reads_and_writes_with<bq::profile::native_t>);
+
 } // namespace
 
 BOOST_AUTO_TEST_SUITE(csv_read)
 
 // Spec: Public API.
+BOOST_AUTO_TEST_CASE(the_interop_profile_can_be_named) {
+    BOOST_TEST((bq::csv.read("a,b\n1,2", bq::profile::interop, cells).value() ==
+                rows_of<bq::doc>({{"a", "b"}, {"1", "2"}})));
+}
+
 BOOST_AUTO_TEST_CASE(a_string_literal_reads) {
     BOOST_TEST(
-        (bq::csv::read("a,b\n1,2", cells).value() == rows_of<bq::doc>({{"a", "b"}, {"1", "2"}})));
+        (bq::csv.read("a,b\n1,2", cells).value() == rows_of<bq::doc>({{"a", "b"}, {"1", "2"}})));
 }
 
 BOOST_AUTO_TEST_CASE(a_character_array_without_a_trailing_nul_loses_nothing) {
     char const text[] = {'a', ',', 'b'};
-    BOOST_TEST((bq::csv::read(text, cells).value() == rows_of<bq::doc>({{"a", "b"}})));
+    BOOST_TEST((bq::csv.read(text, cells).value() == rows_of<bq::doc>({{"a", "b"}})));
 }
 
 BOOST_AUTO_TEST_CASE(the_allocator_constructs_the_root_and_reaches_every_entry) {
@@ -64,7 +81,7 @@ BOOST_AUTO_TEST_CASE(the_allocator_constructs_the_root_and_reaches_every_entry) 
     std::pmr::monotonic_buffer_resource arena(&counting);
     std::pmr::polymorphic_allocator<> const allocator(&arena);
     std::optional<bq::test::pmr_doc> result;
-    result = bq::csv::read<bq::test::pmr_doc>(text, cells, allocator).value();
+    result = bq::csv.read<bq::test::pmr_doc>(text, cells, allocator).value();
     BOOST_TEST(!counting.allocations.empty());
     BOOST_TEST(result->get_allocator().resource() == &arena);
     auto const& [key, row] = *result->children().begin();
@@ -79,7 +96,7 @@ BOOST_AUTO_TEST_CASE(the_allocator_only_overload_reads_with_default_options) {
     bq::test::counting_resource counting;
     std::pmr::monotonic_buffer_resource arena(&counting);
     std::pmr::polymorphic_allocator<> const allocator(&arena);
-    auto const result = bq::csv::read<bq::test::pmr_doc>("", allocator);
+    auto const result = bq::csv.read<bq::test::pmr_doc>("", allocator);
     BOOST_TEST_REQUIRE(result.has_value());
     BOOST_TEST(result->get_allocator().resource() == &arena);
     BOOST_TEST(result->children().empty());

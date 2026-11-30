@@ -8,9 +8,9 @@
 #include <cstdint>
 #include <limits>
 
-namespace bq::detail::cbor {
+namespace bq::format::cbor::detail {
 
-namespace binary = bq::detail::format::binary;
+namespace binary = bq::format::detail::binary;
 
 struct codec {
     static constexpr bool has_tags = true;
@@ -182,4 +182,4 @@ private:
 
 static_assert(binary::head_codec<codec>);
 
-} // namespace bq::detail::cbor
+} // namespace bq::format::cbor::detail

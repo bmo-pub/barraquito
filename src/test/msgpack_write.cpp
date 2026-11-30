@@ -1,16 +1,14 @@
 #include <bq/doc.hpp>
-#include <bq/format/msgpack/read.hpp>
-#include <bq/format/msgpack/write.hpp>
+#include <bq/format/msgpack.hpp>
 #include <bq/make_tree.hpp>
 
-#include "json_support.hpp"
+#include "format_support.hpp"
 #include "msgpack_support.hpp"
 
 #include <boost/test/unit_test.hpp>
 
 #include <array>
 #include <cstddef>
-#include <expected>
 #include <iterator>
 #include <ranges>
 #include <span>
@@ -29,7 +27,7 @@ template <class Tree>
 bool round_trips(Tree const& tree) {
     auto const out = bq::test::msgpack::write_bytes(tree);
     BOOST_TEST_REQUIRE(out.has_value());
-    auto const result = bq::msgpack::read<Tree>(*out);
+    auto const result = bq::msgpack.read<Tree>(*out);
     if (!result.has_value()) {
         BOOST_TEST_MESSAGE("read fails at " << result.error().offset << " in "
                                             << bq::test::msgpack::hex(*out));
@@ -180,80 +178,37 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(binary_payloads_and_keys_survive_a_round_trip, Tre
     BOOST_TEST(round_trips(bq::make_tree<Tree>({{bq::self, "\x00"sv}})));
 }
 
-BOOST_AUTO_TEST_CASE_TEMPLATE(text_only_documents_survive_a_round_trip, Tree, documents) {
-    BOOST_TEST(round_trips(bq::make_tree<Tree>({
-        {"name", "barraquito"},
-        {"$schema", "$$"},
-        {"$", "dollar"},
-        {"a$b", {{bq::self, "beside"}, {bq::append(""sv), "x"}, {bq::append(""sv), "y"}}},
-        {"list", {{bq::append(""sv), "1"}, {bq::append(""sv), {{bq::append(""sv), "2"}}}}},
-        {bq::append("item"sv), "true"},
-        {bq::append("item"sv), "null"},
-        {bq::append(""sv), "\"quoted\"\\\b\f\n\r\t caf\xC3\xA9"},
-        {"empty"},
-        {"nested", {{"deeper", bq::make_tree<Tree>({{bq::self, "p"}, {"leaf", ""}})}}},
-    })));
-    auto const longest_text = std::string(4096, 'a');
-    BOOST_TEST(round_trips(bq::make_tree<Tree>({
-        {"name", "barraquito"},
-        {"$schema", "$$"},
-        {"$", "dollar"},
-        {"a$b", {{bq::self, "beside"}, {bq::append(""sv), "x"}, {bq::append(""sv), "y"}}},
-        {"list", {{bq::append(""sv), "1"}, {bq::append(""sv), {{bq::append(""sv), "2"}}}}},
-        {"text", "\"quoted\"\\\b\f\n\r\t caf\xC3\xA9 \xE2\x80\xA8 \xEF\xBB\xBF"},
-        {"empty"},
-        {"", "empty key"},
-        {"longest", std::string_view(longest_text)},
-        {std::string(1100, 'k'), "long key"},
-        {"pairs", {{bq::append("a"sv), "1"}, {bq::append("b"sv), "2"}, {bq::append("a"sv), "3"}}},
-        {"items", {{bq::self, "p"}, {bq::append("$k"sv), "1"}, {bq::append("$k"sv), "2"}}},
-        {"nested", {{"deeper", bq::make_tree<Tree>({{bq::self, "p"}, {"leaf", ""}})}}},
-    })));
-    BOOST_TEST(round_trips(bq::make_tree<Tree>({{bq::self, "p"}})));
-    BOOST_TEST(round_trips(Tree()));
-}
-
 BOOST_AUTO_TEST_CASE(output_elements_follow_the_output_range) {
     auto const tree = bq::make_doc({{"a", "b"}});
     std::vector<unsigned char> sized(5);
-    auto const sized_end = bq::msgpack::write(tree, sized);
+    auto const sized_end = bq::msgpack.write(tree, sized);
     BOOST_TEST_REQUIRE(sized_end.has_value());
     BOOST_TEST((*sized_end == sized.end()));
     BOOST_TEST((sized == std::vector<unsigned char>{0x81, 0xA1, 0x61, 0xA1, 0x62}));
 
     std::vector<std::byte> byte_out;
-    auto const byte_end = bq::msgpack::write(
+    auto const byte_end = bq::msgpack.write(
         tree, std::ranges::subrange(std::back_inserter(byte_out), std::unreachable_sentinel),
-        bq::format::native);
+        bq::profile::native);
     BOOST_TEST_REQUIRE(byte_end.has_value());
     BOOST_TEST(bq::test::msgpack::hex(byte_out) == "81 a1 61 a1 62");
 
     std::array<char, 8> chars{};
-    auto const char_end = bq::msgpack::write(tree, chars);
+    auto const char_end = bq::msgpack.write(tree, chars);
     BOOST_TEST_REQUIRE(char_end.has_value());
     BOOST_TEST(std::string_view(chars.begin(), *char_end) == "\x81\xA1\x61\xA1\x62"sv);
-}
-
-BOOST_AUTO_TEST_CASE(a_full_output_fails_with_sink_full_at_its_offset) {
-    auto const tree = bq::make_doc({{"a", "bcd"}});
-    std::array<std::byte, 4> small{};
-    BOOST_TEST((bq::msgpack::write(tree, small) == std::unexpected(bq::msgpack::write_error{
-                                                       {bq::msgpack::write_errc::sink_full, 4}})));
-    std::array<std::byte, 2> tiny{};
-    BOOST_TEST((bq::msgpack::write(tree, tiny) == std::unexpected(bq::msgpack::write_error{
-                                                      {bq::msgpack::write_errc::sink_full, 2}})));
 }
 
 BOOST_AUTO_TEST_CASE(the_interop_profile_reads_and_writes_text_documents) {
     auto const tree = bq::make_doc({{"a", "b"}, {"c", "d"}});
     std::vector<std::byte> out;
-    BOOST_TEST_REQUIRE(bq::msgpack::write(tree,
-                                          std::ranges::subrange(std::back_inserter(out),
-                                                                std::unreachable_sentinel),
-                                          bq::format::interop)
-                           .has_value());
+    BOOST_TEST_REQUIRE(
+        bq::msgpack
+            .write(tree, std::ranges::subrange(std::back_inserter(out), std::unreachable_sentinel),
+                   bq::profile::interop)
+            .has_value());
     BOOST_TEST(bq::test::msgpack::hex(out) == "82 a1 61 a1 62 a1 63 a1 64");
-    BOOST_TEST((bq::msgpack::read(out, bq::format::interop) == tree));
+    BOOST_TEST((bq::msgpack.read(out, bq::profile::interop) == tree));
 }
 
 BOOST_AUTO_TEST_SUITE_END()

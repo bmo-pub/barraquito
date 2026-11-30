@@ -1,6 +1,5 @@
 #include <bq/doc.hpp>
-#include <bq/format/csv/read.hpp>
-#include <bq/format/csv/write.hpp>
+#include <bq/format/csv.hpp>
 #include <bq/make_tree.hpp>
 
 #include "csv_support.hpp"
@@ -16,27 +15,27 @@ namespace {
 
 using namespace std::string_view_literals;
 
-using bq::csv::write_errc;
+using bq::format::csv::write_errc;
+using bq::test::documents;
 using bq::test::csv::byte_order_marks;
-using bq::test::csv::documents;
 using bq::test::csv::keyed_rows;
 using bq::test::csv::round_trips;
 using bq::test::csv::round_trips_with_every_style;
 using bq::test::csv::rows_of;
 using bq::test::csv::write_text;
 
-constexpr bq::csv::write_options cells{.header = false};
-constexpr bq::csv::write_options keyed{};
+constexpr bq::format::csv::write_options cells{.header = false};
+constexpr bq::format::csv::write_options keyed{};
 
 template <class Tree>
-std::string csv_text(Tree const& tree, bq::csv::write_options options) {
+std::string csv_text(Tree const& tree, bq::format::csv::write_options options) {
     auto const text = write_text(tree, options);
     BOOST_TEST_REQUIRE(text.has_value());
     return *text;
 }
 
 template <class Tree>
-bool fails_with(Tree const& tree, void const* failed_tree, bq::csv::write_options options) {
+bool fails_with(Tree const& tree, void const* failed_tree, bq::format::csv::write_options options) {
     auto const result = write_text(tree, options);
     if (result.has_value()) {
         BOOST_TEST_MESSAGE("writes\n" << *result);
@@ -59,7 +58,7 @@ BOOST_AUTO_TEST_SUITE(csv_write)
 BOOST_AUTO_TEST_CASE_TEMPLATE(a_table_writes_one_record_per_row, Tree, documents) {
     auto const tree = rows_of<Tree>({{"a", "b"}, {"1", "2", "3"}});
     BOOST_TEST(csv_text(tree, cells) == "a,b\r\n1,2,3\r\n");
-    BOOST_TEST(csv_text(tree, {.header = false, .line_ending = bq::csv::line_ending::lf}) ==
+    BOOST_TEST(csv_text(tree, {.header = false, .line_ending = bq::format::csv::line_ending::lf}) ==
                "a,b\n1,2,3\n");
 }
 
@@ -125,7 +124,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(minimal_quotes_a_bom_prefix_in_the_first_field_onl
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(all_quotes_every_field, Tree, documents) {
     BOOST_TEST(csv_text(rows_of<Tree>({{"a", "", "b\"c"}}),
-                        {.header = false, .quoting = bq::csv::quoting::all}) ==
+                        {.header = false, .quoting = bq::format::csv::quoting::all}) ==
                "\"a\",\"\",\"b\"\"c\"\r\n");
 }
 
@@ -154,7 +153,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(every_accepted_document_reads_back_equal, Tree, do
 BOOST_AUTO_TEST_CASE_TEMPLATE(canonical_text_round_trips_byte_exact, Tree, documents) {
     auto const text =
         "a,b,c\r\n\"\"\r\n,\r\n\"x,y\",\"say \"\"hi\"\"\",\"1\r\n2\"\r\n caf\xE9 \r\n"sv;
-    auto const tree = bq::csv::read<Tree>(text, {.header = false});
+    auto const tree = bq::csv.read<Tree>(text, {.header = false});
     BOOST_TEST_REQUIRE(tree.has_value());
     BOOST_TEST(csv_text(*tree, cells) == text);
 }
@@ -162,7 +161,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(canonical_text_round_trips_byte_exact, Tree, docum
 // Spec: Public API, sinks.
 BOOST_AUTO_TEST_CASE_TEMPLATE(a_full_fixed_buffer_reports_the_bytes_written, Tree, documents) {
     std::array<char, 5> out{};
-    auto const result = bq::csv::write(rows_of<Tree>({{"abc", "def"}}), out, cells);
+    auto const result = bq::csv.write(rows_of<Tree>({{"abc", "def"}}), out, cells);
     BOOST_TEST_REQUIRE(!result.has_value());
     BOOST_TEST((result.error().code == write_errc::sink_full));
     BOOST_TEST(result.error().offset == 5u);
@@ -172,7 +171,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(a_full_fixed_buffer_reports_the_bytes_written, Tre
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(a_large_enough_fixed_buffer_returns_the_end, Tree, documents) {
     std::array<char, 8> out{};
-    auto const result = bq::csv::write(rows_of<Tree>({{"a", "b"}}), out, cells);
+    auto const result = bq::csv.write(rows_of<Tree>({{"a", "b"}}), out, cells);
     BOOST_TEST_REQUIRE(result.has_value());
     BOOST_TEST((*result == out.begin() + 5));
     BOOST_TEST(std::string_view(out.data(), 5) == "a,b\r\n");
@@ -180,7 +179,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(a_large_enough_fixed_buffer_returns_the_end, Tree,
 
 BOOST_AUTO_TEST_CASE(a_back_inserter_sink_appends) {
     std::string text = "> ";
-    auto const result = bq::csv::write(
+    auto const result = bq::csv.write(
         rows_of<bq::doc>({{"a", "b"}}),
         std::ranges::subrange(std::back_inserter(text), std::unreachable_sentinel), cells);
     BOOST_TEST_REQUIRE(result.has_value());
@@ -192,7 +191,8 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(a_keyed_table_writes_the_header_then_one_record_pe
                               documents) {
     auto const tree = keyed_rows<Tree>({{{"a", "1"}, {"b", "2"}}, {{"a", "3"}, {"b", "4"}}});
     BOOST_TEST(csv_text(tree, keyed) == "a,b\r\n1,2\r\n3,4\r\n");
-    BOOST_TEST(csv_text(tree, {.line_ending = bq::csv::line_ending::lf}) == "a,b\n1,2\n3,4\n");
+    BOOST_TEST(csv_text(tree, {.line_ending = bq::format::csv::line_ending::lf}) ==
+               "a,b\n1,2\n3,4\n");
 }
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(an_empty_root_writes_nothing_with_a_header, Tree, documents) {
@@ -250,7 +250,8 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(header_fields_follow_the_quoting_rules, Tree, docu
     BOOST_TEST(csv_text(keyed_rows<Tree>({{{"a", ""}}}), keyed) == "a\r\n\"\"\r\n");
     BOOST_TEST(csv_text(keyed_rows<Tree>({{{"", ""}}}), keyed) == "\"\"\r\n\"\"\r\n");
     BOOST_TEST(csv_text(keyed_rows<Tree>({{{"a", ""}, {"b", "2"}}}),
-                        {.quoting = bq::csv::quoting::all}) == "\"a\",\"b\"\r\n\"\",\"2\"\r\n");
+                        {.quoting = bq::format::csv::quoting::all}) ==
+               "\"a\",\"b\"\r\n\"\",\"2\"\r\n");
     BOOST_TEST(csv_text(keyed_rows<Tree>({{{"a,b", "1"}, {"c;d", "2"}}}), {.separator = ';'}) ==
                "a,b;\"c;d\"\r\n1;2\r\n");
 }
@@ -293,30 +294,30 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(cells_read_back_in_header_column_order, Tree, docu
     auto const text =
         csv_text(keyed_rows<Tree>({{{"a", "1"}, {"b", "2"}}, {{"b", "3"}, {"a", "4"}}}), keyed);
     BOOST_TEST(text == "a,b\r\n1,2\r\n4,3\r\n");
-    BOOST_TEST((bq::csv::read<Tree>(text).value() ==
+    BOOST_TEST((bq::csv.read<Tree>(text).value() ==
                 keyed_rows<Tree>({{{"a", "1"}, {"b", "2"}}, {{"a", "4"}, {"b", "3"}}})));
 }
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(a_gap_reads_back_as_an_empty_cell, Tree, documents) {
     auto const text = csv_text(keyed_rows<Tree>({{{"a", "1"}, {"b", "2"}}, {{"b", "3"}}}), keyed);
     BOOST_TEST(text == "a,b\r\n1,2\r\n,3\r\n");
-    BOOST_TEST((bq::csv::read<Tree>(text).value() ==
+    BOOST_TEST((bq::csv.read<Tree>(text).value() ==
                 keyed_rows<Tree>({{{"a", "1"}, {"b", "2"}}, {{"a", ""}, {"b", "3"}}})));
 }
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(extra_cells_pad_the_header_with_empty_names, Tree, documents) {
-    auto const tree = bq::csv::read<Tree>("a\n1,2\n");
+    auto const tree = bq::csv.read<Tree>("a\n1,2\n");
     BOOST_TEST_REQUIRE(tree.has_value());
     auto const text = csv_text(*tree, keyed);
     BOOST_TEST(text == "a,\r\n1,2\r\n");
-    BOOST_TEST((bq::csv::read<Tree>(text).value() == *tree));
+    BOOST_TEST((bq::csv.read<Tree>(text).value() == *tree));
 }
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(a_header_column_that_no_row_reaches_is_not_written, Tree, documents) {
-    auto const tree = bq::csv::read<Tree>("a,b\n1\n2\n");
+    auto const tree = bq::csv.read<Tree>("a,b\n1\n2\n");
     BOOST_TEST_REQUIRE(tree.has_value());
     BOOST_TEST(csv_text(*tree, keyed) == "a\r\n1\r\n2\r\n");
-    auto const header_only = bq::csv::read<Tree>("a,b\n");
+    auto const header_only = bq::csv.read<Tree>("a,b\n");
     BOOST_TEST_REQUIRE(header_only.has_value());
     BOOST_TEST(csv_text(*header_only, keyed) == "");
 }
@@ -326,15 +327,15 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(canonical_keyed_text_round_trips_byte_exact, Tree,
     for (auto const text :
          {"a,b,\"c,d\"\r\n1,2,3\r\n,x\r\n4\r\n\"\"\r\n\"say \"\"hi\"\"\",\"1\r\n2\",caf\xE9\r\n"sv,
           "\"\"\r\n\"\"\r\nx\r\n"sv}) {
-        auto const tree = bq::csv::read<Tree>(text);
+        auto const tree = bq::csv.read<Tree>(text);
         BOOST_TEST_REQUIRE(tree.has_value());
         BOOST_TEST(csv_text(*tree, keyed) == text);
     }
     auto const lf_all = "\"a\",\"b\"\n\"1\",\"\"\n"sv;
-    auto const tree = bq::csv::read<Tree>(lf_all);
+    auto const tree = bq::csv.read<Tree>(lf_all);
     BOOST_TEST_REQUIRE(tree.has_value());
-    BOOST_TEST(csv_text(*tree, {.line_ending = bq::csv::line_ending::lf,
-                                .quoting = bq::csv::quoting::all}) == lf_all);
+    BOOST_TEST(csv_text(*tree, {.line_ending = bq::format::csv::line_ending::lf,
+                                .quoting = bq::format::csv::quoting::all}) == lf_all);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

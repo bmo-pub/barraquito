@@ -6,7 +6,7 @@
 #include <string>
 #include <string_view>
 
-namespace bq::detail::ue_ini {
+namespace bq::format::ue_ini::detail {
 
 struct logical_line {
     std::string text;
@@ -134,4 +134,4 @@ inline classified_line classify(std::string_view text) noexcept {
             .value = trim_ascii_space(text.substr(equals + 1))};
 }
 
-} // namespace bq::detail::ue_ini
+} // namespace bq::format::ue_ini::detail

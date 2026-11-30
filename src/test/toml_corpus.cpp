@@ -1,9 +1,8 @@
 #include <bq/doc.hpp>
-#include <bq/format/interop.hpp>
-#include <bq/format/json/read.hpp>
+#include <bq/format/annotation.hpp>
+#include <bq/format/json.hpp>
 #include <bq/format/profile.hpp>
-#include <bq/format/toml/read.hpp>
-#include <bq/format/toml/write.hpp>
+#include <bq/format/toml.hpp>
 
 #include "toml_support.hpp"
 
@@ -29,7 +28,7 @@ namespace {
 
 using namespace std::string_view_literals;
 
-constexpr auto interop = bq::format::interop;
+constexpr auto interop = bq::profile::interop;
 
 // toml-test, https://github.com/toml-lang/toml-test. MIT License. Copyright (c) 2018 TOML authors.
 // `tests/files-toml-1.1.0` lists the cases, relative to `tests/`. The list and the `.json` files
@@ -105,10 +104,10 @@ std::vector<std::string> checked_cases(std::string_view folder, std::size_t list
 }
 
 // The parser and the Tree recurse once per level (doc/tree.md).
-constexpr bq::toml::read_options corpus_options{.max_depth = 1000};
+constexpr bq::format::toml::read_options corpus_options{.max_depth = 1000};
 
-std::expected<bq::doc, bq::toml::read_error> read(std::string_view text) {
-    return bq::toml::read<bq::doc>(text, interop, corpus_options);
+std::expected<bq::doc, bq::format::toml::read_error> read(std::string_view text) {
+    return bq::toml.read<bq::doc>(text, interop, corpus_options);
 }
 
 std::string_view text_of(bq::doc const& tree) {
@@ -136,16 +135,17 @@ std::string_view interop_type(std::string_view tagged_type) {
 }
 
 bool is_tagged_scalar(bq::doc const& json) {
-    if (bq::interop::kind(json) != bq::interop::node_kind::mapping || json.children().size() != 2) {
+    if (bq::annotation::kind(json) != bq::annotation::node_kind::mapping ||
+        json.children().size() != 2) {
         return false;
     }
     auto const type = json.children().find("type"sv);
     auto const value = json.children().find("value"sv);
     return type != json.children().end() && value != json.children().end() &&
-           bq::interop::kind(type->second) == bq::interop::node_kind::scalar &&
-           bq::interop::kind(value->second) == bq::interop::node_kind::scalar &&
-           bq::interop::qualifier(type->second).empty() &&
-           bq::interop::qualifier(value->second).empty();
+           bq::annotation::kind(type->second) == bq::annotation::node_kind::scalar &&
+           bq::annotation::kind(value->second) == bq::annotation::node_kind::scalar &&
+           bq::annotation::qualifier(type->second).empty() &&
+           bq::annotation::qualifier(value->second).empty();
 }
 
 // Tagged JSON (`{"type": …, "value": …}`), read with the JSON Interop Profile, to the Interop
@@ -158,12 +158,12 @@ bq::doc expected_document(bq::doc const& json) {
         if (type == "string") {
             assign_text(expected, value);
         } else {
-            assign_text(expected, bq::interop::unescaped(value));
+            assign_text(expected, bq::annotation::unescaped(value));
             assign_text(expected.children().emplace_back("$bq:t"sv).second, interop_type(type));
         }
         return expected;
     }
-    bool const is_sequence = bq::interop::kind(json) == bq::interop::node_kind::sequence;
+    bool const is_sequence = bq::annotation::kind(json) == bq::annotation::node_kind::sequence;
     assign_text(expected, is_sequence ? "$bq:[]"sv : "$bq:{}"sv);
     for (auto const& [key, child] : json.children()) {
         expected.children().emplace_back(key, expected_document(child));
@@ -327,8 +327,8 @@ bool same_value(std::string_view type, std::string_view actual, std::string_view
     return actual == expected;
 }
 
-bq::interop::node_kind kind_of(bq::doc const& tree, bool is_root) {
-    return is_root ? bq::interop::node_kind::mapping : bq::interop::kind(tree);
+bq::annotation::node_kind kind_of(bq::doc const& tree, bool is_root) {
+    return is_root ? bq::annotation::node_kind::mapping : bq::annotation::kind(tree);
 }
 
 // Ignores Container Descriptors and mapping Key order; compares values as toml-test does.
@@ -339,11 +339,11 @@ std::optional<std::string> first_difference(bq::doc const& expected, bq::doc con
     if (kind_of(actual, is_root) != kind) {
         return path + ": another kind";
     }
-    if (kind == bq::interop::node_kind::scalar) {
-        auto const type = bq::interop::qualifier(expected);
-        if (bq::interop::qualifier(actual) != type) {
-            return path + ": type \"" + std::string(bq::interop::qualifier(actual)) + "\", not \"" +
-                   std::string(type) + '"';
+    if (kind == bq::annotation::node_kind::scalar) {
+        auto const type = bq::annotation::qualifier(expected);
+        if (bq::annotation::qualifier(actual) != type) {
+            return path + ": type \"" + std::string(bq::annotation::qualifier(actual)) +
+                   "\", not \"" + std::string(type) + '"';
         }
         if (!same_value(type, text_of(actual), text_of(expected))) {
             return path + ": \"" + std::string(text_of(actual)) + "\", not \"" +
@@ -357,7 +357,7 @@ std::optional<std::string> first_difference(bq::doc const& expected, bq::doc con
     }
     auto actual_entry = actual.children().begin();
     for (auto const& [key, child] : expected.children()) {
-        auto const actual_child = kind == bq::interop::node_kind::mapping
+        auto const actual_child = kind == bq::annotation::node_kind::mapping
                                       ? actual.children().find(std::string_view(key))
                                       : actual_entry++;
         if (actual_child == actual.children().end()) {
@@ -385,7 +385,7 @@ BOOST_AUTO_TEST_CASE(valid_cases_read_as_their_tagged_json) {
     for (auto const& test : checked_cases("valid/", listed_valid_cases, read_skipped)) {
         BOOST_TEST_CHECKPOINT(test);
         auto const json_file = (tests_root / test).replace_extension(".json");
-        auto const json = bq::json::read<bq::doc>(contents(json_file), interop);
+        auto const json = bq::json.read<bq::doc>(contents(json_file), interop);
         BOOST_TEST_REQUIRE(json.has_value(), json_file);
         auto const actual = read(contents(tests_root / test));
         if (!actual.has_value()) {

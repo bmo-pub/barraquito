@@ -1,7 +1,6 @@
 #include <bq/doc.hpp>
-#include <bq/format/xml/read.hpp>
+#include <bq/format/xml.hpp>
 #include <bq/format/xml/text.hpp>
-#include <bq/format/xml/write.hpp>
 #include <bq/make_tree.hpp>
 
 #include "xml_support.hpp"
@@ -19,12 +18,12 @@ namespace {
 
 using namespace std::string_view_literals;
 
-using bq::test::xml::documents;
+using bq::test::documents;
 using bq::test::xml::round_trips;
 using bq::test::xml::write_text;
 using bq::test::xml::writes_and_reads_back;
 
-constexpr bq::xml::write_options indented{.indent = 2};
+constexpr bq::format::xml::write_options indented{.indent = 2};
 
 } // namespace
 
@@ -32,31 +31,23 @@ BOOST_AUTO_TEST_SUITE(xml_write)
 
 // Spec "Public API": `escaped`.
 BOOST_AUTO_TEST_CASE(escaped_replaces_markup_characters_and_cr) {
-    BOOST_TEST(bq::xml::escaped("a<b&c>d\r") == "a&lt;b&amp;c&gt;d&#xD;");
-    BOOST_TEST(bq::xml::escaped("\t\n\"'\x01\xC3\xA9") == "\t\n\"'\x01\xC3\xA9");
+    BOOST_TEST(bq::format::xml::escaped("a<b&c>d\r") == "a&lt;b&amp;c&gt;d&#xD;");
+    BOOST_TEST(bq::format::xml::escaped("\t\n\"'\x01\xC3\xA9") == "\t\n\"'\x01\xC3\xA9");
 }
 
 // Spec "Public API": output.
 BOOST_AUTO_TEST_CASE(a_fitting_output_range_gets_the_end_iterator) {
     std::array<char, 8> out{};
-    auto const result = bq::xml::write(bq::make_doc({{"a", "x"}}), out);
+    auto const result = bq::xml.write(bq::make_doc({{"a", "x"}}), out);
     BOOST_TEST_REQUIRE(result.has_value());
     BOOST_TEST((*result == out.end()));
     BOOST_TEST(std::string_view(out.data(), out.size()) == "<a>x</a>");
 }
 
-BOOST_AUTO_TEST_CASE(a_full_output_range_fails_with_the_bytes_written) {
-    std::array<char, 7> out{};
-    auto const result = bq::xml::write(bq::make_doc({{"a", "x"}}), out, bq::format::native);
-    BOOST_TEST_REQUIRE(!result.has_value());
-    BOOST_TEST(
-        (result.error() == bq::xml::write_error{{bq::xml::write_errc::sink_full, 7}, nullptr}));
-}
-
 BOOST_AUTO_TEST_CASE_TEMPLATE(each_write_overload_takes_its_options, Tree, documents) {
     auto const tree = bq::make_tree<Tree>({{"a", {{"b", ""}}}});
     BOOST_TEST(write_text(tree).value() == "<a><b/></a>");
-    BOOST_TEST(write_text(tree, indented, bq::format::native).value() == "<a>\n  <b/>\n</a>");
+    BOOST_TEST(write_text(tree, indented, bq::profile::native).value() == "<a>\n  <b/>\n</a>");
 }
 
 // Spec "Native Profile": element names and Payloads as text.
@@ -178,7 +169,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(a_longer_payload_is_base64, Tree, documents) {
                "<a bq:enc=\"b64\" xmlns:bq=\"urn:barraquito\"></a>"sv.size() + 21848);
     BOOST_TEST(text.starts_with("<a bq:enc=\"b64\" xmlns:bq=\"urn:barraquito\">YWFh"));
     BOOST_TEST(text.ends_with("YWFhYWE=</a>"));
-    BOOST_TEST((bq::xml::read<Tree>(text).value() == tree));
+    BOOST_TEST((bq::xml.read<Tree>(text).value() == tree));
 }
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(a_payload_that_is_not_char_is_base64, Tree, documents) {

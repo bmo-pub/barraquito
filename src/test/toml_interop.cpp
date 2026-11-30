@@ -1,10 +1,9 @@
 #include <bq/doc.hpp>
 #include <bq/format/profile.hpp>
-#include <bq/format/toml/read.hpp>
-#include <bq/format/toml/write.hpp>
+#include <bq/format/toml.hpp>
 #include <bq/make_tree.hpp>
 
-#include "json_support.hpp"
+#include "format_support.hpp"
 #include "toml_support.hpp"
 
 #include <boost/test/unit_test.hpp>
@@ -25,19 +24,19 @@ using bq::test::documents;
 using bq::test::toml::reads_as;
 using bq::test::toml::write_text;
 
-constexpr auto interop = bq::format::interop;
+constexpr auto interop = bq::profile::interop;
 
 template <class Tree>
 bool writes_as(Tree const& tree, std::string_view expected) {
     auto const result = write_text(tree, interop);
     BOOST_TEST_REQUIRE(result.has_value());
     BOOST_TEST(*result == expected);
-    auto const back = bq::toml::read<Tree>(*result, interop);
+    auto const back = bq::toml.read<Tree>(*result, interop);
     return *result == expected && back.has_value() && *back == tree;
 }
 
 template <class Tree>
-bool fails_with(Tree const& tree, bq::toml::write_errc errc, void const* failing) {
+bool fails_with(Tree const& tree, bq::format::toml::write_errc errc, void const* failing) {
     auto const result = write_text(tree, interop);
     BOOST_TEST_REQUIRE(!result.has_value());
     BOOST_TEST((result.error().code == errc));
@@ -52,8 +51,8 @@ Tree const& child(Tree const& tree, std::string_view key) {
         ->second;
 }
 
-constexpr auto invalid_value = bq::toml::write_errc::invalid_value;
-constexpr auto invalid_text = bq::toml::write_errc::invalid_text;
+constexpr auto invalid_value = bq::format::toml::write_errc::invalid_value;
+constexpr auto invalid_text = bq::format::toml::write_errc::invalid_text;
 
 } // namespace
 
@@ -152,10 +151,10 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(keys_that_differ_only_in_dollars_stay_distinct, Tr
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(a_type_attribute_counts_as_an_entry, Tree, documents) {
     auto const text = "a = 1\n"sv;
-    BOOST_TEST(bq::toml::read<Tree>(text, interop, {.max_entries = 3}).has_value());
-    auto const failed = bq::toml::read<Tree>(text, interop, {.max_entries = 2});
+    BOOST_TEST(bq::toml.read<Tree>(text, interop, {.max_entries = 3}).has_value());
+    auto const failed = bq::toml.read<Tree>(text, interop, {.max_entries = 2});
     BOOST_TEST_REQUIRE(!failed.has_value());
-    BOOST_TEST((failed.error().code == bq::toml::read_errc::entry_limit));
+    BOOST_TEST((failed.error().code == bq::format::toml::read_errc::entry_limit));
     BOOST_TEST(failed.error().offset == 4u);
 }
 
@@ -208,8 +207,20 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(names_of_other_formats_are_invalid, Tree, document
     for (auto const type : {"uint8"sv, "float16"sv, "num"sv, "null"sv, "bin"sv, "binary"sv,
                             "timestamp"sv, "!local"sv}) {
         auto const tree = bq::make_tree<Tree>({{"a", {{bq::self, "1"}, {"$bq:t", type}}}});
-        BOOST_TEST(fails_with(tree, invalid_value, &child(tree, "a")), type);
+        BOOST_TEST(fails_with(tree, invalid_value, &child(child(tree, "a"), "$bq:t")), type);
     }
+}
+
+BOOST_AUTO_TEST_CASE_TEMPLATE(the_first_faulty_attribute_in_key_order_is_the_failure_node, Tree,
+                              documents) {
+    auto const extension_then_anchor =
+        bq::make_tree<Tree>({{"a", {{bq::self, "1"}, {"$bq:x", "1"}, {"$bq:a", "p"}}}});
+    BOOST_TEST(fails_with(extension_then_anchor, invalid_value,
+                          &child(child(extension_then_anchor, "a"), "$bq:x")));
+    auto const empty_type_then_anchor =
+        bq::make_tree<Tree>({{"a", {{bq::self, "1"}, {"$bq:t", ""}, {"$bq:a", "p"}}}});
+    BOOST_TEST(fails_with(empty_type_then_anchor, invalid_value,
+                          &child(child(empty_type_then_anchor, "a"), "$bq:t")));
 }
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(str_is_untyped_text, Tree, documents) {
@@ -446,7 +457,7 @@ testpaths = ["tests"]
 strict = true
 warn_unused_ignores = true
 )"sv;
-    auto const tree = bq::toml::read<Tree>(text, interop);
+    auto const tree = bq::toml.read<Tree>(text, interop);
     BOOST_TEST_REQUIRE(tree.has_value());
     auto const written = write_text(*tree, interop);
     BOOST_TEST_REQUIRE(written.has_value());
@@ -487,7 +498,7 @@ debug = false
 [workspace]
 members = ["crates/core", "crates/cli"]
 )"sv;
-    auto const tree = bq::toml::read<Tree>(text, interop);
+    auto const tree = bq::toml.read<Tree>(text, interop);
     BOOST_TEST_REQUIRE(tree.has_value());
     auto const written = write_text(*tree, interop);
     BOOST_TEST_REQUIRE(written.has_value());

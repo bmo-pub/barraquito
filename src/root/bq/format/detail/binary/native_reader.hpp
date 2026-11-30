@@ -14,7 +14,7 @@
 #include <utility>
 #include <vector>
 
-namespace bq::detail::format::binary {
+namespace bq::format::detail::binary {
 
 // ADR 0018: the Native Profile reader.
 template <document Tree>
@@ -130,4 +130,4 @@ private:
     float_text_buffer float_buffer_;
 };
 
-} // namespace bq::detail::format::binary
+} // namespace bq::format::detail::binary

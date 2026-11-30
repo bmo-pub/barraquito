@@ -1,6 +1,5 @@
 #include <bq/doc.hpp>
-#include <bq/format/xml/read.hpp>
-#include <bq/format/xml/write.hpp>
+#include <bq/format/xml.hpp>
 #include <bq/make_tree.hpp>
 
 #include "xml_support.hpp"
@@ -17,16 +16,16 @@ namespace {
 
 using namespace std::string_view_literals;
 
+using bq::format::xml::read_errc;
+using bq::format::xml::write_errc;
+using bq::test::documents;
 using bq::test::xml::chunk_size_scope;
-using bq::test::xml::documents;
 using bq::test::xml::fails_at;
 using bq::test::xml::reads_as;
 using bq::test::xml::write_text;
-using bq::xml::read_errc;
-using bq::xml::write_errc;
 
-constexpr auto interop = bq::format::interop;
-constexpr bq::xml::write_options indented{.indent = 2};
+constexpr auto interop = bq::profile::interop;
+constexpr bq::format::xml::write_options indented{.indent = 2};
 
 template <class Tree>
 bool interop_reads_as(std::string_view text, Tree const& expected) {
@@ -34,7 +33,7 @@ bool interop_reads_as(std::string_view text, Tree const& expected) {
 }
 
 template <class Tree>
-std::string interop_written(Tree const& tree, bq::xml::write_options options = {}) {
+std::string interop_written(Tree const& tree, bq::format::xml::write_options options = {}) {
     auto const text = write_text(tree, options, interop);
     if (!text) {
         BOOST_TEST_MESSAGE("write fails: " << text.error().code.message());
@@ -46,7 +45,7 @@ std::string interop_written(Tree const& tree, bq::xml::write_options options = {
 // The Interop read of `text` writes back to `text` byte for byte.
 template <class Tree>
 bool round_trips_byte_exact(std::string_view text) {
-    auto const tree = bq::xml::read<Tree>(text, interop);
+    auto const tree = bq::xml.read<Tree>(text, interop);
     if (!tree) {
         BOOST_TEST_MESSAGE("read fails: " << tree.error().code.message());
         return false;
@@ -65,7 +64,7 @@ bool write_fails(Tree const& tree, write_errc errc, std::size_t offset, Tree con
         return false;
     }
     BOOST_TEST_MESSAGE("error " << text.error().code.message() << " at " << text.error().offset);
-    return text.error() == bq::xml::write_error{{errc, offset}, &failed};
+    return text.error() == bq::format::xml::write_error{{errc, offset}, &failed};
 }
 
 template <class Tree>
@@ -189,7 +188,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(utf16_input_reads_as_utf8, Tree, documents) {
 BOOST_AUTO_TEST_CASE_TEMPLATE(chunked_feeding_gives_the_same_document, Tree, documents) {
     auto const text = "<!DOCTYPE r [<!ENTITY e 'v'>]>\n<r a='&lt;v&#x41;' b=\"\xC3\xA9\">t&amp;"
                       "\xC3\xA9<![CDATA[<c>]]>\xE2\x82\xAC<s>\xF0\x9F\x98\x80 &e;</s>\r\nend</r>"sv;
-    auto const expected = bq::xml::read<Tree>(text, interop).value();
+    auto const expected = bq::xml.read<Tree>(text, interop).value();
     BOOST_TEST((expected == bq::make_tree<Tree>(
                                 {{"!DOCTYPE", " r [<!ENTITY e 'v'>]"},
                                  {"#", "\n"},
@@ -201,7 +200,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(chunked_feeding_gives_the_same_document, Tree, doc
     for (std::size_t const size : {1, 2, 7}) {
         BOOST_TEST_CONTEXT(size) {
             chunk_size_scope const scope(size);
-            BOOST_TEST((bq::xml::read<Tree>(text, interop).value() == expected));
+            BOOST_TEST((bq::xml.read<Tree>(text, interop).value() == expected));
         }
     }
 }
@@ -210,7 +209,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(chunked_feeding_gives_the_same_document, Tree, doc
 BOOST_AUTO_TEST_CASE_TEMPLATE(max_entries_counts_the_doctype_and_root_pieces, Tree, documents) {
     // Entries: root 1, !DOCTYPE 2, # 3, a 4, # 5.
     auto const text = "<!DOCTYPE a>\n<a/>\n"sv;
-    BOOST_TEST(bq::xml::read<Tree>(text, interop, {.max_entries = 5}).has_value());
+    BOOST_TEST(bq::xml.read<Tree>(text, interop, {.max_entries = 5}).has_value());
     BOOST_TEST(fails_at<Tree>(text, read_errc::entry_limit, 18, 3, 1, {.max_entries = 4}, interop));
     BOOST_TEST(fails_at<Tree>(text, read_errc::entry_limit, 13, 2, 1, {.max_entries = 3}, interop));
     BOOST_TEST(
@@ -254,7 +253,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(comments_and_pis_in_the_doctype_stay_in_it, Tree, 
                          bq::make_tree<Tree>({{"!DOCTYPE", " a [<!--c--><?p d?>]"}, {"a", ""}})));
     BOOST_TEST(reads_as("<!DOCTYPE a [<!--c-->]><a/>",
                         bq::make_tree<Tree>({{"!DOCTYPE", " a [<!--c-->]"}, {"a", ""}}),
-                        {.comments = bq::xml::comments::drop}, interop));
+                        {.comments = bq::format::xml::comments::drop}, interop));
 }
 
 // Expat tests/basic_tests.c (MIT), test_attribute_enum_value.
@@ -296,7 +295,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(max_entries_counts_the_declaration_comments_and_pi
                               documents) {
     // Entries: root 1, ?xml 2, !-- 3, a 4, ?p 5.
     auto const text = "<?xml version='1.0'?><!--c--><a><?p?></a>"sv;
-    BOOST_TEST(bq::xml::read<Tree>(text, interop, {.max_entries = 5}).has_value());
+    BOOST_TEST(bq::xml.read<Tree>(text, interop, {.max_entries = 5}).has_value());
     BOOST_TEST(
         fails_at<Tree>(text, read_errc::entry_limit, 32, 1, 33, {.max_entries = 4}, interop));
     BOOST_TEST(
@@ -312,13 +311,13 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(whitespace_drop_drops_whitespace_pieces, Tree, doc
         reads_as(text,
                  bq::make_tree<Tree>(
                      {{"a", {{"b", ""}, {bq::append("#"sv), "x "}, {"c", " "}, {"!--", "k"}}}}),
-                 {.whitespace = bq::xml::whitespace::drop}, interop));
+                 {.whitespace = bq::format::xml::whitespace::drop}, interop));
 }
 
 // Spec "Interop Profile: Reading": `comments = drop` skips comments as in Native; text split only
 // by a comment is one piece.
 BOOST_AUTO_TEST_CASE_TEMPLATE(comments_drop_joins_text_across_a_comment, Tree, documents) {
-    constexpr bq::xml::read_options drop{.comments = bq::xml::comments::drop};
+    constexpr bq::format::xml::read_options drop{.comments = bq::format::xml::comments::drop};
     BOOST_TEST(reads_as("<!--r--><a>x<!--c-->y</a><!--e-->", leaf<Tree>("xy"), drop, interop));
     BOOST_TEST(
         reads_as("<a>x<!--c-->y<?p?>z</a>",
@@ -332,9 +331,9 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(native_ignores_the_interop_read_options, Tree, doc
     auto const text = "<a> <b/>x<!--c-->y<?p?></a>"sv;
     auto const expected = bq::make_tree<Tree>({{"a", {{"b", ""}, {"#", "xy"}}}});
     BOOST_TEST(reads_as(text, expected));
-    BOOST_TEST(
-        reads_as(text, expected,
-                 {.whitespace = bq::xml::whitespace::keep, .comments = bq::xml::comments::keep}));
+    BOOST_TEST(reads_as(text, expected,
+                        {.whitespace = bq::format::xml::whitespace::keep,
+                         .comments = bq::format::xml::comments::keep}));
 }
 
 // Spec "Reading": Expat errors pass through the Interop Profile.
@@ -357,7 +356,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(normal_form_input_round_trips_byte_for_byte, Tree,
 // Spec "Interop Profile: Writing": not byte-exact; tags, quotes and empty elements are
 // normalized.
 BOOST_AUTO_TEST_CASE_TEMPLATE(tags_and_quotes_are_normalized, Tree, documents) {
-    auto const tree = bq::xml::read<Tree>("<a  x = '1' ><b></b ></a >", interop).value();
+    auto const tree = bq::xml.read<Tree>("<a  x = '1' ><b></b ></a >", interop).value();
     BOOST_TEST(interop_written(tree) == "<a x=\"1\"><b/></a>");
 }
 
@@ -365,7 +364,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(adjacent_pieces_write_as_one_text, Tree, documents
     auto const tree =
         bq::make_tree<Tree>({{"a", {{bq::append("#"sv), "x"}, {bq::append("#"sv), "y"}}}});
     BOOST_TEST(interop_written(tree) == "<a>xy</a>");
-    BOOST_TEST((bq::xml::read<Tree>(interop_written(tree), interop).value() == leaf<Tree>("xy")));
+    BOOST_TEST((bq::xml.read<Tree>(interop_written(tree), interop).value() == leaf<Tree>("xy")));
 }
 
 // Spec "Interop Profile: Writing": XML attribute values are quoted with `"`, or with `'` when the
@@ -625,9 +624,10 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(indent_puts_comments_and_pis_on_lines, Tree, docum
 // Spec "Layout": an Interop read with `whitespace = drop`, written with `indent` 2, pretty-prints.
 BOOST_AUTO_TEST_CASE_TEMPLATE(a_whitespace_drop_read_pretty_prints, Tree, documents) {
     auto const tree =
-        bq::xml::read<Tree>("<?xml version='1.0'?>  <!--c--> <a x='1'>\n <b> <c>t</c></b>\n"
-                            "<?p?>  <d> </d></a>\n",
-                            interop, {.whitespace = bq::xml::whitespace::drop})
+        bq::xml
+            .read<Tree>("<?xml version='1.0'?>  <!--c--> <a x='1'>\n <b> <c>t</c></b>\n"
+                        "<?p?>  <d> </d></a>\n",
+                        interop, {.whitespace = bq::format::xml::whitespace::drop})
             .value();
     BOOST_TEST(interop_written(tree, indented) ==
                "<?xml version=\"1.0\"?>\n<!--c-->\n<a x=\"1\">\n  <b>\n    <c>t</c>\n  </b>\n"

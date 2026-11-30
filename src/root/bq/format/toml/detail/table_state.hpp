@@ -3,7 +3,7 @@
 #include <cstddef>
 #include <unordered_map>
 
-namespace bq::detail::toml {
+namespace bq::format::toml::detail {
 
 enum class node_kind {
     root,
@@ -74,4 +74,4 @@ private:
     std::size_t tables_ = 0;
 };
 
-} // namespace bq::detail::toml
+} // namespace bq::format::toml::detail

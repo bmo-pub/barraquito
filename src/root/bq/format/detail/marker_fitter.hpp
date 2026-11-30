@@ -13,7 +13,7 @@
 #include <string_view>
 #include <utility>
 
-namespace bq::detail::format::native {
+namespace bq::format::detail::native {
 
 enum class marker { none, payload, binary, key, items, pairs };
 
@@ -246,4 +246,4 @@ private:
     bool saw_binary_key_ = false;
 };
 
-} // namespace bq::detail::format::native
+} // namespace bq::format::detail::native

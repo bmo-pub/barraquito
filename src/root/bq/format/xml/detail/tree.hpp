@@ -7,7 +7,7 @@
 #include <span>
 #include <string_view>
 
-namespace bq::detail::xml {
+namespace bq::format::xml::detail {
 
 template <class Tree>
 Tree& add_child(Tree& parent, std::string_view key) {
@@ -31,7 +31,7 @@ bool is_leaf(Tree const& tree) noexcept {
 
 template <class Tree>
 std::string_view payload_of(Tree const& tree) noexcept {
-    return format::payload_text(tree.payload());
+    return format::detail::payload_text(tree.payload());
 }
 
-} // namespace bq::detail::xml
+} // namespace bq::format::xml::detail

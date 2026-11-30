@@ -13,15 +13,15 @@ namespace {
 
 using namespace std::string_view_literals;
 
-using bq::detail::format::native::element_counts_of;
-using bq::detail::format::native::form;
-using bq::detail::format::native::key_spelling;
-using bq::detail::format::native::native_form;
-using bq::detail::format::native::payload_decision;
-using bq::detail::format::native::payload_kind;
-using bq::detail::format::native::spell_key;
+using bq::format::detail::native::element_counts_of;
+using bq::format::detail::native::form;
+using bq::format::detail::native::key_spelling;
+using bq::format::detail::native::native_form;
+using bq::format::detail::native::payload_decision;
+using bq::format::detail::native::payload_kind;
+using bq::format::detail::native::spell_key;
 
-constexpr auto is_text = bq::detail::format::is_text;
+constexpr auto is_text = bq::format::detail::is_text;
 
 } // namespace
 

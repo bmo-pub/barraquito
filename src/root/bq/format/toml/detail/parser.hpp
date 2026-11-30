@@ -13,7 +13,7 @@
 #include <utility>
 #include <vector>
 
-namespace bq::detail::toml {
+namespace bq::format::toml::detail {
 
 template <class Children>
 auto find_child(Children& children, std::string_view key) {
@@ -26,7 +26,7 @@ auto find_child(Children& children, std::string_view key) {
 
 // ADR 0023: one recursive-descent parser that inserts straight into the Document through a
 // Profile policy.
-template <class Policy, format::document Tree>
+template <class Policy, format::detail::document Tree>
 class parser {
 public:
     parser(std::string_view input, std::size_t at, std::size_t max_depth, std::size_t max_entries,
@@ -59,7 +59,7 @@ public:
     node_states<Tree> const& states() const noexcept { return states_; }
 
 private:
-    using read_errc = bq::toml::read_errc;
+    using read_errc = bq::format::toml::read_errc;
 
     struct table_ref {
         Tree* tree;
@@ -343,12 +343,12 @@ private:
     Tree& root_;
     Policy& policy_;
     node_states<Tree> states_;
-    format::depth_limit depth_;
-    format::entry_limit entries_;
+    format::detail::depth_limit depth_;
+    format::detail::entry_limit entries_;
     table_ref table_{};
     std::string key_;
     std::string text_;
     std::vector<path_segment> path_;
 };
 
-} // namespace bq::detail::toml
+} // namespace bq::format::toml::detail

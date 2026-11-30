@@ -12,7 +12,7 @@
 #include <string_view>
 
 // ADR 0024, 0030, 0038.
-namespace bq::detail::ubjson {
+namespace bq::format::ubjson::detail {
 
 namespace names {
 
@@ -147,4 +147,4 @@ private:
     }
 };
 
-} // namespace bq::detail::ubjson
+} // namespace bq::format::ubjson::detail

@@ -1,6 +1,5 @@
 #include <bq/doc.hpp>
-#include <bq/format/ue_ini/read.hpp>
-#include <bq/format/ue_ini/write.hpp>
+#include <bq/format/ue_ini.hpp>
 
 #include "ue_ini_support.hpp"
 
@@ -84,7 +83,7 @@ std::string with_lf(std::string_view text) {
 }
 
 std::optional<bq::doc> read(std::string const& name, std::string_view text) {
-    auto result = bq::ue_ini::read(text);
+    auto result = bq::ue_ini.read(text);
     if (!result) {
         BOOST_TEST(result.has_value(), name << ": " << result.error().code.message() << " at "
                                             << result.error().line << ':' << result.error().column);

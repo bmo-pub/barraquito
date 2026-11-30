@@ -11,10 +11,10 @@
 #include <unordered_map>
 #include <vector>
 
-namespace bq::detail::csv {
+namespace bq::format::csv::detail {
 
 inline bool starts_with_any_bom(std::string_view bytes) noexcept {
-    return bytes.starts_with(bq::detail::format::utf8_byte_order_mark) ||
+    return bytes.starts_with(bq::format::detail::utf8_byte_order_mark) ||
            starts_with_wide_bom(bytes);
 }
 
@@ -30,7 +30,7 @@ struct emit_style {
 template <class Sink>
 class emitter {
 public:
-    using errc = bq::csv::write_errc;
+    using errc = bq::format::csv::write_errc;
 
     emitter(Sink& sink, emit_style style) noexcept : sink_(sink), style_(style) {}
 
@@ -100,7 +100,7 @@ private:
     std::vector<std::string_view> const& fields_in_order(Tree const& row) {
         fields_.clear();
         for (auto const& [cell_key, cell] : row.children()) {
-            fields_.push_back(bq::detail::format::payload_text(cell.payload()));
+            fields_.push_back(bq::format::detail::payload_text(cell.payload()));
         }
         return fields_;
     }
@@ -115,7 +115,7 @@ private:
             if (column >= fields_.size()) {
                 fields_.resize(column + 1);
             }
-            fields_[column] = bq::detail::format::payload_text(cell.payload());
+            fields_[column] = bq::format::detail::payload_text(cell.payload());
         }
         return fields_;
     }
@@ -179,4 +179,4 @@ private:
     void const* failed_tree_ = nullptr;
 };
 
-} // namespace bq::detail::csv
+} // namespace bq::format::csv::detail

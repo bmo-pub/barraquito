@@ -2,7 +2,7 @@
 
 #include <bq/format/bson/detail/parser.hpp>
 #include <bq/format/bson/error.hpp>
-#include <bq/format/detail/binary/native_writer.hpp>
+#include <bq/format/detail/binary/native_text.hpp>
 #include <bq/format/detail/document.hpp>
 #include <bq/format/detail/markers.hpp>
 #include <bq/format/detail/native_form.hpp>
@@ -12,7 +12,7 @@
 #include <string>
 #include <string_view>
 
-namespace bq::detail::bson {
+namespace bq::format::bson::detail {
 
 // ADR 0012, 0018: one traversal; `Output` is an `element_sink` of either pass.
 template <class Output>
@@ -20,20 +20,22 @@ class native_writer {
 public:
     explicit native_writer(Output& out) : out_(out) {}
 
-    template <format::document Tree>
+    template <format::detail::document Tree>
     bool write(Tree const& tree) {
-        auto const elements = format::native::native_form(tree);
+        auto const elements = format::detail::native::native_form(tree);
         if (!out_.begin_document()) {
             return false;
         }
         switch (elements.kind) {
-        case format::native::form::payload:
-            if (!tree.payload().empty() && !payload_element(format::markers::payload, tree)) {
+        case format::detail::native::form::payload:
+            if (!tree.payload().empty() &&
+                !payload_element(format::detail::markers::payload, tree)) {
                 return false;
             }
             break;
-        case format::native::form::sequence:
-            if (!out_.element(element_type::array, {}, format::markers::items) || !array(tree)) {
+        case format::detail::native::form::sequence:
+            if (!out_.element(element_type::array, {}, format::detail::markers::items) ||
+                !array(tree)) {
                 return false;
             }
             break;
@@ -46,26 +48,28 @@ public:
     }
 
     // Only the measure pass fails here: a document, string or binary size above `max_size`.
-    bq::bson::write_errc failure() const noexcept { return bq::bson::write_errc::invalid_value; }
+    bq::format::bson::write_errc failure() const noexcept { return bq::format::bson::write_errc::invalid_value; }
 
     void const* failed_tree() const noexcept { return failed_tree_; }
 
 private:
     template <class Tree>
-    bool body(Tree const& tree, format::native::form_elements const& elements) {
-        if (elements.payload_member && !payload_element(format::markers::payload, tree)) {
+    bool body(Tree const& tree, format::detail::native::form_elements const& elements) {
+        if (elements.payload_member && !payload_element(format::detail::markers::payload, tree)) {
             return false;
         }
         switch (elements.kind) {
-        case format::native::form::items:
+        case format::detail::native::form::items:
             return (!elements.key_member ||
                     payload_value(elements.key, tree,
                                   [&](element_type type) {
-                                      return out_.element(type, {}, format::markers::key);
+                                      return out_.element(type, {}, format::detail::markers::key);
                                   })) &&
-                   out_.element(element_type::array, {}, format::markers::items) && array(tree);
-        case format::native::form::pairs:
-            return out_.element(element_type::array, {}, format::markers::pairs) && pairs(tree);
+                   out_.element(element_type::array, {}, format::detail::markers::items) &&
+                   array(tree);
+        case format::detail::native::form::pairs:
+            return out_.element(element_type::array, {}, format::detail::markers::pairs) &&
+                   pairs(tree);
         default:
             for (auto const& [key, child] : tree.children()) {
                 if (!named_member(key, child)) {
@@ -107,12 +111,12 @@ private:
 
     template <class Tree>
     bool named_member(std::string_view key, Tree const& child) {
-        switch (format::native::spell_key(key, format::is_text)) {
-        case format::native::key_spelling::binary:
-            return member({}, format::binary::binary_key_text(key, key_text_), child);
-        case format::native::key_spelling::escaped:
-            return member(std::string_view(&format::markers::prefix, 1), key, child);
-        case format::native::key_spelling::text:
+        switch (format::detail::native::spell_key(key, format::detail::is_text)) {
+        case format::detail::native::key_spelling::binary:
+            return member({}, format::detail::binary::binary_key_text(key, key_text_), child);
+        case format::detail::native::key_spelling::escaped:
+            return member(std::string_view(&format::detail::markers::prefix, 1), key, child);
+        case format::detail::native::key_spelling::text:
             break;
         }
         return member({}, key, child);
@@ -130,11 +134,11 @@ private:
 
     template <class Tree, class Element>
     bool value(Tree const& child, Element const& element) {
-        auto const elements = format::native::native_form(child);
+        auto const elements = format::detail::native::native_form(child);
         switch (elements.kind) {
-        case format::native::form::payload:
-            return payload_value(format::payload_text(child.payload()), child, element);
-        case format::native::form::sequence:
+        case format::detail::native::form::payload:
+            return payload_value(format::detail::payload_text(child.payload()), child, element);
+        case format::detail::native::form::sequence:
             return element(element_type::array) && array(child);
         default:
             return element(element_type::document) && out_.begin_document() &&
@@ -144,15 +148,15 @@ private:
 
     template <class Tree>
     bool payload_element(std::string_view marker, Tree const& tree) {
-        return payload_value(format::payload_text(tree.payload()), tree,
+        return payload_value(format::detail::payload_text(tree.payload()), tree,
                              [&](element_type type) { return out_.element(type, {}, marker); });
     }
 
     template <class Tree, class Element>
     bool payload_value(std::string_view payload, Tree const& tree, Element const& element) {
-        if (format::native::payload_decision(payload, format::is_text,
-                                             format::binary::max_text_payload_size) ==
-            format::native::payload_kind::bytes) {
+        if (format::detail::native::payload_decision(
+                payload, format::detail::is_text, format::detail::binary::max_text_payload_size) ==
+            format::detail::native::payload_kind::bytes) {
             return element(element_type::binary) && sized(out_.binary(0, payload), tree);
         }
         return element(element_type::string) && sized(out_.string(payload), tree);
@@ -176,4 +180,4 @@ private:
     void const* failed_tree_ = nullptr;
 };
 
-} // namespace bq::detail::bson
+} // namespace bq::format::bson::detail

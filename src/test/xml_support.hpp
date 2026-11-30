@@ -2,12 +2,11 @@
 
 #include <bq/doc.hpp>
 #include <bq/format/profile.hpp>
-#include <bq/format/xml/read.hpp>
-#include <bq/format/xml/write.hpp>
+#include <bq/format/xml.hpp>
 
+#include "format_support.hpp"
 #include "support.hpp"
 
-#include <boost/mpl/list.hpp>
 #include <boost/test/unit_test.hpp>
 
 #include <algorithm>
@@ -23,12 +22,10 @@
 
 namespace bq::test::xml {
 
-using documents = boost::mpl::list<bq::doc, pmr_doc>;
-
-template <class Tree, class Profile = bq::format::native_t>
-bool reads_as(std::string_view text, Tree const& expected, bq::xml::read_options options = {},
-              Profile profile = bq::format::native) {
-    auto const result = bq::xml::read<Tree>(text, profile, options);
+template <class Tree, class Profile = bq::profile::native_t>
+bool reads_as(std::string_view text, Tree const& expected,
+              bq::format::xml::read_options options = {}, Profile profile = bq::profile::native) {
+    auto const result = bq::xml.read<Tree>(text, profile, options);
     if (!result.has_value()) {
         BOOST_TEST_MESSAGE("read fails: " << result.error().code.message() << " at "
                                           << result.error().offset);
@@ -37,11 +34,11 @@ bool reads_as(std::string_view text, Tree const& expected, bq::xml::read_options
     return *result == expected;
 }
 
-template <class Tree, class Profile = bq::format::native_t>
-bool fails_at(std::string_view text, bq::xml::read_errc errc, std::size_t offset, std::size_t line,
-              std::size_t column, bq::xml::read_options options = {},
-              Profile profile = bq::format::native) {
-    auto const result = bq::xml::read<Tree>(text, profile, options);
+template <class Tree, class Profile = bq::profile::native_t>
+bool fails_at(std::string_view text, bq::format::xml::read_errc errc, std::size_t offset,
+              std::size_t line, std::size_t column, bq::format::xml::read_options options = {},
+              Profile profile = bq::profile::native) {
+    auto const result = bq::xml.read<Tree>(text, profile, options);
     if (result.has_value()) {
         BOOST_TEST_MESSAGE("read succeeds");
         return false;
@@ -49,15 +46,15 @@ bool fails_at(std::string_view text, bq::xml::read_errc errc, std::size_t offset
     auto const& error = result.error();
     BOOST_TEST_MESSAGE("error " << error.code.message() << " at " << error.offset << " "
                                 << error.line << ":" << error.column);
-    return error == bq::xml::read_error{{errc, offset}, line, column};
+    return error == bq::format::xml::read_error{{errc, offset}, line, column};
 }
 
-template <class Tree, class Profile = bq::format::native_t>
-std::expected<std::string, bq::xml::write_error> write_text(Tree const& tree,
-                                                            bq::xml::write_options options = {},
-                                                            Profile profile = bq::format::native) {
+template <class Tree, class Profile = bq::profile::native_t>
+std::expected<std::string, bq::format::xml::write_error>
+write_text(Tree const& tree, bq::format::xml::write_options options = {},
+           Profile profile = bq::profile::native) {
     std::string text;
-    auto const result = bq::xml::write(
+    auto const result = bq::xml.write(
         tree, std::ranges::subrange(std::back_inserter(text), std::unreachable_sentinel), profile,
         options);
     if (!result) {
@@ -67,7 +64,7 @@ std::expected<std::string, bq::xml::write_error> write_text(Tree const& tree,
 }
 
 template <class Tree>
-std::optional<std::string> written(Tree const& tree, bq::xml::write_options options) {
+std::optional<std::string> written(Tree const& tree, bq::format::xml::write_options options) {
     auto text = write_text(tree, options);
     if (!text.has_value()) {
         BOOST_TEST_MESSAGE("write fails: " << text.error().code.message());
@@ -78,7 +75,7 @@ std::optional<std::string> written(Tree const& tree, bq::xml::write_options opti
 
 template <class Tree>
 bool reads_back(Tree const& tree, std::string_view text) {
-    auto const result = bq::xml::read<Tree>(text);
+    auto const result = bq::xml.read<Tree>(text);
     if (!result.has_value() || *result != tree) {
         BOOST_TEST_MESSAGE("reads back differently from\n" << text);
         return false;
@@ -89,7 +86,7 @@ bool reads_back(Tree const& tree, std::string_view text) {
 // Writes `tree`, compares the text with `expected` and reads it back to `tree`.
 template <class Tree>
 bool writes_and_reads_back(Tree const& tree, std::string_view expected,
-                           bq::xml::write_options options = {}) {
+                           bq::format::xml::write_options options = {}) {
     auto const text = written(tree, options);
     if (text && *text != expected) {
         BOOST_TEST_MESSAGE("writes\n" << *text << "\nnot\n" << expected);
@@ -100,7 +97,7 @@ bool writes_and_reads_back(Tree const& tree, std::string_view expected,
 
 // `read(write(tree)) == tree` with `options`.
 template <class Tree>
-bool round_trips(Tree const& tree, bq::xml::write_options options = {}) {
+bool round_trips(Tree const& tree, bq::format::xml::write_options options = {}) {
     auto const text = written(tree, options);
     return text && reads_back(tree, *text);
 }
@@ -139,14 +136,15 @@ bool equal_up_to_attribute_order(Tree const& left, Tree const& right, bool attri
 // Sets the reader's chunk size for one scope (spec "Public API": chunks).
 class chunk_size_scope {
 public:
-    explicit chunk_size_scope(std::size_t size) noexcept : previous_(bq::detail::xml::chunk_size) {
-        bq::detail::xml::chunk_size = size;
+    explicit chunk_size_scope(std::size_t size) noexcept
+        : previous_(bq::format::xml::detail::chunk_size) {
+        bq::format::xml::detail::chunk_size = size;
     }
 
     chunk_size_scope(chunk_size_scope const&) = delete;
     chunk_size_scope& operator=(chunk_size_scope const&) = delete;
 
-    ~chunk_size_scope() { bq::detail::xml::chunk_size = previous_; }
+    ~chunk_size_scope() { bq::format::xml::detail::chunk_size = previous_; }
 
 private:
     std::size_t previous_;

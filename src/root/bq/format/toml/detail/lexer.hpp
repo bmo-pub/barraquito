@@ -10,7 +10,7 @@
 #include <string>
 #include <string_view>
 
-namespace bq::detail::toml {
+namespace bq::format::toml::detail {
 
 struct scalar_token {
     std::string_view text;
@@ -18,7 +18,7 @@ struct scalar_token {
 };
 
 struct failure {
-    bq::toml::read_errc errc;
+    bq::format::toml::read_errc errc;
     std::size_t offset;
 };
 
@@ -60,7 +60,7 @@ inline void append_utf8(std::string& out, std::uint32_t code_point) {
 
 class lexer {
 public:
-    using read_errc = bq::toml::read_errc;
+    using read_errc = bq::format::toml::read_errc;
 
     lexer(std::string_view input, std::size_t at) noexcept : input_(input), at_(at) {}
 
@@ -385,4 +385,4 @@ private:
     std::optional<failure> first_failure_;
 };
 
-} // namespace bq::detail::toml
+} // namespace bq::format::toml::detail

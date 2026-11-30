@@ -13,10 +13,10 @@
 #include <utility>
 #include <vector>
 
-namespace bq::detail::json {
+namespace bq::format::json::detail {
 
 // ADR 0014.
-template <format::document Tree>
+template <format::detail::document Tree>
 class interop_builder {
 public:
     interop_builder(Tree root, std::size_t max_entries)
@@ -28,8 +28,8 @@ public:
         if (!entries_.count()) {
             return false;
         }
-        auto& [key, child] =
-            frames_.back()->children().emplace_back(format::interop::escaped(name, escaped_));
+        auto& [key, child] = frames_.back()->children().emplace_back(
+            format::detail::interop::escaped(name, escaped_));
         pending_ = &child;
         return true;
     }
@@ -37,7 +37,8 @@ public:
     bool end_mapping() {
         auto& mapping = *frames_.back();
         if (mapping.children().empty()) {
-            format::interop::assign_text(mapping, format::interop::mapping_descriptor);
+            format::detail::interop::assign_text(mapping,
+                                                 format::detail::interop::mapping_descriptor);
         }
         frames_.pop_back();
         return true;
@@ -48,7 +49,8 @@ public:
         if (sequence == nullptr) {
             return false;
         }
-        format::interop::assign_text(*sequence, format::interop::sequence_descriptor);
+        format::detail::interop::assign_text(*sequence,
+                                             format::detail::interop::sequence_descriptor);
         return true;
     }
 
@@ -62,7 +64,8 @@ public:
         if (target == nullptr) {
             return false;
         }
-        format::interop::assign_text(*target, format::interop::escaped(text, escaped_));
+        format::detail::interop::assign_text(*target,
+                                             format::detail::interop::escaped(text, escaped_));
         switch (kind) {
         case token_kind::number:
             return type(*target, names::number);
@@ -85,7 +88,7 @@ private:
         if (!entries_.count()) {
             return false;
         }
-        format::interop::add_attribute(tree, format::interop::type_key, name);
+        format::detail::interop::add_attribute(tree, format::detail::interop::type_key, name);
         return true;
     }
 
@@ -108,10 +111,10 @@ private:
     }
 
     Tree root_;
-    format::entry_limit entries_;
+    format::detail::entry_limit entries_;
     Tree* pending_;
     std::vector<Tree*> frames_;
     std::string escaped_;
 };
 
-} // namespace bq::detail::json
+} // namespace bq::format::json::detail

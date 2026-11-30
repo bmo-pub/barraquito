@@ -13,7 +13,7 @@
 #include <type_traits>
 #include <utility>
 
-namespace bq::detail::json {
+namespace bq::format::json::detail {
 
 enum class parse_errc { syntax, unexpected_end, depth_limit, builder };
 
@@ -731,11 +731,11 @@ private:
     std::size_t wide_size_ = 0;
     std::string_view pending_;
     position pending_at_;
-    format::depth_limit depth_;
+    format::detail::depth_limit depth_;
     [[no_unique_address]] std::conditional_t<contiguous, char const*, std::nullptr_t> first_{};
     [[no_unique_address]] std::conditional_t<contiguous, std::nullptr_t, position> counted_{};
     position token_;
     parse_failure failure_{};
 };
 
-} // namespace bq::detail::json
+} // namespace bq::format::json::detail

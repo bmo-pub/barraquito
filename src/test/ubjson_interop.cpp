@@ -1,10 +1,9 @@
 #include <bq/doc.hpp>
-#include <bq/format/interop.hpp>
-#include <bq/format/ubjson/read.hpp>
-#include <bq/format/ubjson/write.hpp>
+#include <bq/format/annotation.hpp>
+#include <bq/format/ubjson.hpp>
 #include <bq/make_tree.hpp>
 
-#include "json_support.hpp"
+#include "format_support.hpp"
 #include "ubjson_support.hpp"
 
 #include <boost/test/unit_test.hpp>
@@ -22,14 +21,14 @@ namespace {
 
 using namespace std::string_view_literals;
 
-using bq::format::interop_t;
+using bq::format::ubjson::optimization;
+using bq::profile::interop_t;
 using bq::test::documents;
 using bq::test::ubjson::interop_reads_as;
 using bq::test::ubjson::interop_round_trips;
 using bq::test::ubjson::interop_write_fails_at;
 using bq::test::ubjson::ub;
 using bq::test::ubjson::written;
-using bq::ubjson::optimization;
 
 using cases = std::initializer_list<std::pair<std::string_view, std::string_view>>;
 
@@ -95,15 +94,16 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(a_packed_array_is_one_entry_and_checks_its_chars, 
     BOOST_TEST(bq::test::ubjson::interop_read<Tree>(input, {0, 2}).has_value());
     auto const limited = bq::test::ubjson::interop_read<Tree>(input, {0, 1});
     BOOST_TEST_REQUIRE(!limited.has_value());
-    BOOST_TEST(limited.error().code == bq::ubjson::read_errc::entry_limit);
+    BOOST_TEST(limited.error().code == bq::format::ubjson::read_errc::entry_limit);
     BOOST_TEST(bq::test::ubjson::interop_read<Tree>(input, {1, 0}).has_value());
     auto const high = bq::test::ubjson::interop_read<Tree>(ub("[$C#i<03>a<80>c"));
     BOOST_TEST_REQUIRE(!high.has_value());
-    BOOST_TEST((high.error() == bq::ubjson::read_error{{bq::ubjson::read_errc::syntax, 7}}));
+    BOOST_TEST(
+        (high.error() == bq::format::ubjson::read_error{bq::format::ubjson::read_errc::syntax, 7}));
     auto const truncated = bq::test::ubjson::interop_read<Tree>(ub("[$l#i<02><00 00 00 01>"));
     BOOST_TEST_REQUIRE(!truncated.has_value());
-    BOOST_TEST(
-        (truncated.error() == bq::ubjson::read_error{{bq::ubjson::read_errc::unexpected_end, 10}}));
+    BOOST_TEST((truncated.error() ==
+                bq::format::ubjson::read_error{bq::format::ubjson::read_errc::unexpected_end, 10}));
 }
 
 // Spec rule: `int` for the shortest marker; else the marker's width name.
@@ -196,8 +196,8 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(invalid_highprec_text_and_high_chars_fail_to_read,
         BOOST_TEST_CONTEXT(input) {
             auto const result = bq::test::ubjson::interop_read<Tree>(ub(input));
             BOOST_TEST_REQUIRE(!result.has_value());
-            BOOST_TEST(
-                (result.error() == bq::ubjson::read_error{{bq::ubjson::read_errc::syntax, 0}}));
+            BOOST_TEST((result.error() ==
+                        bq::format::ubjson::read_error{bq::format::ubjson::read_errc::syntax, 0}));
         }
     }
 }
@@ -373,6 +373,14 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(the_writer_accepts_only_ubjson_type_names, Tree, d
 }
 
 // Spec rule: the rejected list.
+BOOST_AUTO_TEST_CASE_TEMPLATE(the_first_faulty_attribute_in_key_order_is_the_failure_node, Tree,
+                              documents) {
+    auto const extension_then_anchor =
+        bq::make_tree<Tree>({{bq::self, "1"}, {"$bq:x", "1"}, {"$bq:a", "p"}});
+    BOOST_TEST(interop_write_fails_at(extension_then_anchor) ==
+               &extension_then_anchor.children().begin()->second);
+}
+
 BOOST_AUTO_TEST_CASE_TEMPLATE(the_writer_rejects_other_annotations_and_typed_keys, Tree,
                               documents) {
     auto const extension = bq::make_tree<Tree>({{bq::self, "1"}, {"$bq:t", "int"}, {"$bq:x", "1"}});

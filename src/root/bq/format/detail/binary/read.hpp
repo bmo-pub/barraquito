@@ -11,7 +11,7 @@
 #include <type_traits>
 #include <utility>
 
-namespace bq::detail::format::binary {
+namespace bq::format::detail::binary {
 
 // A Format's `read_errc` has the enumerators of `parse_errc`; `unsupported_key` is optional.
 template <class Errc>
@@ -44,19 +44,20 @@ struct codec_parser {
 };
 
 template <class Tree, template <class, class> class Parser, class Reader, class Source>
-auto read_source(Source& source, Reader& reader, std::size_t max_depth)
-    -> std::expected<Tree, parse_failure> {
+auto read_source(Source& source, Reader& reader, std::size_t max_depth) {
+    using failure =
+        std::remove_cvref_t<decltype(std::declval<Parser<Source, Reader>&>().failure())>;
     Parser<Source, Reader> items(source, reader, max_depth);
     if (!items.parse()) {
-        return std::unexpected(items.failure());
+        return std::expected<Tree, failure>(std::unexpect, items.failure());
     }
-    return std::move(reader).result();
+    return std::expected<Tree, failure>(std::move(reader).result());
 }
 
 // ADR 0019: bounded arrays are read whole.
-template <class Tree, template <class, class> class Parser, class Reader, byte_element_range I>
-auto parse_input(I&& input, Reader& reader, std::size_t max_depth)
-    -> std::expected<Tree, parse_failure> {
+template <class Tree, template <class, class> class Parser, class Reader,
+          bq::detail::byte_element_range I>
+auto parse_input(I&& input, Reader& reader, std::size_t max_depth) {
     if constexpr (std::ranges::contiguous_range<I> && std::ranges::sized_range<I>) {
         contiguous_source source(std::ranges::data(input), std::ranges::size(input));
         return read_source<Tree, Parser>(source, reader, max_depth);
@@ -66,11 +67,4 @@ auto parse_input(I&& input, Reader& reader, std::size_t max_depth)
     }
 }
 
-template <class Tree, class Codec, class Reader, byte_element_range I>
-auto read_input(I&& input, Reader& reader, std::size_t max_depth)
-    -> std::expected<Tree, parse_failure> {
-    return parse_input<Tree, codec_parser<Codec>::template type>(std::forward<I>(input), reader,
-                                                                 max_depth);
-}
-
-} // namespace bq::detail::format::binary
+} // namespace bq::format::detail::binary

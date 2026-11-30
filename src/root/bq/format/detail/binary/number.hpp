@@ -19,7 +19,7 @@
 #include <type_traits>
 #include <vector>
 
-namespace bq::detail::format::binary {
+namespace bq::format::detail::binary {
 
 // The value is `magnitude` when not negative, else -1 - magnitude.
 struct signed_integer {
@@ -312,4 +312,4 @@ inline std::string_view scalar_text(item_head const& head, integer_text_buffer& 
     }
 }
 
-} // namespace bq::detail::format::binary
+} // namespace bq::format::detail::binary

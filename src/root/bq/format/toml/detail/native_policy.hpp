@@ -13,22 +13,22 @@
 #include <utility>
 #include <vector>
 
-namespace bq::detail::toml {
+namespace bq::format::toml::detail {
 
 // ADR 0012: Markers are fitted after the parse, children before parents.
-template <format::document Tree>
+template <format::detail::document Tree>
 class native_policy {
 public:
-    format::native::mapped_key map_key(std::string_view name) { return keys_.map(name); }
+    format::detail::native::mapped_key map_key(std::string_view name) { return keys_.map(name); }
 
     void member_added(Tree& table, std::size_t creation_order,
-                      format::native::mapped_key const& key, std::size_t index) {
-        if (key.role == format::native::marker::none && !key.binary) {
+                      format::detail::native::mapped_key const& key, std::size_t index) {
+        if (key.role == format::detail::native::marker::none && !key.binary) {
             return;
         }
         auto& fit = fits_.try_emplace(&table, creation_order).first->second;
         fit.fitter.add_member(key, index);
-        if (key.role != format::native::marker::none) {
+        if (key.role != format::detail::native::marker::none) {
             fit.roles.emplace_back(index, key.role);
         }
     }
@@ -57,19 +57,19 @@ public:
     }
 
 private:
-    using value_kind = format::native::value_kind;
+    using value_kind = format::detail::native::value_kind;
 
     struct table_fit {
         explicit table_fit(std::size_t creation_order) : creation_order(creation_order) {}
 
-        format::native::marker role_at(std::size_t index) const noexcept {
+        format::detail::native::marker role_at(std::size_t index) const noexcept {
             auto const found = std::ranges::find(roles, index, &decltype(roles)::value_type::first);
-            return found == roles.end() ? format::native::marker::none : found->second;
+            return found == roles.end() ? format::detail::native::marker::none : found->second;
         }
 
         std::size_t creation_order;
-        format::native::marker_fitter fitter;
-        std::vector<std::pair<std::size_t, format::native::marker>> roles;
+        format::detail::native::marker_fitter fitter;
+        std::vector<std::pair<std::size_t, format::detail::native::marker>> roles;
         value_kind value = value_kind::other;
     };
 
@@ -79,7 +79,8 @@ private:
 
     value_kind table_value(Tree& table) const {
         auto const found = fits_.find(&table);
-        return found == fits_.end() ? format::native::mapping_value(table) : found->second.value;
+        return found == fits_.end() ? format::detail::native::mapping_value(table)
+                                    : found->second.value;
     }
 
     // Spec: every scalar's Payload is its exact token, so a token fits like a string.
@@ -99,8 +100,8 @@ private:
         return single_members ? value_kind::sequence_of_single_members : value_kind::sequence;
     }
 
-    format::native::key_mapper keys_;
+    format::detail::native::key_mapper keys_;
     std::unordered_map<Tree*, table_fit> fits_;
 };
 
-} // namespace bq::detail::toml
+} // namespace bq::format::toml::detail

@@ -1,7 +1,6 @@
 #include <bq/doc.hpp>
-#include <bq/format/json/read.hpp>
-#include <bq/format/ubjson/read.hpp>
-#include <bq/format/ubjson/write.hpp>
+#include <bq/format/json.hpp>
+#include <bq/format/ubjson.hpp>
 
 #include "ubjson_support.hpp"
 
@@ -55,11 +54,12 @@ name_set const second_path = {};
 // Files that are not checked, with their reasons.
 name_set const skipped = {};
 
-std::optional<bq::ubjson::optimization> byte_exact_style(std::string_view data,
-                                                         bq::doc const& tree) {
+std::optional<bq::format::ubjson::optimization> byte_exact_style(std::string_view data,
+                                                                 bq::doc const& tree) {
     auto const expected = std::as_bytes(std::span(data));
-    for (auto const style : {bq::ubjson::optimization::count, bq::ubjson::optimization::none}) {
-        auto const written = bq::test::ubjson::write_bytes<bq::format::interop_t>(tree, style);
+    for (auto const style :
+         {bq::format::ubjson::optimization::count, bq::format::ubjson::optimization::none}) {
+        auto const written = bq::test::ubjson::write_bytes<bq::profile::interop_t>(tree, style);
         if (written && std::ranges::equal(*written, expected)) {
             return style;
         }
@@ -67,17 +67,17 @@ std::optional<bq::ubjson::optimization> byte_exact_style(std::string_view data,
     return std::nullopt;
 }
 
-std::optional<bq::ubjson::optimization> check_interop(std::string const& name,
-                                                      std::string_view data) {
+std::optional<bq::format::ubjson::optimization> check_interop(std::string const& name,
+                                                              std::string_view data) {
     auto const read = bq::test::ubjson::interop_read<bq::doc>(data);
     BOOST_TEST_REQUIRE(read.has_value());
     auto const style = byte_exact_style(data, *read);
     BOOST_TEST(style.has_value() != second_path.contains(name),
                (style ? "byte-exact, but listed in second_path" : "not byte-exact"));
     for (auto const optimization :
-         {bq::ubjson::optimization::count, bq::ubjson::optimization::none}) {
+         {bq::format::ubjson::optimization::count, bq::format::ubjson::optimization::none}) {
         auto const written =
-            bq::test::ubjson::write_bytes<bq::format::interop_t>(*read, optimization);
+            bq::test::ubjson::write_bytes<bq::profile::interop_t>(*read, optimization);
         BOOST_TEST_REQUIRE(written.has_value());
         auto const reread =
             bq::test::ubjson::interop_read<bq::doc>(bq::test::binary::text_of(*written));
@@ -90,7 +90,7 @@ void check_json_equivalence(std::filesystem::path const& path, std::string_view 
     auto const ubjson = bq::test::ubjson::read<bq::doc>(data);
     BOOST_TEST_REQUIRE(ubjson.has_value());
     auto const json_path = std::filesystem::path(path).replace_extension();
-    auto const json = bq::json::read<bq::doc>(contents(json_path));
+    auto const json = bq::json.read<bq::doc>(contents(json_path));
     BOOST_TEST_REQUIRE(json.has_value(), json_path.string());
     BOOST_TEST(bq::test::binary::equal_up_to_numbers(*ubjson, *json));
 }
@@ -122,7 +122,7 @@ BOOST_AUTO_TEST_CASE(interop_writes_every_file_back_byte_for_byte_or_to_the_same
     for_each_file([&](std::string const& name, std::filesystem::path const& path) {
         second_path_found += second_path.contains(name) ? 1 : 0;
         auto const style = check_interop(name, contents(path));
-        byte_exact_without_optimization += style == bq::ubjson::optimization::none ? 1 : 0;
+        byte_exact_without_optimization += style == bq::format::ubjson::optimization::none ? 1 : 0;
     });
     BOOST_TEST(second_path_found == second_path.size(), "every second-path file must be found");
     BOOST_TEST(byte_exact_without_optimization == corpus_files - second_path.size());

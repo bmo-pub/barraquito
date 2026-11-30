@@ -8,7 +8,7 @@
 #include <cstdint>
 #include <ranges>
 
-namespace bq::detail::format::binary {
+namespace bq::format::detail::binary {
 
 enum class item_kind {
     unsigned_integer,
@@ -82,4 +82,4 @@ concept head_codec =
         { P::encode(sink, written) } -> std::same_as<bool>;
     };
 
-} // namespace bq::detail::format::binary
+} // namespace bq::format::detail::binary

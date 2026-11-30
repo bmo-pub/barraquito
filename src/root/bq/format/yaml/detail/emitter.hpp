@@ -14,7 +14,7 @@
 #include <utility>
 #include <vector>
 
-namespace bq::detail::yaml {
+namespace bq::format::yaml::detail {
 
 inline constexpr std::size_t base64_line_size = 76;
 inline constexpr std::size_t base64_line_bytes = base64_line_size / 4 * 3;
@@ -25,6 +25,8 @@ inline constexpr std::size_t indent_size = 2;
 template <class Sink>
 class emitter {
 public:
+    static constexpr std::size_t max_text_size = 16 * 1024;
+
     explicit emitter(Sink& sink) : sink_(sink) {}
 
     bool begin_mapping(std::string_view tag = {}, std::string_view anchor = {}) {
@@ -71,7 +73,7 @@ public:
     }
 
     bool binary_name(std::span<std::byte const> data) {
-        constexpr auto prefix = format::markers::binary_key;
+        constexpr auto prefix = format::detail::markers::binary_key;
         key_.assign(prefix);
         key_.resize(prefix.size() + base_encoded_size<base64>(data.size()));
         (void)base_encode<base64>(data, std::span(key_).subspan(prefix.size()));
@@ -391,4 +393,4 @@ private:
     std::string_view anchor_;
 };
 
-} // namespace bq::detail::yaml
+} // namespace bq::format::yaml::detail

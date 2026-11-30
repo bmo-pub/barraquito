@@ -1,7 +1,6 @@
 #include <bq/doc.hpp>
-#include <bq/format/json/read.hpp>
-#include <bq/format/msgpack/read.hpp>
-#include <bq/format/msgpack/write.hpp>
+#include <bq/format/json.hpp>
+#include <bq/format/msgpack.hpp>
 #include <bq/format/profile.hpp>
 
 #include "msgpack_support.hpp"
@@ -46,7 +45,7 @@ struct corpus_value {
 };
 
 std::vector<corpus_value> load() {
-    auto const suite = bq::json::read<bq::doc>(contents(suite_path));
+    auto const suite = bq::json.read<bq::doc>(contents(suite_path));
     BOOST_TEST_REQUIRE(suite.has_value(), suite_path.string());
     std::vector<corpus_value> values;
     for (auto const& [group, cases] : suite->children()) {

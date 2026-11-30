@@ -1,9 +1,8 @@
 #include <bq/doc.hpp>
-#include <bq/format/ubjson/read.hpp>
-#include <bq/format/ubjson/write.hpp>
+#include <bq/format/ubjson.hpp>
 #include <bq/make_tree.hpp>
 
-#include "json_support.hpp"
+#include "format_support.hpp"
 #include "ubjson_support.hpp"
 
 #include <boost/test/unit_test.hpp>
@@ -23,17 +22,17 @@ namespace {
 
 using namespace std::string_view_literals;
 
-using bq::format::interop_t;
+using bq::format::ubjson::optimization;
+using bq::profile::interop_t;
 using bq::test::documents;
 using bq::test::ubjson::ub;
 using bq::test::ubjson::written;
-using bq::ubjson::optimization;
 
 template <class Tree>
 bool round_trips(Tree const& tree, optimization style) {
     auto const out = bq::test::ubjson::write_bytes(tree, style);
     BOOST_TEST_REQUIRE(out.has_value());
-    auto const result = bq::ubjson::read<Tree>(*out);
+    auto const result = bq::ubjson.read<Tree>(*out);
     if (!result.has_value()) {
         BOOST_TEST_MESSAGE("read fails at " << result.error().offset << " in "
                                             << bq::test::ubjson::hex(*out));
@@ -307,22 +306,22 @@ BOOST_AUTO_TEST_CASE(output_elements_follow_the_output_range) {
     auto const tree = bq::make_doc({{"a", "b"}});
     auto const expected = ub("{#i<01>i<01>aSi<01>b");
     std::vector<unsigned char> sized(expected.size());
-    auto const sized_end = bq::ubjson::write(tree, sized);
+    auto const sized_end = bq::ubjson.write(tree, sized);
     BOOST_TEST_REQUIRE(sized_end.has_value());
     BOOST_TEST((*sized_end == sized.end()));
     BOOST_TEST((std::string(sized.begin(), sized.end()) == expected));
 
     std::vector<std::byte> byte_out;
-    auto const byte_end = bq::ubjson::write(
+    auto const byte_end = bq::ubjson.write(
         tree, std::ranges::subrange(std::back_inserter(byte_out), std::unreachable_sentinel),
-        bq::format::native, {.optimization = optimization::none});
+        bq::profile::native, {.optimization = optimization::none});
     BOOST_TEST_REQUIRE(byte_end.has_value());
     auto const marked = ub("{i<01>aSi<01>b}");
     BOOST_TEST(bq::test::ubjson::hex(byte_out) ==
                bq::test::ubjson::hex(std::as_bytes(std::span(marked))));
 
     std::array<char, 16> chars{};
-    auto const char_end = bq::ubjson::write(tree, chars);
+    auto const char_end = bq::ubjson.write(tree, chars);
     BOOST_TEST_REQUIRE(char_end.has_value());
     BOOST_TEST(std::string_view(chars.begin(), *char_end) == expected);
 }
@@ -331,17 +330,21 @@ BOOST_AUTO_TEST_CASE(output_elements_follow_the_output_range) {
 BOOST_AUTO_TEST_CASE(a_full_output_fails_with_sink_full_at_its_offset) {
     auto const tree = bq::make_doc({{"a", "bcd"}});
     std::array<std::byte, 8> small{};
-    BOOST_TEST((bq::ubjson::write(tree, small) ==
-                std::unexpected(bq::ubjson::write_error{{bq::ubjson::write_errc::sink_full, 8}})));
+    BOOST_TEST(
+        (bq::ubjson.write(tree, small) == std::unexpected(bq::format::ubjson::write_error{
+                                              {bq::format::ubjson::write_errc::sink_full, 8}})));
     std::array<std::byte, 2> tiny{};
-    BOOST_TEST((bq::ubjson::write(tree, tiny, {.optimization = optimization::none}) ==
-                std::unexpected(bq::ubjson::write_error{{bq::ubjson::write_errc::sink_full, 2}})));
+    BOOST_TEST((bq::ubjson.write(tree, tiny, {.optimization = optimization::none}) ==
+                std::unexpected(bq::format::ubjson::write_error{
+                    {bq::format::ubjson::write_errc::sink_full, 2}})));
     std::array<std::byte, 9> no_end{};
-    BOOST_TEST((bq::ubjson::write(tree, no_end, {.optimization = optimization::none}) ==
-                std::unexpected(bq::ubjson::write_error{{bq::ubjson::write_errc::sink_full, 9}})));
-    BOOST_TEST((bq::ubjson::write(tree, no_end, bq::format::interop,
-                                  {.optimization = optimization::none}) ==
-                std::unexpected(bq::ubjson::write_error{{bq::ubjson::write_errc::sink_full, 9}})));
+    BOOST_TEST((bq::ubjson.write(tree, no_end, {.optimization = optimization::none}) ==
+                std::unexpected(bq::format::ubjson::write_error{
+                    {bq::format::ubjson::write_errc::sink_full, 9}})));
+    BOOST_TEST((bq::ubjson.write(tree, no_end, bq::profile::interop,
+                                 {.optimization = optimization::none}) ==
+                std::unexpected(bq::format::ubjson::write_error{
+                    {bq::format::ubjson::write_errc::sink_full, 9}})));
 }
 
 BOOST_AUTO_TEST_SUITE_END()

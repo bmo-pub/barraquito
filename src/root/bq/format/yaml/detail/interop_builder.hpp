@@ -14,10 +14,10 @@
 #include <utility>
 #include <vector>
 
-namespace bq::detail::yaml {
+namespace bq::format::yaml::detail {
 
 // ADR 0017.
-template <format::document Tree>
+template <format::detail::document Tree>
 class interop_builder {
 public:
     interop_builder(Tree root, std::size_t max_entries)
@@ -32,13 +32,13 @@ public:
             return false;
         }
         if (!tag.empty() || !anchor.empty()) {
-            assign_descriptor(*mapping, bq::interop::node_kind::mapping, tag, anchor);
+            assign_descriptor(*mapping, bq::format::annotation::node_kind::mapping, tag, anchor);
         }
         return true;
     }
 
     bool member_name(std::string_view name) {
-        return add_key(format::interop::escaped(name, escaped_));
+        return add_key(format::detail::interop::escaped(name, escaped_));
     }
 
     // A Key in Document spelling, such as a Key alias or a merge key: it is not escaped.
@@ -51,7 +51,8 @@ public:
     bool end_mapping() {
         auto& mapping = *frames_.back();
         if (mapping.children().empty() && mapping.payload().empty()) {
-            format::interop::assign_text(mapping, format::interop::mapping_descriptor);
+            format::detail::interop::assign_text(mapping,
+                                                 format::detail::interop::mapping_descriptor);
         }
         frames_.pop_back();
         return true;
@@ -62,7 +63,7 @@ public:
         if (sequence == nullptr) {
             return false;
         }
-        assign_descriptor(*sequence, bq::interop::node_kind::sequence, tag, anchor);
+        assign_descriptor(*sequence, bq::format::annotation::node_kind::sequence, tag, anchor);
         return true;
     }
 
@@ -77,9 +78,10 @@ public:
         if (target == nullptr) {
             return false;
         }
-        format::interop::assign_text(*target, format::interop::escaped(text, escaped_));
-        return (type.empty() || attribute(*target, format::interop::type_key, type)) &&
-               (anchor.empty() || attribute(*target, format::interop::anchor_key, anchor));
+        format::detail::interop::assign_text(*target,
+                                             format::detail::interop::escaped(text, escaped_));
+        return (type.empty() || attribute(*target, format::detail::interop::type_key, type)) &&
+               (anchor.empty() || attribute(*target, format::detail::interop::anchor_key, anchor));
     }
 
     bool alias(std::string_view name) {
@@ -87,8 +89,8 @@ public:
         if (target == nullptr) {
             return false;
         }
-        format::interop::format_alias(annotation_, name);
-        format::interop::assign_text(*target, annotation_);
+        format::detail::interop::format_alias(annotation_, name);
+        format::detail::interop::assign_text(*target, annotation_);
         return true;
     }
 
@@ -102,8 +104,8 @@ public:
         auto& payload = target->payload();
         payload.resize(size);
         std::forward<Fill>(fill)(std::span(payload.data(), payload.size()));
-        return attribute(*target, format::interop::type_key, names::types::bytes) &&
-               (anchor.empty() || attribute(*target, format::interop::anchor_key, anchor));
+        return attribute(*target, format::detail::interop::type_key, names::types::bytes) &&
+               (anchor.empty() || attribute(*target, format::detail::interop::anchor_key, anchor));
     }
 
     bool end_of_input() { return true; }
@@ -111,16 +113,16 @@ public:
     Tree result() && { return std::move(root_); }
 
 private:
-    void assign_descriptor(Tree& tree, bq::interop::node_kind kind, std::string_view tag,
+    void assign_descriptor(Tree& tree, bq::format::annotation::node_kind kind, std::string_view tag,
                            std::string_view anchor) {
-        format::interop::assign_descriptor(tree, kind, tag, anchor, annotation_);
+        format::detail::interop::assign_descriptor(tree, kind, tag, anchor, annotation_);
     }
 
     bool attribute(Tree& tree, std::string_view key, std::string_view value) {
         if (!entries_.count()) {
             return false;
         }
-        format::interop::add_attribute(tree, key, value);
+        format::detail::interop::add_attribute(tree, key, value);
         return true;
     }
 
@@ -151,11 +153,11 @@ private:
     }
 
     Tree root_;
-    format::entry_limit entries_;
+    format::detail::entry_limit entries_;
     Tree* pending_;
     std::vector<Tree*> frames_;
     std::string escaped_;
     std::string annotation_;
 };
 
-} // namespace bq::detail::yaml
+} // namespace bq::format::yaml::detail

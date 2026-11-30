@@ -7,9 +7,9 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace bq::detail::msgpack {
+namespace bq::format::msgpack::detail {
 
-namespace binary = bq::detail::format::binary;
+namespace binary = bq::format::detail::binary;
 
 enum class lead_form : std::uint8_t { fixed, sized, signed_integer, fixext, ext, invalid };
 
@@ -245,4 +245,4 @@ private:
 
 static_assert(binary::head_codec<codec>);
 
-} // namespace bq::detail::msgpack
+} // namespace bq::format::msgpack::detail

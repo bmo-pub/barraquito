@@ -1,5 +1,8 @@
 #pragma once
 
+#include <concepts>
+#include <type_traits>
+
 namespace bq::format {
 
 namespace detail {
@@ -10,6 +13,8 @@ struct profile_construct {
 };
 
 } // namespace detail
+
+namespace profile {
 
 struct native_t {
     explicit constexpr native_t(detail::profile_construct) noexcept {}
@@ -22,4 +27,17 @@ struct interop_t {
 inline constexpr native_t native{detail::profile_construct()};
 inline constexpr interop_t interop{detail::profile_construct()};
 
+} // namespace profile
+
+namespace detail {
+
+template <class Profile, class Native, class Interop>
+using by_profile = std::conditional_t<std::same_as<Profile, profile::native_t>, Native, Interop>;
+
+} // namespace detail
+
 } // namespace bq::format
+
+namespace bq {
+namespace profile = bq::format::profile;
+} // namespace bq

@@ -1,9 +1,9 @@
 #pragma once
 
+#include <bq/format/annotation.hpp>
 #include <bq/format/detail/annotation.hpp>
 #include <bq/format/detail/document.hpp>
 #include <bq/format/detail/text_check.hpp>
-#include <bq/format/interop.hpp>
 #include <bq/format/toml/detail/emitter.hpp>
 #include <bq/format/toml/detail/layout.hpp>
 #include <bq/format/toml/detail/names.hpp>
@@ -18,7 +18,7 @@
 #include <unordered_set>
 #include <vector>
 
-namespace bq::detail::toml {
+namespace bq::format::toml::detail {
 
 // ADR 0022, 0030: only TOML's own names are written; every token is checked by the scalar lexer.
 template <class Emitter>
@@ -26,25 +26,26 @@ class interop_writer {
 public:
     explicit interop_writer(Emitter& emitter) : emitter_(emitter) {}
 
-    template <format::document Tree>
+    template <format::detail::document Tree>
     bool write(Tree const& root) {
         if (std::ranges::empty(root.children()) && root.payload().empty()) {
             return true;
         }
-        if (bq::interop::kind(root) != bq::interop::node_kind::mapping || !root.payload().empty()) {
+        if (bq::format::annotation::kind(root) != bq::format::annotation::node_kind::mapping ||
+            !root.payload().empty()) {
             return fail(errc::invalid_value, root);
         }
         std::vector<std::string_view> path;
         return table_body(root, path);
     }
 
-    bq::toml::write_errc error() const noexcept { return error_; }
+    bq::format::toml::write_errc error() const noexcept { return error_; }
 
     void const* failed_tree() const noexcept { return failed_tree_; }
 
 private:
-    using errc = bq::toml::write_errc;
-    using node_kind = bq::interop::node_kind;
+    using errc = bq::format::toml::write_errc;
+    using node_kind = bq::format::annotation::node_kind;
 
     template <class Tree>
     struct member {
@@ -58,8 +59,9 @@ private:
     };
 
     template <class Tree>
-    static std::optional<format::interop::descriptor> descriptor_of(Tree const& tree) {
-        return format::interop::parse_descriptor(format::payload_text(tree.payload()));
+    static std::optional<format::detail::interop::descriptor> descriptor_of(Tree const& tree) {
+        return format::detail::interop::parse_descriptor(
+            format::detail::payload_text(tree.payload()));
     }
 
     template <class Tree>
@@ -71,18 +73,18 @@ private:
     // ADR 0022: a `$bq:[[]]` sequence whose elements are all tables.
     template <class Tree>
     static bool is_table_array(Tree const& tree) {
-        return bq::interop::kind(tree) == node_kind::sequence &&
+        return bq::format::annotation::kind(tree) == node_kind::sequence &&
                has_qualifier(tree, names::qualifiers::array_of_tables) &&
                !std::ranges::empty(tree.children()) &&
                std::ranges::all_of(tree.children(), [](auto const& element) {
-                   return bq::interop::kind(element.second) == node_kind::mapping;
+                   return bq::format::annotation::kind(element.second) == node_kind::mapping;
                });
     }
 
     // ADR 0022: a `$bq:{.}` table with no Child that needs a section.
     template <class Tree>
     static bool is_dotted(Tree const& tree) {
-        return bq::interop::kind(tree) == node_kind::mapping &&
+        return bq::format::annotation::kind(tree) == node_kind::mapping &&
                has_qualifier(tree, names::qualifiers::dotted_table) &&
                !std::ranges::empty(tree.children()) &&
                std::ranges::none_of(tree.children(),
@@ -93,7 +95,7 @@ private:
     // can be sections.
     template <class Tree>
     static bool is_section(Tree const& tree) {
-        switch (bq::interop::kind(tree)) {
+        switch (bq::format::annotation::kind(tree)) {
         case node_kind::mapping: {
             auto const descriptor = descriptor_of(tree);
             if (!descriptor || descriptor->qualifier == names::qualifiers::header_table) {
@@ -111,8 +113,8 @@ private:
 
     template <class Tree>
     static std::size_t section_run_start(std::vector<member<Tree>> const& members) {
-        return toml::section_run_start(members,
-                                       [](auto const& item) { return is_section(*item.tree); });
+        return detail::section_run_start(members,
+                                         [](auto const& item) { return is_section(*item.tree); });
     }
 
     static constexpr bool is_mapping_qualifier(std::string_view qualifier) noexcept {
@@ -128,20 +130,20 @@ private:
 
     template <class Tree>
     bool members_of(Tree const& table, std::vector<member<Tree>>& members) {
-        auto const payload = format::payload_text(table.payload());
+        auto const payload = format::detail::payload_text(table.payload());
         if (!payload.empty()) {
-            auto const descriptor = format::interop::parse_descriptor(payload);
+            auto const descriptor = format::detail::interop::parse_descriptor(payload);
             if (!descriptor || !descriptor->anchor.empty() ||
                 !is_mapping_qualifier(descriptor->qualifier)) {
                 return fail(errc::invalid_value, table);
             }
         }
         for (auto const& [key, child] : table.children()) {
-            if (format::interop::reserved_dollars(key) == 1) {
+            if (format::detail::interop::reserved_dollars(key) == 1) {
                 return fail(errc::invalid_value, child);
             }
-            auto const name = format::interop::unescaped(key);
-            if (!format::is_utf8(name)) {
+            auto const name = format::detail::interop::unescaped(key);
+            if (!format::detail::is_utf8(name)) {
                 return fail(errc::invalid_text, child);
             }
             members.push_back({name, &child});
@@ -168,8 +170,8 @@ private:
 
     template <class Tree>
     bool elements_of(Tree const& sequence) {
-        auto const descriptor =
-            format::interop::parse_descriptor(format::payload_text(sequence.payload()));
+        auto const descriptor = format::detail::interop::parse_descriptor(
+            format::detail::payload_text(sequence.payload()));
         if (!descriptor || !descriptor->anchor.empty() ||
             !is_sequence_qualifier(descriptor->qualifier)) {
             return fail(errc::invalid_value, sequence);
@@ -276,7 +278,8 @@ private:
 
     template <class Tree>
     bool value(Tree const& tree, std::size_t prefix_size) {
-        switch (bq::interop::kind(tree)) {
+        auto const info = format::detail::interop::scan_annotations(tree, rejects);
+        switch (info.kind) {
         case node_kind::mapping:
             return inline_table(tree);
         case node_kind::sequence:
@@ -284,7 +287,7 @@ private:
         case node_kind::scalar:
             break;
         }
-        return scalar(tree);
+        return scalar(tree, info);
     }
 
     template <class Tree>
@@ -309,16 +312,16 @@ private:
     // Typed tokens are written without quotes.
     template <class Tree>
     static std::optional<std::size_t> element_size(Tree const& element) {
-        if (bq::interop::kind(element) != node_kind::scalar) {
+        if (bq::format::annotation::kind(element) != node_kind::scalar) {
             return std::nullopt;
         }
-        auto const payload = format::payload_text(element.payload());
+        auto const payload = format::detail::payload_text(element.payload());
         if (payload.contains('\n')) {
             return std::nullopt;
         }
-        bool const quoted =
-            std::ranges::empty(element.children()) ||
-            format::interop::attribute(element, format::interop::type_key) == names::types::string;
+        bool const quoted = std::ranges::empty(element.children()) ||
+                            format::detail::interop::attribute(
+                                element, format::detail::interop::type_key) == names::types::string;
         return payload.size() + (quoted ? quotes_size : 0);
     }
 
@@ -333,34 +336,35 @@ private:
                               [&](auto const&, Tree const& element) { return value(element, 0); });
     }
 
-    template <class Tree>
-    static bool is_valid_attribute(Tree const& attribute) {
-        auto const value = format::payload_text(attribute.payload());
-        return std::ranges::empty(attribute.children()) && !value.empty() && format::is_text(value);
-    }
+    static constexpr auto rejects = [](format::detail::interop::attribute_kind kind, std::size_t,
+                                       auto const& child) {
+        return kind != format::detail::interop::attribute_kind::type ||
+               !format::detail::interop::valid_attribute(child);
+    };
 
     template <class Tree>
-    bool scalar(Tree const& tree) {
-        Tree const* type_child = nullptr;
-        for (auto const& [key, child] : tree.children()) {
-            if (std::string_view(key) != format::interop::type_key || type_child != nullptr ||
-                !is_valid_attribute(child)) {
-                return fail(errc::invalid_value, child);
-            }
-            type_child = &child;
+    bool scalar(Tree const& tree, format::detail::interop::annotation_info<Tree> const& info) {
+        if (info.rejected != nullptr) {
+            return fail(errc::invalid_value, *info.rejected);
         }
-        auto const payload = format::payload_text(tree.payload());
+        auto const* type_child = info.type;
+        if (type_child != nullptr && !format::detail::interop::valid_attribute(*type_child)) {
+            return fail(errc::invalid_value, *type_child);
+        }
+        auto const payload = format::detail::payload_text(tree.payload());
         auto const type =
-            type_child ? format::payload_text(type_child->payload()) : std::string_view();
+            type_child ? format::detail::payload_text(type_child->payload()) : std::string_view();
         if (!type.empty() && type != names::types::string) {
-            return token(tree, payload, type);
+            return names::is_typed_name(type) ? token(tree, payload, type)
+                                              : fail(errc::invalid_value, *type_child);
         }
-        auto const dollars = format::interop::reserved_dollars(payload);
+        auto const dollars = format::detail::interop::reserved_dollars(payload);
         if (dollars == 1) {
             return fail(errc::invalid_value, tree);
         }
         auto const text = dollars == 0 ? payload : payload.substr(1);
-        return format::is_utf8(text) ? emitter_.string(text) : fail(errc::invalid_text, tree);
+        return format::detail::is_utf8(text) ? emitter_.string(text)
+                                             : fail(errc::invalid_text, tree);
     }
 
     static constexpr bool is_token_of(std::string_view token, std::string_view type) noexcept {
@@ -372,7 +376,7 @@ private:
             return scanned == scalar_type::offset_date_time ||
                    scanned == scalar_type::local_date_time;
         }
-        return names::is_typed_name(type) && names::type_name(*scanned) == type;
+        return names::type_name(*scanned) == type;
     }
 
     static constexpr std::optional<std::size_t> missing_seconds_at(std::string_view token,
@@ -415,4 +419,4 @@ private:
     void const* failed_tree_ = nullptr;
 };
 
-} // namespace bq::detail::toml
+} // namespace bq::format::toml::detail

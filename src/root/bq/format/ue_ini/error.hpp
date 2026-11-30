@@ -2,44 +2,40 @@
 
 #include <bq/format/error.hpp>
 
-#include <cstddef>
 #include <system_error>
-#include <type_traits>
 
-namespace bq::ue_ini {
+namespace bq::format::ue_ini {
 
 enum class read_errc { entry_limit = 1 };
 
 enum class write_errc { sink_full = 1, invalid_value, invalid_text };
 
-std::error_category const& read_category() noexcept;
-std::error_category const& write_category() noexcept;
-
-inline std::error_code make_error_code(read_errc code) noexcept {
-    return {static_cast<int>(code), read_category()};
+constexpr error_info describe(read_errc code) noexcept {
+    switch (code) {
+    case read_errc::entry_limit:
+        return {"max_entries exceeded", errc::entry_limit};
+    }
+    return {};
 }
 
-inline std::error_code make_error_code(write_errc code) noexcept {
-    return {static_cast<int>(code), write_category()};
+constexpr error_info describe(write_errc code) noexcept {
+    switch (code) {
+    case write_errc::sink_full:
+        return {"output is full", errc::sink_full};
+    case write_errc::invalid_value:
+        return {"value cannot be written as Unreal INI", errc::invalid_value};
+    case write_errc::invalid_text:
+        return {"text is not valid UTF-8", errc::invalid_text};
+    }
+    return {};
 }
 
-struct read_error : bq::format::error {
-    std::size_t line;
-    std::size_t column;
+std::error_category const& category(read_errc) noexcept;
+std::error_category const& category(write_errc) noexcept;
 
-    friend bool operator==(read_error const&, read_error const&) noexcept = default;
-};
+using bq::format::make_error_code;
 
-struct write_error : bq::format::error {
-    void const* tree = nullptr;
+using read_error = bq::format::text_read_error;
+using write_error = bq::format::write_error;
 
-    friend bool operator==(write_error const&, write_error const&) noexcept = default;
-};
-
-} // namespace bq::ue_ini
-
-template <>
-struct std::is_error_code_enum<bq::ue_ini::read_errc> : std::true_type {};
-
-template <>
-struct std::is_error_code_enum<bq::ue_ini::write_errc> : std::true_type {};
+} // namespace bq::format::ue_ini

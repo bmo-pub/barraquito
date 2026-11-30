@@ -10,7 +10,7 @@ namespace {
 
 using namespace std::string_view_literals;
 
-namespace annotation = bq::detail::format::interop;
+namespace annotation = bq::format::detail::interop;
 
 } // namespace
 

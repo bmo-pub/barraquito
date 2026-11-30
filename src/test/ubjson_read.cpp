@@ -1,8 +1,8 @@
 #include <bq/doc.hpp>
-#include <bq/format/ubjson/read.hpp>
+#include <bq/format/ubjson.hpp>
 #include <bq/make_tree.hpp>
 
-#include "json_support.hpp"
+#include "format_support.hpp"
 #include "support.hpp"
 #include "ubjson_support.hpp"
 
@@ -26,7 +26,7 @@ using bq::test::ubjson::fails_at;
 using bq::test::ubjson::reads_as;
 using bq::test::ubjson::ub;
 
-using errc = bq::ubjson::read_errc;
+using errc = bq::format::ubjson::read_errc;
 
 struct malformed {
     std::string_view input;
@@ -349,13 +349,13 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(a_size_beyond_the_input_fails_at_once, Tree, docum
 // Spec "Well-formedness and limits": the count check runs only for sized input.
 BOOST_AUTO_TEST_CASE_TEMPLATE(truncated_and_ill_formed_input_fails_by_input_kind, Tree, documents) {
     auto const data = ub("[#i<05>A");
-    auto const sized = bq::ubjson::read<Tree>(data);
+    auto const sized = bq::ubjson.read<Tree>(data);
     auto const streamed =
-        bq::ubjson::read<Tree>(bq::test::input_only(std::as_bytes(std::span(data))));
+        bq::ubjson.read<Tree>(bq::test::input_only(std::as_bytes(std::span(data))));
     BOOST_TEST_REQUIRE(!sized.has_value());
     BOOST_TEST_REQUIRE(!streamed.has_value());
-    BOOST_TEST((sized.error() == bq::ubjson::read_error{{errc::unexpected_end, 5}}));
-    BOOST_TEST((streamed.error() == bq::ubjson::read_error{{errc::syntax, 4}}));
+    BOOST_TEST((sized.error() == bq::format::ubjson::read_error{errc::unexpected_end, 5}));
+    BOOST_TEST((streamed.error() == bq::format::ubjson::read_error{errc::syntax, 4}));
 }
 
 // Spec "Wire format": bytes after the root, other than `N`, are `trailing_data`.
@@ -405,28 +405,27 @@ BOOST_AUTO_TEST_CASE(input_is_any_range_of_byte_elements) {
     auto const expected = bq::make_doc({{bq::append(""sv), "a"}, {bq::append(""sv), "b"}});
     auto const data = ub("[Si<01>aSi<01>b]");
     auto const as_bytes = std::as_bytes(std::span(data));
-    BOOST_TEST((bq::ubjson::read(data) == expected));
-    BOOST_TEST((bq::ubjson::read(std::string_view(data)) == expected));
-    BOOST_TEST((bq::ubjson::read(as_bytes) == expected));
+    BOOST_TEST((bq::ubjson.read(data) == expected));
+    BOOST_TEST((bq::ubjson.read(std::string_view(data)) == expected));
+    BOOST_TEST((bq::ubjson.read(as_bytes) == expected));
     BOOST_TEST(
-        (bq::ubjson::read(std::vector<std::byte>(as_bytes.begin(), as_bytes.end())) == expected));
-    BOOST_TEST(
-        (bq::ubjson::read(std::vector<unsigned char>(data.begin(), data.end())) == expected));
-    BOOST_TEST((bq::ubjson::read(std::vector<signed char>(data.begin(), data.end())) == expected));
-    BOOST_TEST((bq::ubjson::read(bq::test::input_only(as_bytes)) == expected));
-    BOOST_TEST((bq::ubjson::read(bq::test::input_only(std::string_view(data))) == expected));
-    BOOST_TEST((bq::ubjson::read(data, bq::format::native, {.max_entries = 3}) == expected));
-    BOOST_TEST((bq::ubjson::read(data, bq::format::interop).has_value()));
+        (bq::ubjson.read(std::vector<std::byte>(as_bytes.begin(), as_bytes.end())) == expected));
+    BOOST_TEST((bq::ubjson.read(std::vector<unsigned char>(data.begin(), data.end())) == expected));
+    BOOST_TEST((bq::ubjson.read(std::vector<signed char>(data.begin(), data.end())) == expected));
+    BOOST_TEST((bq::ubjson.read(bq::test::input_only(as_bytes)) == expected));
+    BOOST_TEST((bq::ubjson.read(bq::test::input_only(std::string_view(data))) == expected));
+    BOOST_TEST((bq::ubjson.read(data, bq::profile::native, {.max_entries = 3}) == expected));
+    BOOST_TEST((bq::ubjson.read(data, bq::profile::interop).has_value()));
 }
 
 // Spec "Public API": ADR 0019, a string literal gives `trailing_data`.
 BOOST_AUTO_TEST_CASE(a_bounded_array_is_read_whole_and_a_string_literal_has_trailing_data) {
     unsigned char const array[] = {'S', 'i', 0x01, 'a'};
-    BOOST_TEST((bq::ubjson::read(array) == bq::make_doc({{bq::self, "a"}})));
-    auto const literal = bq::ubjson::read("Si\x01"
-                                          "a");
+    BOOST_TEST((bq::ubjson.read(array) == bq::make_doc({{bq::self, "a"}})));
+    auto const literal = bq::ubjson.read("Si\x01"
+                                         "a");
     BOOST_TEST_REQUIRE(!literal.has_value());
-    BOOST_TEST((literal.error() == bq::ubjson::read_error{{errc::trailing_data, 4}}));
+    BOOST_TEST((literal.error() == bq::format::ubjson::read_error{errc::trailing_data, 4}));
 }
 
 // Spec "Public API": allocator overloads.
@@ -438,17 +437,17 @@ BOOST_AUTO_TEST_CASE(the_allocator_constructs_the_root_and_reaches_every_entry) 
     std::pmr::monotonic_buffer_resource arena(&counting);
     std::optional<bq::test::pmr_doc> result;
     std::pmr::polymorphic_allocator<> const allocator(&arena);
-    result = bq::ubjson::read<bq::test::pmr_doc>(data, {}, allocator).value();
-    BOOST_TEST((bq::ubjson::read<bq::test::pmr_doc>(data, allocator).value() == *result));
-    BOOST_TEST((bq::ubjson::read<bq::test::pmr_doc>(data, bq::format::native, allocator).value() ==
+    result = bq::ubjson.read<bq::test::pmr_doc>(data, {}, allocator).value();
+    BOOST_TEST((bq::ubjson.read<bq::test::pmr_doc>(data, allocator).value() == *result));
+    BOOST_TEST((bq::ubjson.read<bq::test::pmr_doc>(data, bq::profile::native, allocator).value() ==
                 *result));
     BOOST_TEST(
-        (bq::ubjson::read<bq::test::pmr_doc>(data, bq::format::native, {}, allocator).value() ==
+        (bq::ubjson.read<bq::test::pmr_doc>(data, bq::profile::native, {}, allocator).value() ==
          *result));
     BOOST_TEST(
-        bq::ubjson::read<bq::test::pmr_doc>(data, bq::format::interop, allocator).has_value());
+        bq::ubjson.read<bq::test::pmr_doc>(data, bq::profile::interop, allocator).has_value());
     BOOST_TEST(
-        bq::ubjson::read<bq::test::pmr_doc>(data, bq::format::interop, {}, allocator).has_value());
+        bq::ubjson.read<bq::test::pmr_doc>(data, bq::profile::interop, {}, allocator).has_value());
     BOOST_TEST(!counting.allocations.empty());
     BOOST_TEST(result->get_allocator().resource() == &arena);
     auto const& [read_key, list] = *result->children().begin();
@@ -466,7 +465,7 @@ BOOST_AUTO_TEST_CASE(allocator_exceptions_pass_through) {
     bq::test::switchable_resource failing;
     failing.failing = true;
     std::pmr::polymorphic_allocator<> const allocator(&failing);
-    BOOST_CHECK_THROW((void)bq::ubjson::read<bq::test::pmr_doc>(data, {}, allocator),
+    BOOST_CHECK_THROW((void)bq::ubjson.read<bq::test::pmr_doc>(data, {}, allocator),
                       std::bad_alloc);
 }
 

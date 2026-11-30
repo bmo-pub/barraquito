@@ -13,7 +13,7 @@
 #include <string_view>
 #include <vector>
 
-namespace bq::detail::bson {
+namespace bq::format::bson::detail {
 
 enum class element_type : std::uint8_t {
     double_value = 0x01,
@@ -49,9 +49,9 @@ inline constexpr std::size_t object_id_size = 12;
 inline constexpr std::size_t decimal128_size = 16;
 
 inline std::uint64_t little_endian_value(std::string_view bytes) noexcept {
-    format::binary::contiguous_source source(bytes.data(), bytes.size());
+    format::detail::binary::contiguous_source source(bytes.data(), bytes.size());
     std::uint64_t value;
-    (void)format::binary::load_little(source, bytes.size(), value);
+    (void)format::detail::binary::load_little(source, bytes.size(), value);
     return value;
 }
 
@@ -63,11 +63,11 @@ inline void append_little_endian(std::string& bytes, std::size_t size, std::uint
             return true;
         }
     } sink{bytes};
-    (void)format::binary::store_little(sink, size, value);
+    (void)format::detail::binary::store_little(sink, size, value);
 }
 
 struct parse_failure {
-    bq::bson::read_errc errc = bq::bson::read_errc::syntax;
+    bq::format::bson::read_errc errc = bq::format::bson::read_errc::syntax;
     std::size_t offset = 0;
 };
 
@@ -96,7 +96,7 @@ struct validating_builder {
 // ADR 0033, 0037: the BSON element loop, over the binary sources.
 template <class Source, class Builder>
 class parser {
-    using read_errc = bq::bson::read_errc;
+    using read_errc = bq::format::bson::read_errc;
 
 public:
     // `limit`: the offset that values may not pass outside any document.
@@ -149,7 +149,7 @@ private:
         if (!within(4, at)) {
             return false;
         }
-        if (!format::binary::load_little(source_, 4, bits)) {
+        if (!format::detail::binary::load_little(source_, 4, bits)) {
             return fail(read_errc::unexpected_end, source_.offset());
         }
         value = static_cast<std::int32_t>(static_cast<std::uint32_t>(bits));
@@ -172,7 +172,7 @@ private:
     }
 
     bool utf8(std::string_view text, std::size_t at) {
-        auto const invalid = format::first_invalid_utf8(text);
+        auto const invalid = format::detail::first_invalid_utf8(text);
         return !invalid || fail(read_errc::syntax, at + *invalid);
     }
 
@@ -420,9 +420,9 @@ private:
         if (!within(content, at) || !read_bytes(content, scope_, body)) {
             return false;
         }
-        format::binary::contiguous_source scope_source(body.data(), body.size());
+        format::detail::binary::contiguous_source scope_source(body.data(), body.size());
         validating_builder validator;
-        parser<format::binary::contiguous_source, validating_builder> scope_parser(
+        parser<format::detail::binary::contiguous_source, validating_builder> scope_parser(
             scope_source, validator, 0, body.size());
         if (!scope_parser.scope()) {
             auto const& inner = scope_parser.failure();
@@ -437,7 +437,7 @@ private:
 
     Source& source_;
     Builder& builder_;
-    format::depth_limit depth_;
+    format::detail::depth_limit depth_;
     std::size_t limit_;
     std::vector<frame> frames_;
     std::string key_;
@@ -449,4 +449,4 @@ private:
     parse_failure failure_;
 };
 
-} // namespace bq::detail::bson
+} // namespace bq::format::bson::detail

@@ -1,9 +1,9 @@
 #include <bq/doc.hpp>
-#include <bq/format/cbor/read.hpp>
+#include <bq/format/cbor.hpp>
 #include <bq/make_tree.hpp>
 
 #include "cbor_support.hpp"
-#include "json_support.hpp"
+#include "format_support.hpp"
 #include "support.hpp"
 
 #include <boost/test/unit_test.hpp>
@@ -26,7 +26,7 @@ using bq::test::cbor::bytes;
 using bq::test::cbor::fails_at;
 using bq::test::cbor::reads_as;
 
-using errc = bq::cbor::read_errc;
+using errc = bq::format::cbor::read_errc;
 
 struct malformed {
     std::string_view hex;
@@ -261,13 +261,13 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(truncated_and_ill_formed_input_fails_by_input_kind
     for (auto const hex : {"91 ff", "a1 ff"}) {
         BOOST_TEST_CONTEXT(hex) {
             auto const data = bytes(hex);
-            auto const sized = bq::cbor::read<Tree>(data);
+            auto const sized = bq::cbor.read<Tree>(data);
             auto const streamed =
-                bq::cbor::read<Tree>(bq::test::input_only(std::as_bytes(std::span(data))));
+                bq::cbor.read<Tree>(bq::test::input_only(std::as_bytes(std::span(data))));
             BOOST_TEST_REQUIRE(!sized.has_value());
             BOOST_TEST_REQUIRE(!streamed.has_value());
-            BOOST_TEST((sized.error() == bq::cbor::read_error{{errc::unexpected_end, 2}}));
-            BOOST_TEST((streamed.error() == bq::cbor::read_error{{errc::syntax, 1}}));
+            BOOST_TEST((sized.error() == bq::format::cbor::read_error{errc::unexpected_end, 2}));
+            BOOST_TEST((streamed.error() == bq::format::cbor::read_error{errc::syntax, 1}));
         }
     }
 }
@@ -311,25 +311,25 @@ BOOST_AUTO_TEST_CASE(input_is_any_range_of_byte_elements) {
     auto const expected = bq::make_doc({{bq::append(""sv), "a"}, {bq::append(""sv), "0"}});
     auto const data = bytes("82 61 61 00");
     auto const as_bytes = std::as_bytes(std::span(data));
-    BOOST_TEST((bq::cbor::read(data) == expected));
-    BOOST_TEST((bq::cbor::read(std::string_view(data)) == expected));
-    BOOST_TEST((bq::cbor::read(as_bytes) == expected));
+    BOOST_TEST((bq::cbor.read(data) == expected));
+    BOOST_TEST((bq::cbor.read(std::string_view(data)) == expected));
+    BOOST_TEST((bq::cbor.read(as_bytes) == expected));
     BOOST_TEST(
-        (bq::cbor::read(std::vector<std::byte>(as_bytes.begin(), as_bytes.end())) == expected));
-    BOOST_TEST((bq::cbor::read(std::vector<unsigned char>(data.begin(), data.end())) == expected));
-    BOOST_TEST((bq::cbor::read(std::vector<signed char>(data.begin(), data.end())) == expected));
-    BOOST_TEST((bq::cbor::read(bq::test::input_only(as_bytes)) == expected));
-    BOOST_TEST((bq::cbor::read(bq::test::input_only(std::string_view(data))) == expected));
-    BOOST_TEST((bq::cbor::read(data, bq::format::native, {.max_entries = 3}) == expected));
+        (bq::cbor.read(std::vector<std::byte>(as_bytes.begin(), as_bytes.end())) == expected));
+    BOOST_TEST((bq::cbor.read(std::vector<unsigned char>(data.begin(), data.end())) == expected));
+    BOOST_TEST((bq::cbor.read(std::vector<signed char>(data.begin(), data.end())) == expected));
+    BOOST_TEST((bq::cbor.read(bq::test::input_only(as_bytes)) == expected));
+    BOOST_TEST((bq::cbor.read(bq::test::input_only(std::string_view(data))) == expected));
+    BOOST_TEST((bq::cbor.read(data, bq::profile::native, {.max_entries = 3}) == expected));
 }
 
 BOOST_AUTO_TEST_CASE(a_bounded_array_is_read_whole_and_a_string_literal_has_trailing_data) {
     unsigned char const array[] = {0x82, 0x61, 0x61, 0x00};
-    BOOST_TEST((bq::cbor::read(array) ==
-                bq::make_doc({{bq::append(""sv), "a"}, {bq::append(""sv), "0"}})));
-    auto const literal = bq::cbor::read("\x61\x61");
+    BOOST_TEST(
+        (bq::cbor.read(array) == bq::make_doc({{bq::append(""sv), "a"}, {bq::append(""sv), "0"}})));
+    auto const literal = bq::cbor.read("\x61\x61");
     BOOST_TEST_REQUIRE(!literal.has_value());
-    BOOST_TEST((literal.error() == bq::cbor::read_error{{errc::trailing_data, 2}}));
+    BOOST_TEST((literal.error() == bq::format::cbor::read_error{errc::trailing_data, 2}));
 }
 
 BOOST_AUTO_TEST_CASE(the_allocator_constructs_the_root_and_reaches_every_entry) {
@@ -341,12 +341,12 @@ BOOST_AUTO_TEST_CASE(the_allocator_constructs_the_root_and_reaches_every_entry) 
     std::pmr::monotonic_buffer_resource arena(&counting);
     std::optional<bq::test::pmr_doc> result;
     std::pmr::polymorphic_allocator<> const allocator(&arena);
-    result = bq::cbor::read<bq::test::pmr_doc>(data, {}, allocator).value();
-    BOOST_TEST((bq::cbor::read<bq::test::pmr_doc>(data, allocator).value() == *result));
-    BOOST_TEST((bq::cbor::read<bq::test::pmr_doc>(data, bq::format::native, allocator).value() ==
+    result = bq::cbor.read<bq::test::pmr_doc>(data, {}, allocator).value();
+    BOOST_TEST((bq::cbor.read<bq::test::pmr_doc>(data, allocator).value() == *result));
+    BOOST_TEST((bq::cbor.read<bq::test::pmr_doc>(data, bq::profile::native, allocator).value() ==
                 *result));
     BOOST_TEST(
-        (bq::cbor::read<bq::test::pmr_doc>(data, bq::format::native, {}, allocator).value() ==
+        (bq::cbor.read<bq::test::pmr_doc>(data, bq::profile::native, {}, allocator).value() ==
          *result));
     BOOST_TEST(!counting.allocations.empty());
     BOOST_TEST(result->get_allocator().resource() == &arena);
@@ -364,7 +364,7 @@ BOOST_AUTO_TEST_CASE(allocator_exceptions_pass_through) {
     bq::test::switchable_resource failing;
     failing.failing = true;
     std::pmr::polymorphic_allocator<> const allocator(&failing);
-    BOOST_CHECK_THROW((void)bq::cbor::read<bq::test::pmr_doc>(data, {}, allocator), std::bad_alloc);
+    BOOST_CHECK_THROW((void)bq::cbor.read<bq::test::pmr_doc>(data, {}, allocator), std::bad_alloc);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

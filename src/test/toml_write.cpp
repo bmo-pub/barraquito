@@ -1,9 +1,8 @@
 #include <bq/doc.hpp>
-#include <bq/format/toml/read.hpp>
-#include <bq/format/toml/write.hpp>
+#include <bq/format/toml.hpp>
 #include <bq/make_tree.hpp>
 
-#include "json_support.hpp"
+#include "format_support.hpp"
 #include "toml_support.hpp"
 
 #include <boost/test/unit_test.hpp>
@@ -35,7 +34,7 @@ std::string toml_text(Tree const& tree) {
 template <class Tree>
 bool round_trips(Tree const& tree) {
     auto const text = toml_text(tree);
-    auto const result = bq::toml::read<Tree>(text);
+    auto const result = bq::toml.read<Tree>(text);
     if (!result.has_value()) {
         BOOST_TEST_MESSAGE("read fails at " << result.error().offset << " in\n" << text);
         return false;
@@ -404,40 +403,6 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(an_array_with_a_non_table_element_stays_inline, Tr
     BOOST_TEST(round_trips(tree));
 }
 
-BOOST_AUTO_TEST_CASE_TEMPLATE(text_only_documents_survive_a_round_trip, Tree, documents) {
-    BOOST_TEST(round_trips(bq::make_tree<Tree>({
-        {"name", "barraquito"},
-        {"$schema", "$$"},
-        {"$", "dollar"},
-        {"a$b", {{bq::self, "beside"}, {bq::append(""sv), "x"}, {bq::append(""sv), "y"}}},
-        {"list", {{bq::append(""sv), "1"}, {bq::append(""sv), {{bq::append(""sv), "2"}}}}},
-        {bq::append("item"sv), "true"},
-        {bq::append("item"sv), "null"},
-        {bq::append(""sv), "\"quoted\"\\\b\f\n\r\t caf\xC3\xA9"},
-        {"empty"},
-        {"nested", {{"deeper", bq::make_tree<Tree>({{bq::self, "p"}, {"leaf", ""}})}}},
-    })));
-    auto const long_text = std::string(16384, 'a');
-    BOOST_TEST(round_trips(bq::make_tree<Tree>({
-        {"name", "barraquito"},
-        {"$schema", "$$"},
-        {"$", "dollar"},
-        {"a$b", {{bq::self, "beside"}, {bq::append(""sv), "x"}, {bq::append(""sv), "y"}}},
-        {"list", {{bq::append(""sv), "1"}, {bq::append(""sv), {{bq::append(""sv), "2"}}}}},
-        {"text", "\"quoted\"\\\b\f\n\r\t caf\xC3\xA9 \xE2\x80\xA8 \xEF\xBB\xBF"},
-        {"empty"},
-        {"", "empty key"},
-        {"lines", "one\ntwo\n"},
-        {"long", std::string_view(long_text)},
-        {"wrapped", std::string(300, 'w') + " " + std::string(100, 'x')},
-        {std::string(1100, 'k'), "long key"},
-        {"pairs", {{bq::append("a"sv), "1"}, {bq::append("b"sv), "2"}, {bq::append("a"sv), "3"}}},
-        {"nested", {{"deeper", bq::make_tree<Tree>({{bq::self, "p"}, {"leaf", ""}})}}},
-    })));
-    BOOST_TEST(round_trips(bq::make_tree<Tree>({{bq::self, "p"}})));
-    BOOST_TEST(round_trips(Tree()));
-}
-
 BOOST_AUTO_TEST_CASE_TEMPLATE(binary_payloads_and_keys_survive_a_round_trip, Tree, documents) {
     auto const longest_text = std::string(16384, 'a');
     auto const long_text = longest_text + 'a';
@@ -463,7 +428,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(binary_payloads_and_keys_survive_a_round_trip, Tre
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(toml_1_1_input_is_written_as_toml_1_0, Tree, documents) {
     auto const result =
-        bq::toml::read<Tree>("e = \"\\x41\\xE9\"\nt = 07:32\na = [{\n  x = \"1\",\n}, \"s\"]\n"sv);
+        bq::toml.read<Tree>("e = \"\\x41\\xE9\"\nt = 07:32\na = [{\n  x = \"1\",\n}, \"s\"]\n"sv);
     BOOST_TEST_REQUIRE(result.has_value());
     BOOST_TEST(toml_text(*result) == "e = \"A\xC3\xA9\"\nt = \"07:32\"\na = [\n"
                                      "  { x = \"1\" },\n"
@@ -477,7 +442,7 @@ BOOST_AUTO_TEST_CASE(any_tree_with_string_keys_and_byte_payloads_can_be_read_and
         bq::flexarray<std::byte, bq::test::sensor_blob, bq::test::misaligned_allocator<std::byte>>,
         std::hash<std::string>, std::equal_to<std::string>, std::allocator<void>, std::vector>;
     auto const text = "\"$\" = \"p\"\na = [\"1\"]\n\"$$b\" = \"\"\n\n[t]\nk = \"v\"\n"sv;
-    auto const result = bq::toml::read<tree>(text);
+    auto const result = bq::toml.read<tree>(text);
     BOOST_TEST_REQUIRE(result.has_value());
     BOOST_TEST(result->children().size() == 3u);
     BOOST_TEST(toml_text(*result) == text);
@@ -486,12 +451,12 @@ BOOST_AUTO_TEST_CASE(any_tree_with_string_keys_and_byte_payloads_can_be_read_and
 BOOST_AUTO_TEST_CASE_TEMPLATE(a_full_sink_reports_the_bytes_written, Tree, documents) {
     auto const tree = bq::make_tree<Tree>({{"a", "b"}});
     std::string text(4, '.');
-    BOOST_TEST((bq::toml::write(tree, text) ==
-                std::unexpected(bq::toml::write_error{{bq::toml::write_errc::sink_full, 4}})));
+    BOOST_TEST((bq::toml.write(tree, text) == std::unexpected(bq::format::toml::write_error{
+                                                  {bq::format::toml::write_errc::sink_full, 4}})));
     BOOST_TEST(text == "a = ");
 
     std::array<char, 8> buffer{};
-    auto const written = bq::toml::write(tree, buffer, bq::format::native);
+    auto const written = bq::toml.write(tree, buffer, bq::profile::native);
     BOOST_TEST_REQUIRE(written.has_value());
     BOOST_TEST(std::string_view(buffer.begin(), *written) == "a = \"b\"\n");
 }

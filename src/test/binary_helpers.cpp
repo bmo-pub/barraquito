@@ -10,7 +10,7 @@
 
 namespace {
 
-namespace binary = bq::detail::format::binary;
+namespace binary = bq::format::detail::binary;
 
 std::string_view integer_text(bool negative, std::uint64_t magnitude) {
     static binary::integer_text_buffer buffer;

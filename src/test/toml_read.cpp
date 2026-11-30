@@ -1,8 +1,8 @@
 #include <bq/doc.hpp>
-#include <bq/format/toml/read.hpp>
+#include <bq/format/toml.hpp>
 #include <bq/make_tree.hpp>
 
-#include "json_support.hpp"
+#include "format_support.hpp"
 #include "support.hpp"
 #include "toml_support.hpp"
 
@@ -22,19 +22,19 @@ using namespace std::string_view_literals;
 using bq::test::documents;
 using bq::test::toml::reads_as;
 
-using errc = bq::toml::read_errc;
+using errc = bq::format::toml::read_errc;
 
 template <class Tree>
 bool fails_at(std::string_view text, errc expected, std::size_t offset, std::size_t line,
-              std::size_t column, bq::toml::read_options options = {}) {
-    auto const result = bq::toml::read<Tree>(text, options);
+              std::size_t column, bq::format::toml::read_options options = {}) {
+    auto const result = bq::toml.read<Tree>(text, options);
     if (result.has_value()) {
         return false;
     }
     auto const& error = result.error();
     BOOST_TEST_MESSAGE("error " << error.code.message() << " at " << error.offset << " "
                                 << error.line << ":" << error.column);
-    return error == bq::toml::read_error{{expected, offset}, line, column};
+    return error == bq::format::toml::read_error{{expected, offset}, line, column};
 }
 
 template <class Tree>
@@ -550,48 +550,48 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(input_that_ends_inside_a_construct_is_an_unexpecte
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(the_entry_limit_counts_every_entry_and_implicit_tables, Tree,
                               documents) {
-    BOOST_TEST(bq::toml::read<Tree>("a = [\"x\", \"y\"]"sv, {.max_entries = 4}).has_value());
+    BOOST_TEST(bq::toml.read<Tree>("a = [\"x\", \"y\"]"sv, {.max_entries = 4}).has_value());
     BOOST_TEST(
         fails_at<Tree>("a = [\"x\", \"y\"]", errc::entry_limit, 10, 1, 11, {.max_entries = 3}));
-    BOOST_TEST(bq::toml::read<Tree>("[a.b]"sv, {.max_entries = 3}).has_value());
+    BOOST_TEST(bq::toml.read<Tree>("[a.b]"sv, {.max_entries = 3}).has_value());
     BOOST_TEST(fails_at<Tree>("[a.b]", errc::entry_limit, 3, 1, 4, {.max_entries = 2}));
     BOOST_TEST(fails_at<Tree>("a = { b = 1 }", errc::entry_limit, 6, 1, 7, {.max_entries = 2}));
-    BOOST_TEST(bq::toml::read<Tree>("[[a]]\n[[a]]"sv, {.max_entries = 4}).has_value());
+    BOOST_TEST(bq::toml.read<Tree>("[[a]]\n[[a]]"sv, {.max_entries = 4}).has_value());
     BOOST_TEST(fails_at<Tree>("[[a]]\n[[a]]", errc::entry_limit, 8, 2, 3, {.max_entries = 3}));
-    BOOST_TEST(bq::toml::read<Tree>("a.b = 1"sv, {.max_entries = 3}).has_value());
+    BOOST_TEST(bq::toml.read<Tree>("a.b = 1"sv, {.max_entries = 3}).has_value());
     BOOST_TEST(fails_at<Tree>("a.b = 1", errc::entry_limit, 0, 1, 1, {.max_entries = 2}));
 }
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(the_depth_limit_counts_tables_and_arrays, Tree, documents) {
-    BOOST_TEST(bq::toml::read<Tree>("a = [[]]"sv, {.max_depth = 3}).has_value());
+    BOOST_TEST(bq::toml.read<Tree>("a = [[]]"sv, {.max_depth = 3}).has_value());
     BOOST_TEST(fails_at<Tree>("a = [[]]", errc::depth_limit, 5, 1, 6, {.max_depth = 2}));
-    BOOST_TEST(bq::toml::read<Tree>("[a.b]\n[c]"sv, {.max_depth = 3}).has_value());
+    BOOST_TEST(bq::toml.read<Tree>("[a.b]\n[c]"sv, {.max_depth = 3}).has_value());
     BOOST_TEST(fails_at<Tree>("[a.b]", errc::depth_limit, 3, 1, 4, {.max_depth = 2}));
     BOOST_TEST(fails_at<Tree>("[a]\nb = {}", errc::depth_limit, 8, 2, 5, {.max_depth = 2}));
-    BOOST_TEST(bq::toml::read<Tree>("a = \"x\""sv, {.max_depth = 1}).has_value());
-    BOOST_TEST(bq::toml::read<Tree>("[[a]]\n[a.b]"sv, {.max_depth = 4}).has_value());
+    BOOST_TEST(bq::toml.read<Tree>("a = \"x\""sv, {.max_depth = 1}).has_value());
+    BOOST_TEST(bq::toml.read<Tree>("[[a]]\n[a.b]"sv, {.max_depth = 4}).has_value());
     BOOST_TEST(fails_at<Tree>("[[a]]\n[a.b]", errc::depth_limit, 9, 2, 4, {.max_depth = 3}));
     BOOST_TEST(fails_at<Tree>("[[a]]", errc::depth_limit, 2, 1, 3, {.max_depth = 2}));
-    BOOST_TEST(bq::toml::read<Tree>("a.b.c = []"sv, {.max_depth = 4}).has_value());
+    BOOST_TEST(bq::toml.read<Tree>("a.b.c = []"sv, {.max_depth = 4}).has_value());
     BOOST_TEST(fails_at<Tree>("a.b.c = []", errc::depth_limit, 8, 1, 9, {.max_depth = 3}));
     BOOST_TEST(fails_at<Tree>("a.b.c = 1", errc::depth_limit, 2, 1, 3, {.max_depth = 2}));
 }
 
 BOOST_AUTO_TEST_CASE(input_is_any_contiguous_range_of_characters) {
     auto const expected = bq::make_doc({{"a", "1"}});
-    BOOST_TEST((bq::toml::read("a = 1") == expected));
-    BOOST_TEST((bq::toml::read(std::string("a = 1")) == expected));
+    BOOST_TEST((bq::toml.read("a = 1") == expected));
+    BOOST_TEST((bq::toml.read(std::string("a = 1")) == expected));
     std::string const text = "a = 1";
-    BOOST_TEST((bq::toml::read(std::span<char const>(text)) == expected));
-    BOOST_TEST((bq::toml::read(text, bq::format::native) == expected));
-    BOOST_TEST((bq::toml::read(text, bq::format::native, {.max_entries = 2}) == expected));
+    BOOST_TEST((bq::toml.read(std::span<char const>(text)) == expected));
+    BOOST_TEST((bq::toml.read(text, bq::profile::native) == expected));
+    BOOST_TEST((bq::toml.read(text, bq::profile::native, {.max_entries = 2}) == expected));
 }
 
 BOOST_AUTO_TEST_CASE(a_character_array_loses_only_a_trailing_nul) {
     char const unterminated[] = {'a', '=', '1'};
-    BOOST_TEST((bq::toml::read(unterminated) == bq::make_doc({{"a", "1"}})));
+    BOOST_TEST((bq::toml.read(unterminated) == bq::make_doc({{"a", "1"}})));
     char const padded[] = "a = 1\0#";
-    BOOST_TEST((bq::toml::read(padded).error().offset == 5u));
+    BOOST_TEST((bq::toml.read(padded).error().offset == 5u));
 }
 
 BOOST_AUTO_TEST_CASE(the_allocator_constructs_the_root_and_reaches_every_entry) {
@@ -601,12 +601,12 @@ BOOST_AUTO_TEST_CASE(the_allocator_constructs_the_root_and_reaches_every_entry) 
     std::pmr::monotonic_buffer_resource arena(&counting);
     std::optional<bq::test::pmr_doc> result;
     std::pmr::polymorphic_allocator<> const allocator(&arena);
-    result = bq::toml::read<bq::test::pmr_doc>(text, {}, allocator).value();
-    BOOST_TEST((bq::toml::read<bq::test::pmr_doc>(text, allocator).value() == *result));
-    BOOST_TEST((bq::toml::read<bq::test::pmr_doc>(text, bq::format::native, allocator).value() ==
+    result = bq::toml.read<bq::test::pmr_doc>(text, {}, allocator).value();
+    BOOST_TEST((bq::toml.read<bq::test::pmr_doc>(text, allocator).value() == *result));
+    BOOST_TEST((bq::toml.read<bq::test::pmr_doc>(text, bq::profile::native, allocator).value() ==
                 *result));
     BOOST_TEST(
-        (bq::toml::read<bq::test::pmr_doc>(text, bq::format::native, {}, allocator).value() ==
+        (bq::toml.read<bq::test::pmr_doc>(text, bq::profile::native, {}, allocator).value() ==
          *result));
     BOOST_TEST(!counting.allocations.empty());
     BOOST_TEST(result->get_allocator().resource() == &arena);

@@ -1,7 +1,6 @@
 #include <bq/doc.hpp>
-#include <bq/format/cbor/read.hpp>
-#include <bq/format/cbor/write.hpp>
-#include <bq/format/interop.hpp>
+#include <bq/format/annotation.hpp>
+#include <bq/format/cbor.hpp>
 #include <bq/format/profile.hpp>
 #include <bq/make_tree.hpp>
 
@@ -36,7 +35,7 @@ namespace {
 
 using namespace std::string_view_literals;
 
-constexpr auto interop = bq::format::interop;
+constexpr auto interop = bq::profile::interop;
 
 // cbor-wg/cbor-test-vectors, https://github.com/cbor-wg/cbor-test-vectors. BSD-2-Clause.
 // Each `.cbor` file is the binary twin of its `.edn` file: a map with `title`, optional `fail` and
@@ -194,9 +193,9 @@ corpus_file load(std::filesystem::path const& path) {
 }
 
 // The parser and the Tree recurse once per level (doc/tree.md).
-constexpr bq::cbor::read_options corpus_options{.max_depth = 1000};
+constexpr bq::format::cbor::read_options corpus_options{.max_depth = 1000};
 
-std::expected<bq::doc, bq::cbor::read_error> interop_read(std::string_view data) {
+std::expected<bq::doc, bq::format::cbor::read_error> interop_read(std::string_view data) {
     return bq::test::cbor::interop_read<bq::doc>(data, corpus_options);
 }
 
@@ -295,8 +294,8 @@ std::string width_free_key(std::string_view key) {
 // `encoded` and from `decoded` in another width compare equal.
 std::string width_free_text(bq::doc const& tree) {
     std::string text;
-    if (bq::interop::kind(tree) == bq::interop::node_kind::scalar) {
-        auto const type = bq::interop::qualifier(tree);
+    if (bq::annotation::kind(tree) == bq::annotation::node_kind::scalar) {
+        auto const type = bq::annotation::qualifier(tree);
         text = "(" + width_free(type, text_of(tree)) + ")";
     } else {
         text = std::string(text_of(tree));
@@ -313,11 +312,11 @@ std::string width_free_text(bq::doc const& tree) {
 
 void check_test(corpus_test const& test, bool fail, bool write) {
     if (fail) {
-        BOOST_TEST(!bq::cbor::read<bq::doc>(test.encoded, interop, corpus_options).has_value());
-        BOOST_TEST(
-            !bq::cbor::read<bq::doc>(bq::test::input_only(std::as_bytes(std::span(test.encoded))),
-                                     interop, corpus_options)
-                 .has_value());
+        BOOST_TEST(!bq::cbor.read<bq::doc>(test.encoded, interop, corpus_options).has_value());
+        BOOST_TEST(!bq::cbor
+                        .read<bq::doc>(bq::test::input_only(std::as_bytes(std::span(test.encoded))),
+                                       interop, corpus_options)
+                        .has_value());
         return;
     }
     auto const read = interop_read(test.encoded);

@@ -8,7 +8,7 @@
 #include <span>
 #include <string_view>
 
-namespace bq::detail::xml {
+namespace bq::format::xml::detail {
 
 constexpr std::string_view text_escape(char c) noexcept {
     switch (c) {
@@ -157,4 +157,4 @@ private:
     bool empty_ = true;
 };
 
-} // namespace bq::detail::xml
+} // namespace bq::format::xml::detail

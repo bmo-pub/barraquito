@@ -13,7 +13,7 @@
 #include <utility>
 #include <vector>
 
-namespace bq::detail::format::binary {
+namespace bq::format::detail::binary {
 
 enum class parse_errc {
     syntax,
@@ -245,4 +245,4 @@ private:
     bool done_ = false;
 };
 
-} // namespace bq::detail::format::binary
+} // namespace bq::format::detail::binary

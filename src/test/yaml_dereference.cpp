@@ -1,10 +1,10 @@
 #include <bq/doc.hpp>
 #include <bq/format/profile.hpp>
+#include <bq/format/yaml.hpp>
 #include <bq/format/yaml/dereference.hpp>
-#include <bq/format/yaml/read.hpp>
 #include <bq/make_tree.hpp>
 
-#include "json_support.hpp"
+#include "format_support.hpp"
 
 #include <boost/test/unit_test.hpp>
 
@@ -16,25 +16,25 @@
 
 namespace {
 
+using bq::format::yaml::dereference_errc;
 using bq::test::documents;
-using bq::yaml::dereference_errc;
 
 template <class Tree>
 Tree interop_read(std::string_view text) {
-    auto result = bq::yaml::read<Tree>(text, bq::format::interop);
+    auto result = bq::yaml.read<Tree>(text, bq::profile::interop);
     BOOST_TEST_REQUIRE(result.has_value(), "cannot read " << text);
     return *std::move(result);
 }
 
 template <class Tree>
-std::expected<Tree, bq::yaml::dereference_error<Tree>>
-dereferenced(std::string_view text, bq::yaml::dereference_options options = {}) {
-    return bq::yaml::dereference(interop_read<Tree>(text), options);
+std::expected<Tree, bq::format::yaml::dereference_error<Tree>>
+dereferenced(std::string_view text, bq::format::yaml::dereference_options options = {}) {
+    return bq::format::yaml::dereference(interop_read<Tree>(text), options);
 }
 
 template <class Tree>
 bool dereferences_to(std::string_view text, Tree const& expected,
-                     bq::yaml::dereference_options options = {}) {
+                     bq::format::yaml::dereference_options options = {}) {
     auto const result = dereferenced<Tree>(text, options);
     BOOST_TEST_REQUIRE(result.has_value(), "cannot dereference " << text);
     return *result == expected;
@@ -49,8 +49,8 @@ Tree entry(std::string_view key, Tree const& value) {
 
 template <class Tree>
 bool fails_with(Tree const& document, dereference_errc errc, Tree const& failing_entry,
-                bq::yaml::dereference_options options = {}) {
-    auto const result = bq::yaml::dereference(document, options);
+                bq::format::yaml::dereference_options options = {}) {
+    auto const result = bq::format::yaml::dereference(document, options);
     BOOST_TEST_REQUIRE(!result.has_value());
     BOOST_TEST((result.error().errc == errc));
     BOOST_TEST((result.error().tree == failing_entry));
@@ -136,9 +136,9 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(a_copied_input_is_unchanged_after_an_error, Tree, 
     auto broken = document;
     broken.children().emplace_back("h").second = bq::make_tree<Tree>({{bq::self, "$bq:*y"}});
     auto const before = broken;
-    BOOST_TEST(!bq::yaml::dereference(broken).has_value());
+    BOOST_TEST(!bq::format::yaml::dereference(broken).has_value());
     BOOST_TEST((broken == before));
-    BOOST_TEST(!bq::yaml::dereference(broken, {.max_entries = 3}).has_value());
+    BOOST_TEST(!bq::format::yaml::dereference(broken, {.max_entries = 3}).has_value());
     BOOST_TEST((broken == before));
 }
 
@@ -304,27 +304,29 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(limits_count_the_result_with_copies_and_merges, Tr
     BOOST_TEST(fails_with(bomb, dereference_errc::entry_limit, entry("", leaf("$bq:*d")),
                           {.max_entries = 100000}));
     auto const small = interop_read<Tree>("a: &a [x, y]\nb: *a\n");
-    BOOST_TEST(bq::yaml::dereference(small, {.max_depth = 2, .max_entries = 6}).has_value());
+    BOOST_TEST(
+        bq::format::yaml::dereference(small, {.max_depth = 2, .max_entries = 6}).has_value());
     BOOST_TEST(fails_with(small, dereference_errc::entry_limit, entry("b", leaf("$bq:*a")),
                           {.max_entries = 5}));
     BOOST_TEST(
         fails_with(small, dereference_errc::entry_limit, entry("", leaf("y")), {.max_entries = 2}));
     auto const deep = interop_read<Tree>("a: &a {b: [c]}\nd: [*a]\n");
-    BOOST_TEST(bq::yaml::dereference(deep, {.max_depth = 4}).has_value());
+    BOOST_TEST(bq::format::yaml::dereference(deep, {.max_depth = 4}).has_value());
     BOOST_TEST(fails_with(deep, dereference_errc::depth_limit, entry("", leaf("$bq:*a")),
                           {.max_depth = 3}));
     BOOST_TEST(
         fails_with(deep, dereference_errc::depth_limit, entry("", leaf("c")), {.max_depth = 2}));
     auto const merged = interop_read<Tree>("a: &a {x: 1, y: 2}\nm: {<<: *a}\n");
-    BOOST_TEST(bq::yaml::dereference(merged, {.max_depth = 2, .max_entries = 10}).has_value());
+    BOOST_TEST(
+        bq::format::yaml::dereference(merged, {.max_depth = 2, .max_entries = 10}).has_value());
     BOOST_TEST(fails_with(merged, dereference_errc::entry_limit, entry("$bq:<<", leaf("$bq:*a")),
                           {.max_entries = 9}));
     auto const nested = interop_read<Tree>("a: &a {x: 1}\nm: {n: {<<: *a}}\n");
-    BOOST_TEST(bq::yaml::dereference(nested, {.max_depth = 3}).has_value());
+    BOOST_TEST(bq::format::yaml::dereference(nested, {.max_depth = 3}).has_value());
     BOOST_TEST(fails_with(nested, dereference_errc::depth_limit, entry("$bq:<<", leaf("$bq:*a")),
                           {.max_depth = 2}));
     auto const inline_merges = interop_read<Tree>("m: {<<: [{x: 1}, &b {y: 2}], <<: {z: *b}}\n");
-    BOOST_TEST(bq::yaml::dereference(inline_merges, {.max_depth = 3}).has_value());
+    BOOST_TEST(bq::format::yaml::dereference(inline_merges, {.max_depth = 3}).has_value());
     BOOST_TEST(fails_with(inline_merges, dereference_errc::depth_limit, entry("z", leaf("$bq:*b")),
                           {.max_depth = 2}));
 }

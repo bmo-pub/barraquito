@@ -3,7 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace bq::detail::format::binary {
+namespace bq::format::detail::binary {
 
 template <class Source>
 bool load_big(Source& source, std::size_t size, std::uint64_t& value) {
@@ -51,4 +51,4 @@ bool store_little(Sink& sink, std::size_t size, std::uint64_t value) {
     return true;
 }
 
-} // namespace bq::detail::format::binary
+} // namespace bq::format::detail::binary

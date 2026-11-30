@@ -1,7 +1,6 @@
 #include <bq/doc.hpp>
 #include <bq/format/profile.hpp>
-#include <bq/format/xml/read.hpp>
-#include <bq/format/xml/write.hpp>
+#include <bq/format/xml.hpp>
 
 #include "xml_support.hpp"
 
@@ -74,7 +73,7 @@ std::string raw_text(bq::doc const& element) {
     return text;
 }
 
-std::string failure_of(std::expected<bq::doc, bq::xml::read_error> const& result) {
+std::string failure_of(std::expected<bq::doc, bq::format::xml::read_error> const& result) {
     if (result.has_value()) {
         return {};
     }
@@ -115,7 +114,7 @@ bq::doc read_catalog(std::filesystem::path const& path) {
     if (text.starts_with("<?xml")) {
         text.erase(0, text.find("?>") + 2);
     }
-    auto catalog = bq::xml::read("<catalog>" + text + "</catalog>");
+    auto catalog = bq::xml.read("<catalog>" + text + "</catalog>");
     BOOST_TEST_REQUIRE(catalog.has_value(), path.generic_string());
     return std::move(*catalog);
 }
@@ -123,7 +122,7 @@ bq::doc read_catalog(std::filesystem::path const& path) {
 // xmlconf.xml names each catalog as an external entity, referenced inside a TESTCASES element
 // with its `xml:base`. The Interop read keeps the DOCTYPE and the references as written.
 std::vector<conformance_test> selected() {
-    auto const suite = bq::xml::read(contents(suite_root / "xmlconf.xml"), bq::format::interop);
+    auto const suite = bq::xml.read(contents(suite_root / "xmlconf.xml"), bq::profile::interop);
     BOOST_TEST_REQUIRE(suite.has_value());
     std::map<std::string, std::string, std::less<>> catalogs;
     std::string const doctype(text_of(suite->children().find("!DOCTYPE")->second));
@@ -163,9 +162,9 @@ BOOST_AUTO_TEST_CASE(each_input_reads_as_its_canonical_output) {
             continue;
         }
         BOOST_TEST_CONTEXT(test.id) {
-            auto const input = bq::xml::read(contents(test.input));
+            auto const input = bq::xml.read(contents(test.input));
             BOOST_TEST_REQUIRE(input.has_value(), failure_of(input));
-            auto const output = bq::xml::read(contents(test.output));
+            auto const output = bq::xml.read(contents(test.output));
             BOOST_TEST_REQUIRE(output.has_value(), failure_of(output));
             BOOST_TEST(bq::test::xml::equal_up_to_attribute_order(*input, *output));
         }
@@ -180,11 +179,11 @@ BOOST_AUTO_TEST_CASE(each_native_document_reads_back_from_its_written_text) {
             continue;
         }
         BOOST_TEST_CONTEXT(test.id) {
-            auto const document = bq::xml::read(contents(test.input));
+            auto const document = bq::xml.read(contents(test.input));
             BOOST_TEST_REQUIRE(document.has_value(), failure_of(document));
             auto const text = bq::test::xml::write_text(*document);
             BOOST_TEST_REQUIRE(text.has_value());
-            auto const reread = bq::xml::read(*text);
+            auto const reread = bq::xml.read(*text);
             BOOST_TEST_REQUIRE(reread.has_value(), failure_of(reread));
             BOOST_TEST((*reread == *document), *text);
         }
@@ -199,14 +198,14 @@ BOOST_AUTO_TEST_CASE(each_interop_document_reads_back_and_writes_the_same_text) 
             continue;
         }
         BOOST_TEST_CONTEXT(test.id) {
-            auto const document = bq::xml::read(contents(test.input), bq::format::interop);
+            auto const document = bq::xml.read(contents(test.input), bq::profile::interop);
             BOOST_TEST_REQUIRE(document.has_value(), failure_of(document));
-            auto const text = bq::test::xml::write_text(*document, {}, bq::format::interop);
+            auto const text = bq::test::xml::write_text(*document, {}, bq::profile::interop);
             BOOST_TEST_REQUIRE(text.has_value(), "write fails");
-            auto const reread = bq::xml::read(*text, bq::format::interop);
+            auto const reread = bq::xml.read(*text, bq::profile::interop);
             BOOST_TEST_REQUIRE(reread.has_value(), failure_of(reread));
             BOOST_TEST((*reread == *document), *text);
-            auto const rewritten = bq::test::xml::write_text(*reread, {}, bq::format::interop);
+            auto const rewritten = bq::test::xml::write_text(*reread, {}, bq::profile::interop);
             BOOST_TEST_REQUIRE(rewritten.has_value(), "rewrite fails");
             BOOST_TEST(*rewritten == *text);
         }

@@ -1,11 +1,10 @@
 #include <bq/doc.hpp>
-#include <bq/format/json/write.hpp>
-#include <bq/format/yaml/read.hpp>
-#include <bq/format/yaml/write.hpp>
+#include <bq/format/json.hpp>
+#include <bq/format/yaml.hpp>
 #include <bq/make_tree.hpp>
 #include <bq/tree.hpp>
 
-#include "json_support.hpp"
+#include "format_support.hpp"
 
 #include <ryml_all.hpp>
 
@@ -90,9 +89,10 @@ std::string canonical(std::string const& text) {
 template <class Tree>
 std::string json_text(Tree const& tree) {
     std::string text;
-    BOOST_TEST_REQUIRE(bq::json::write(tree, std::ranges::subrange(std::back_inserter(text),
-                                                                   std::unreachable_sentinel))
-                           .has_value());
+    BOOST_TEST_REQUIRE(
+        bq::json
+            .write(tree, std::ranges::subrange(std::back_inserter(text), std::unreachable_sentinel))
+            .has_value());
     return text;
 }
 
@@ -101,7 +101,7 @@ enum class json_check { same_structure, none };
 template <class Tree>
 std::string written(Tree const& tree, json_check check = json_check::same_structure) {
     std::string text;
-    auto const result = bq::yaml::write(
+    auto const result = bq::yaml.write(
         tree, std::ranges::subrange(std::back_inserter(text), std::unreachable_sentinel));
     BOOST_TEST_REQUIRE(result.has_value());
     try {
@@ -341,7 +341,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(a_key_over_16_kib_is_text_and_reads_back_the_same,
     auto const original = bq::make_tree<Tree>({{long_key, "v"}});
     auto const text = written(original, json_check::none);
     BOOST_TEST(text == "? " + quoted(long_key) + "\n: v\n");
-    auto const read = bq::yaml::read<Tree>(text);
+    auto const read = bq::yaml.read<Tree>(text);
     BOOST_TEST_REQUIRE(read.has_value());
     BOOST_TEST((*read == original));
 }
@@ -491,19 +491,21 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(every_sink_gets_the_same_text_and_the_same_sink_fu
     auto const expected = written(tree);
 
     std::vector<char> vector;
-    BOOST_TEST_REQUIRE(bq::yaml::write(tree, std::ranges::subrange(std::back_inserter(vector),
-                                                                   std::unreachable_sentinel))
+    BOOST_TEST_REQUIRE(bq::yaml
+                           .write(tree, std::ranges::subrange(std::back_inserter(vector),
+                                                              std::unreachable_sentinel))
                            .has_value());
     BOOST_TEST(std::string(vector.begin(), vector.end()) == expected);
 
     for (std::size_t capacity = 0; capacity <= expected.size(); ++capacity) {
         std::string buffer(expected.size() + 1, '.');
-        auto const result = bq::yaml::write(tree, std::span(buffer.data(), capacity));
+        auto const result = bq::yaml.write(tree, std::span(buffer.data(), capacity));
         auto const fits = capacity == expected.size();
         BOOST_TEST(result.has_value() == fits, "capacity " << capacity);
         if (!fits) {
             BOOST_TEST((result.error() ==
-                        bq::yaml::write_error{{bq::yaml::write_errc::sink_full, capacity}}),
+                        bq::format::yaml::write_error{
+                            {bq::format::yaml::write_errc::sink_full, capacity}}),
                        "capacity " << capacity);
         }
         BOOST_TEST(buffer ==
@@ -516,9 +518,9 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(the_native_profile_tag_writes_the_same_text, Tree,
     auto const tree = bq::make_tree<Tree>({{"a", "1"}});
     std::string text;
     BOOST_TEST_REQUIRE(
-        bq::yaml::write(tree,
-                        std::ranges::subrange(std::back_inserter(text), std::unreachable_sentinel),
-                        bq::format::native)
+        bq::yaml
+            .write(tree, std::ranges::subrange(std::back_inserter(text), std::unreachable_sentinel),
+                   bq::profile::native)
             .has_value());
     BOOST_TEST(text == written(tree));
 }

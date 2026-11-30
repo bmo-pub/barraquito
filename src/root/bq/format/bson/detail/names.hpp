@@ -11,7 +11,7 @@
 #include <string_view>
 
 // ADR 0024, 0030, 0039: BSON Interop names and Payload rules.
-namespace bq::detail::bson {
+namespace bq::format::bson::detail {
 
 namespace names {
 inline constexpr std::string_view double_value = "double";
@@ -88,20 +88,20 @@ constexpr std::optional<element_type> type_of_name(std::string_view name) noexce
 }
 
 struct text_buffers {
-    format::binary::integer_text_buffer integer;
-    format::binary::float_text_buffer floating;
+    format::detail::binary::integer_text_buffer integer;
+    format::detail::binary::float_text_buffer floating;
     std::string hex;
 };
 
 inline std::string_view unsigned_text(std::string_view bytes,
-                                      format::binary::integer_text_buffer& buffer) {
-    return format::binary::integer_text({false, little_endian_value(bytes)}, buffer);
+                                      format::detail::binary::integer_text_buffer& buffer) {
+    return format::detail::binary::integer_text({false, little_endian_value(bytes)}, buffer);
 }
 
 // Timestamp: `increment` in the low and `time` in the high 32 bits.
 struct timestamp_text {
-    format::binary::integer_text_buffer time_buffer;
-    format::binary::integer_text_buffer increment_buffer;
+    format::detail::binary::integer_text_buffer time_buffer;
+    format::detail::binary::integer_text_buffer increment_buffer;
     std::string_view time;
     std::string_view increment;
 
@@ -127,11 +127,11 @@ inline std::string_view hex_text(std::string_view bytes, std::string& buffer) {
 // Spec "Interop Profile: Scalars": the Payload text of a fixed-size scalar other than timestamp.
 inline std::string_view scalar_text(element_type type, std::string_view bytes,
                                     text_buffers& buffers) {
-    using format::binary::integer_text;
-    using format::binary::signed_integer;
+    using format::detail::binary::integer_text;
+    using format::detail::binary::signed_integer;
     switch (type) {
     case element_type::double_value:
-        return format::binary::float_text(little_endian_value(bytes), 8, buffers.floating);
+        return format::detail::binary::float_text(little_endian_value(bytes), 8, buffers.floating);
     case element_type::boolean:
         return bytes[0] ? "true" : "false";
     case element_type::int32:
@@ -191,7 +191,7 @@ inline std::optional<std::string_view> scalar_bytes(element_type type, std::stri
                                                     std::string& bytes) {
     switch (type) {
     case element_type::double_value: {
-        auto const bits = format::binary::float_bits(text, 8);
+        auto const bits = format::detail::binary::float_bits(text, 8);
         if (!bits) {
             return std::nullopt;
         }
@@ -199,7 +199,7 @@ inline std::optional<std::string_view> scalar_bytes(element_type type, std::stri
     }
     case element_type::int32: {
         std::int32_t value;
-        if (!format::binary::parse_decimal(text, value)) {
+        if (!format::detail::binary::parse_decimal(text, value)) {
             return std::nullopt;
         }
         return little_endian_bytes(static_cast<std::uint32_t>(value), 4, bytes);
@@ -207,7 +207,7 @@ inline std::optional<std::string_view> scalar_bytes(element_type type, std::stri
     case element_type::int64:
     case element_type::utc_datetime: {
         std::int64_t value;
-        if (!format::binary::parse_decimal(text, value)) {
+        if (!format::detail::binary::parse_decimal(text, value)) {
             return std::nullopt;
         }
         return little_endian_bytes(static_cast<std::uint64_t>(value), 8, bytes);
@@ -265,7 +265,8 @@ inline bool raw_value_fits(element_type type, std::string_view value) noexcept {
 // ADR 0024: at most one `$bq:x`, a subtype 0 … 255, only on `binData`.
 inline std::optional<std::uint8_t> binary_subtype(std::string_view text) noexcept {
     std::uint8_t subtype;
-    return format::binary::parse_decimal(text, subtype) ? std::optional(subtype) : std::nullopt;
+    return format::detail::binary::parse_decimal(text, subtype) ? std::optional(subtype)
+                                                                : std::nullopt;
 }
 
-} // namespace bq::detail::bson
+} // namespace bq::format::bson::detail

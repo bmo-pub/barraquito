@@ -1,8 +1,6 @@
 #include <bq/doc.hpp>
-#include <bq/format/json/read.hpp>
-#include <bq/format/json/write.hpp>
-#include <bq/format/yaml/read.hpp>
-#include <bq/format/yaml/write.hpp>
+#include <bq/format/json.hpp>
+#include <bq/format/yaml.hpp>
 #include <bq/make_tree.hpp>
 
 #include <algorithm>
@@ -55,15 +53,15 @@ std::string random_bytes(std::size_t size) {
 
 std::string yaml_text(bq::doc const& doc) {
     std::string out;
-    (void)bq::yaml::write(
-        doc, std::ranges::subrange(std::back_inserter(out), std::unreachable_sentinel));
+    (void)bq::yaml.write(doc,
+                         std::ranges::subrange(std::back_inserter(out), std::unreachable_sentinel));
     return out;
 }
 
 std::string json_text(bq::doc const& doc) {
     std::string out;
-    (void)bq::json::write(
-        doc, std::ranges::subrange(std::back_inserter(out), std::unreachable_sentinel));
+    (void)bq::json.write(doc,
+                         std::ranges::subrange(std::back_inserter(out), std::unreachable_sentinel));
     return out;
 }
 
@@ -80,15 +78,15 @@ int main() {
         auto const doc = bq::make_doc({{"data", random_bytes(size)}});
         auto const yaml = yaml_text(doc);
         auto const json = json_text(doc);
-        if (!yaml.starts_with("data: !!binary |\n") || bq::yaml::read(yaml) != doc ||
-            bq::json::read(json) != doc) {
+        if (!yaml.starts_with("data: !!binary |\n") || bq::yaml.read(yaml) != doc ||
+            bq::json.read(json) != doc) {
             std::fprintf(stderr, "yaml_bench: %zu MiB does not round-trip\n", mib);
             return 1;
         }
         auto const yaml_rate =
-            mib_per_second(size, [&] { return bq::yaml::read(yaml).has_value(); });
+            mib_per_second(size, [&] { return bq::yaml.read(yaml).has_value(); });
         auto const json_rate =
-            mib_per_second(size, [&] { return bq::json::read(json).has_value(); });
+            mib_per_second(size, [&] { return bq::json.read(json).has_value(); });
         std::printf("%7zu MiB %10zu %10zu  %8.0f %8.0f %6.2f\n", mib, yaml.size(), json.size(),
                     yaml_rate, json_rate, yaml_rate / json_rate);
         std::fflush(stdout);

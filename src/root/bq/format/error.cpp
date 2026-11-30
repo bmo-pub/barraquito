@@ -32,7 +32,7 @@ public:
 
 } // namespace
 
-std::error_category const& category() noexcept {
+std::error_category const& category(errc) noexcept {
     static condition_category const instance;
     return instance;
 }

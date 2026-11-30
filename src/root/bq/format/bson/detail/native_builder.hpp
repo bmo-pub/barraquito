@@ -16,17 +16,17 @@
 #include <utility>
 #include <vector>
 
-namespace bq::detail::bson {
+namespace bq::format::bson::detail {
 
 // ADR 0012, 0018: Native Documents from BSON elements; Markers fit as each document closes.
-template <format::document Tree>
+template <format::detail::document Tree>
 class native_builder {
 public:
     native_builder(Tree root, std::size_t max_entries)
         : root_(std::move(root)), entries_(max_entries) {}
 
     bool begin_root() {
-        frames_.push_back({&root_, format::native::marker::none, false});
+        frames_.push_back({&root_, format::detail::native::marker::none, false});
         return true;
     }
 
@@ -61,7 +61,7 @@ public:
     }
 
     bool binary(std::string_view key, std::uint8_t, std::string_view bytes) {
-        return value(key, bytes, format::native::value_kind::payload);
+        return value(key, bytes, format::detail::native::value_kind::payload);
     }
 
     bool empty(std::string_view key, element_type) { return text_value(key, {}); }
@@ -77,14 +77,14 @@ public:
 private:
     struct target {
         Tree* tree;
-        format::native::marker role = format::native::marker::none;
+        format::detail::native::marker role = format::detail::native::marker::none;
     };
 
     struct frame {
         Tree* tree;
-        format::native::marker role;
+        format::detail::native::marker role;
         bool array;
-        format::native::marker_fitter fitter{};
+        format::detail::native::marker_fitter fitter{};
     };
 
     std::optional<target> add(std::string_view key) {
@@ -103,10 +103,11 @@ private:
     }
 
     bool text_value(std::string_view key, std::string_view text) {
-        return value(key, text, format::native::value_kind::string);
+        return value(key, text, format::detail::native::value_kind::string);
     }
 
-    bool value(std::string_view key, std::string_view bytes, format::native::value_kind kind) {
+    bool value(std::string_view key, std::string_view bytes,
+               format::detail::native::value_kind kind) {
         auto const added = add(key);
         if (!added) {
             return false;
@@ -129,21 +130,21 @@ private:
             children.emplace_back(name).second.payload().assign_range(
                 std::as_bytes(std::span(text)));
         }
-        record(added->role, format::native::value_kind::other);
+        record(added->role, format::detail::native::value_kind::other);
         return true;
     }
 
-    void record(format::native::marker role, format::native::value_kind value) {
+    void record(format::detail::native::marker role, format::detail::native::value_kind value) {
         if (!frames_.empty()) {
             frames_.back().fitter.record(role, value);
         }
     }
 
     Tree root_;
-    format::entry_limit entries_;
+    format::detail::entry_limit entries_;
     std::vector<frame> frames_;
-    format::native::key_mapper keys_;
+    format::detail::native::key_mapper keys_;
     text_buffers buffers_;
 };
 
-} // namespace bq::detail::bson
+} // namespace bq::format::bson::detail

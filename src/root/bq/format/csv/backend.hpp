@@ -1,35 +1,25 @@
 #pragma once
 
-#include <bq/doc.hpp>
+#include <bq/detail/sink.hpp>
+#include <bq/format/csv/detail/emitter.hpp>
 #include <bq/format/csv/detail/scanner.hpp>
 #include <bq/format/csv/error.hpp>
-#include <bq/format/detail/array_text.hpp>
-#include <bq/format/detail/document.hpp>
+#include <bq/format/csv/options.hpp>
 #include <bq/format/detail/limits.hpp>
+#include <bq/format/frontend.hpp>
+#include <bq/format/profile.hpp>
 
 #include <cassert>
-#include <concepts>
 #include <cstddef>
 #include <expected>
-#include <memory>
 #include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
-#include <type_traits>
+#include <utility>
 #include <vector>
 
-namespace bq::csv {
-
-struct read_options {
-    bool header = true;
-    char separator = ',';
-    std::size_t max_entries = 0;
-};
-
-} // namespace bq::csv
-
-namespace bq::detail::csv {
+namespace bq::format::csv::detail {
 
 template <class Tree>
 class rows_of_cells {
@@ -58,7 +48,7 @@ public:
 
 private:
     Tree& root_;
-    bq::detail::format::entry_limit entries_;
+    format::detail::entry_limit entries_;
     Tree* row_ = nullptr;
 };
 
@@ -97,7 +87,7 @@ public:
 
 private:
     Tree& root_;
-    bq::detail::format::entry_limit entries_;
+    format::detail::entry_limit entries_;
     std::vector<std::string> names_;
     Tree* row_ = nullptr;
     std::size_t column_ = 0;
@@ -105,17 +95,17 @@ private:
 
 template <class Visitor>
 auto scan_into(std::string_view input, char separator, Visitor& visitor)
-    -> std::expected<void, bq::csv::read_error> {
+    -> std::expected<void, csv::read_error> {
     if (auto const failure = scanner(input, separator).scan(visitor)) {
         auto const [line, column] = position_of(input, failure->offset);
-        return std::unexpected(bq::csv::read_error{{failure->code, failure->offset}, line, column});
+        return std::unexpected(csv::read_error{{failure->code, failure->offset}, line, column});
     }
     return {};
 }
 
 template <class Tree>
-auto read(std::string_view input, bq::csv::read_options const& options, Tree root)
-    -> std::expected<Tree, bq::csv::read_error> {
+auto read(std::string_view input, csv::read_options const& options, Tree root)
+    -> std::expected<Tree, csv::read_error> {
     assert(options.separator != '"' && options.separator != '\r' && options.separator != '\n');
     auto const scanned = [&]<class Visitor>(Visitor visitor) {
         return scan_into(input, options.separator, visitor);
@@ -129,40 +119,43 @@ auto read(std::string_view input, bq::csv::read_options const& options, Tree roo
     return root;
 }
 
-template <class I>
-concept text_input = std::ranges::contiguous_range<I> && std::ranges::sized_range<I> &&
-                     std::same_as<std::ranges::range_value_t<I>, char>;
+} // namespace bq::format::csv::detail
 
-template <text_input I>
-std::string_view text_of(I const& input) noexcept {
-    if constexpr (std::is_bounded_array_v<I>) {
-        return bq::detail::format::array_text(input);
-    } else {
-        return {std::ranges::data(input), std::ranges::size(input)};
+namespace bq::format::csv {
+
+struct backend {
+    using read_options = csv::read_options;
+    using write_options = csv::write_options;
+    using read_error = csv::read_error;
+    using write_error = csv::write_error;
+    using read_errc = csv::read_errc;
+    using write_errc = csv::write_errc;
+    using profiles = format::profiles<profile::interop_t>;
+    using input = format::text_input;
+    using output = format::text_output;
+
+    template <class Profile, class Tree>
+    static auto read(std::string_view input, read_options const& options, Tree root)
+        -> std::expected<Tree, read_error> {
+        return detail::read(input, options, std::move(root));
     }
-}
 
-} // namespace bq::detail::csv
+    template <class Profile, class Tree, class R>
+    static auto write(Tree const& tree, R&& out, write_options const& options)
+        -> std::expected<std::ranges::borrowed_iterator_t<R>, write_error> {
+        assert(options.separator != '"' && options.separator != '\r' && options.separator != '\n');
+        auto sink = bq::detail::make_sink(std::ranges::begin(out), std::ranges::end(out));
+        detail::emitter emitter(
+            sink, {.separator = options.separator,
+                   .line_end = options.line_ending == line_ending::crlf ? "\r\n" : "\n",
+                   .quote_all = options.quoting == quoting::all,
+                   .header = options.header});
+        if (!emitter.write(tree)) {
+            return std::unexpected(
+                write_error{{emitter.error(), sink.written()}, emitter.failed_tree()});
+        }
+        return std::move(sink).finish();
+    }
+};
 
-namespace bq::csv {
-
-template <class Tree = bq::doc, bq::detail::csv::text_input I>
-    requires bq::detail::format::document<Tree>
-auto read(I const& input, read_options const& options = {}) -> std::expected<Tree, read_error> {
-    return bq::detail::csv::read(bq::detail::csv::text_of(input), options, Tree());
-}
-
-template <class Tree = bq::doc, bq::detail::csv::text_input I, class Allocator>
-    requires bq::detail::format::document<Tree> && std::uses_allocator_v<Tree, Allocator>
-auto read(I const& input, read_options const& options, Allocator const& allocator)
-    -> std::expected<Tree, read_error> {
-    return bq::detail::csv::read(bq::detail::csv::text_of(input), options, Tree(allocator));
-}
-
-template <class Tree = bq::doc, bq::detail::csv::text_input I, class Allocator>
-    requires bq::detail::format::document<Tree> && std::uses_allocator_v<Tree, Allocator>
-auto read(I const& input, Allocator const& allocator) -> std::expected<Tree, read_error> {
-    return bq::detail::csv::read(bq::detail::csv::text_of(input), {}, Tree(allocator));
-}
-
-} // namespace bq::csv
+} // namespace bq::format::csv

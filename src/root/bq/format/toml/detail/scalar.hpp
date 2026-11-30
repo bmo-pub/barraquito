@@ -5,7 +5,7 @@
 #include <optional>
 #include <string_view>
 
-namespace bq::detail::toml {
+namespace bq::format::toml::detail {
 
 enum class scalar_type {
     integer,
@@ -266,4 +266,4 @@ inline scalar_scan scan_scalar(std::string_view text) noexcept {
     return scalar_scanner(text).scan();
 }
 
-} // namespace bq::detail::toml
+} // namespace bq::format::toml::detail

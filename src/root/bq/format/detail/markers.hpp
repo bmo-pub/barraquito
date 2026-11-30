@@ -2,7 +2,7 @@
 
 #include <string_view>
 
-namespace bq::detail::format::markers {
+namespace bq::format::detail::markers {
 
 inline constexpr char prefix = '$';
 inline constexpr std::string_view payload = "$";
@@ -12,4 +12,4 @@ inline constexpr std::string_view key = "$key";
 inline constexpr std::string_view items = "$items";
 inline constexpr std::string_view pairs = "$pairs";
 
-} // namespace bq::detail::format::markers
+} // namespace bq::format::detail::markers

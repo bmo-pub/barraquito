@@ -1,9 +1,8 @@
 #pragma once
 
-// Part of the public `bq/format/interop.hpp`; a separate header so that the shared Annotation code
-// below `interop.hpp` can use it.
-namespace bq::interop {
+// Public through `bq/format/annotation.hpp`.
+namespace bq::format::annotation {
 
 enum class node_kind { scalar, sequence, mapping };
 
-} // namespace bq::interop
+} // namespace bq::format::annotation

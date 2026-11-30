@@ -9,9 +9,9 @@
 #include <limits>
 #include <string_view>
 
-namespace bq::detail::ubjson {
+namespace bq::format::ubjson::detail {
 
-namespace binary = bq::detail::format::binary;
+namespace binary = bq::format::detail::binary;
 
 namespace markers {
 inline constexpr std::uint8_t null = 'Z';
@@ -339,4 +339,4 @@ private:
 
 static_assert(binary::head_codec<codec>);
 
-} // namespace bq::detail::ubjson
+} // namespace bq::format::ubjson::detail

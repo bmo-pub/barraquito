@@ -10,7 +10,7 @@
 #include <string_view>
 
 // ADR 0024, 0026, 0030.
-namespace bq::detail::format::binary {
+namespace bq::format::detail::binary {
 
 inline constexpr std::uint64_t positive_bignum_tag = 2;
 inline constexpr std::uint64_t negative_bignum_tag = 3;
@@ -124,4 +124,4 @@ bool constant_head(std::string_view type, std::string_view text, item_head& head
 
 } // namespace names
 
-} // namespace bq::detail::format::binary
+} // namespace bq::format::detail::binary

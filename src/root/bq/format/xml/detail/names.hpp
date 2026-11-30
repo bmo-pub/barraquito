@@ -3,7 +3,7 @@
 #include <string_view>
 
 // ADR 0041, 0042, 0043.
-namespace bq::detail::xml::names {
+namespace bq::format::xml::detail::names {
 
 inline constexpr std::string_view attributes = "@";
 inline constexpr std::string_view text = "#";
@@ -23,4 +23,4 @@ inline constexpr std::string_view key_name64 = "bq:name64";
 inline constexpr std::string_view encoding = "bq:enc";
 inline constexpr std::string_view base64_encoding = "b64";
 
-} // namespace bq::detail::xml::names
+} // namespace bq::format::xml::detail::names

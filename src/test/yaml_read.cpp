@@ -1,10 +1,9 @@
 #include <bq/doc.hpp>
-#include <bq/format/json/write.hpp>
-#include <bq/format/yaml/read.hpp>
-#include <bq/format/yaml/write.hpp>
+#include <bq/format/json.hpp>
+#include <bq/format/yaml.hpp>
 #include <bq/make_tree.hpp>
 
-#include "json_support.hpp"
+#include "format_support.hpp"
 
 #include <boost/test/unit_test.hpp>
 
@@ -27,11 +26,12 @@ using namespace std::string_view_literals;
 
 using bq::test::documents;
 
-using errc = bq::yaml::read_errc;
+using errc = bq::format::yaml::read_errc;
 
 template <class Tree>
-bool reads_as(std::string_view text, Tree const& expected, bq::yaml::read_options options = {}) {
-    auto const result = bq::yaml::read<Tree>(text, options);
+bool reads_as(std::string_view text, Tree const& expected,
+              bq::format::yaml::read_options options = {}) {
+    auto const result = bq::yaml.read<Tree>(text, options);
     if (!result.has_value()) {
         BOOST_TEST_MESSAGE("read fails at " << result.error().offset);
         return false;
@@ -41,23 +41,24 @@ bool reads_as(std::string_view text, Tree const& expected, bq::yaml::read_option
 
 template <class Tree>
 bool fails_at(std::string_view text, errc expected, std::size_t offset, std::size_t line,
-              std::size_t column, bq::yaml::read_options options = {}) {
-    auto const result = bq::yaml::read<Tree>(text, options);
+              std::size_t column, bq::format::yaml::read_options options = {}) {
+    auto const result = bq::yaml.read<Tree>(text, options);
     if (result.has_value()) {
         return false;
     }
     auto const& error = result.error();
     BOOST_TEST_MESSAGE("error " << error.code.message() << " at " << error.offset << " "
                                 << error.line << ":" << error.column);
-    return error == bq::yaml::read_error{{expected, offset}, line, column};
+    return error == bq::format::yaml::read_error{{expected, offset}, line, column};
 }
 
 template <class Tree>
 std::string yaml_text(Tree const& tree) {
     std::string text;
-    BOOST_TEST_REQUIRE(bq::yaml::write(tree, std::ranges::subrange(std::back_inserter(text),
-                                                                   std::unreachable_sentinel))
-                           .has_value());
+    BOOST_TEST_REQUIRE(
+        bq::yaml
+            .write(tree, std::ranges::subrange(std::back_inserter(text), std::unreachable_sentinel))
+            .has_value());
     return text;
 }
 
@@ -65,9 +66,9 @@ template <class Tree>
 std::string json_text(Tree const& tree, std::size_t indent = 0) {
     std::string text;
     BOOST_TEST_REQUIRE(
-        bq::json::write(tree,
-                        std::ranges::subrange(std::back_inserter(text), std::unreachable_sentinel),
-                        {.indent = indent})
+        bq::json
+            .write(tree, std::ranges::subrange(std::back_inserter(text), std::unreachable_sentinel),
+                   {.indent = indent})
             .has_value());
     return text;
 }
@@ -394,17 +395,17 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(a_limit_in_a_nested_merge_value_is_at_the_innermos
                               documents) {
     auto const merged = "b: {<<: {<<: {k: 1, l: 2}}}"sv;
     BOOST_TEST(fails_at<Tree>(merged, errc::entry_limit, 9, 1, 10, {.max_entries = 3}));
-    BOOST_TEST(bq::yaml::read<Tree>(merged, {.max_entries = 4}).has_value());
+    BOOST_TEST(bq::yaml.read<Tree>(merged, {.max_entries = 4}).has_value());
     auto const copied = "a: &a [[x]]\nb: {<<: {<<: {k: *a}}}\n"sv;
     BOOST_TEST(fails_at<Tree>(copied, errc::depth_limit, 21, 2, 10, {.max_depth = 5}));
-    BOOST_TEST(bq::yaml::read<Tree>(copied, {.max_depth = 6}).has_value());
+    BOOST_TEST(bq::yaml.read<Tree>(copied, {.max_depth = 6}).has_value());
 }
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(a_depth_limit_in_a_nested_merge_value_is_at_the_mapping, Tree,
                               documents) {
     auto const deep = "b: {<<: {<<: {k: {l: 1}}}}"sv;
     BOOST_TEST(fails_at<Tree>(deep, errc::depth_limit, 17, 1, 18, {.max_depth = 4}));
-    BOOST_TEST(bq::yaml::read<Tree>(deep, {.max_depth = 5}).has_value());
+    BOOST_TEST(bq::yaml.read<Tree>(deep, {.max_depth = 5}).has_value());
 }
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(empty_mappings_and_sequences_are_empty_merges, Tree, documents) {
@@ -465,7 +466,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(an_alias_bomb_is_stopped_by_the_entry_limit, Tree,
         }
         text += "]\n";
     }
-    auto const result = bq::yaml::read<Tree>(text, {.max_entries = 100000});
+    auto const result = bq::yaml.read<Tree>(text, {.max_entries = 100000});
     BOOST_TEST_REQUIRE(!result.has_value());
     BOOST_TEST((result.error().code == errc::entry_limit));
     BOOST_TEST(text.substr(result.error().offset, 3) == "*d,");
@@ -474,17 +475,17 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(an_alias_bomb_is_stopped_by_the_entry_limit, Tree,
 BOOST_AUTO_TEST_CASE_TEMPLATE(the_depth_limit_checks_the_height_of_copies, Tree, documents) {
     auto const text = "a: &a [[x]]\nb: [*a]\n"sv;
     BOOST_TEST(fails_at<Tree>(text, errc::depth_limit, 16, 2, 5, {.max_depth = 3}));
-    BOOST_TEST(bq::yaml::read<Tree>(text, {.max_depth = 4}).has_value());
+    BOOST_TEST(bq::yaml.read<Tree>(text, {.max_depth = 4}).has_value());
 }
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(copies_and_merged_entries_count_against_the_entry_limit, Tree,
                               documents) {
     auto const copied = "a: &a {k: 1, l: 2}\nb: *a\n"sv;
     BOOST_TEST(fails_at<Tree>(copied, errc::entry_limit, 22, 2, 4, {.max_entries = 6}));
-    BOOST_TEST(bq::yaml::read<Tree>(copied, {.max_entries = 7}).has_value());
+    BOOST_TEST(bq::yaml.read<Tree>(copied, {.max_entries = 7}).has_value());
     auto const merged = "a: &a {k: 1, l: 2}\nb: {<<: *a}\n"sv;
     BOOST_TEST(fails_at<Tree>(merged, errc::entry_limit, 23, 2, 5, {.max_entries = 6}));
-    BOOST_TEST(bq::yaml::read<Tree>(merged, {.max_entries = 7}).has_value());
+    BOOST_TEST(bq::yaml.read<Tree>(merged, {.max_entries = 7}).has_value());
     BOOST_TEST(
         fails_at<Tree>("b: {<<: {k: 1, l: 2}}", errc::entry_limit, 4, 1, 5, {.max_entries = 3}));
 }
@@ -649,7 +650,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(reaching_the_depth_limit_is_an_error, Tree, docume
 BOOST_AUTO_TEST_CASE_TEMPLATE(a_depth_limit_of_zero_means_no_limit, Tree, documents) {
     std::size_t const depth = 1000;
     auto const text = std::string(depth, '[') + "a" + std::string(depth, ']');
-    auto const result = bq::yaml::read<Tree>(text);
+    auto const result = bq::yaml.read<Tree>(text);
     BOOST_TEST_REQUIRE(result.has_value());
     std::size_t levels = 0;
     for (auto const* entry = &*result; !entry->children().empty();
@@ -672,15 +673,6 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(reaching_the_entry_limit_is_an_error, Tree, docume
     BOOST_TEST(
         fails_at<Tree>("{!!binary /w: v}", errc::entry_limit, 10, 1, 11, {.max_entries = 1}));
     BOOST_TEST(reads_as("a", bq::make_tree<Tree>({{bq::self, "a"}}), {.max_entries = 1}));
-}
-
-BOOST_AUTO_TEST_CASE_TEMPLATE(text_documents_survive_a_round_trip_through_the_writer, Tree,
-                              documents) {
-    auto const original = text_document<Tree>();
-    BOOST_TEST(reads_as(yaml_text(original), original));
-    BOOST_TEST(reads_as(yaml_text(Tree()), Tree()));
-    auto const leaf = bq::make_tree<Tree>({{bq::self, "one\ntwo"}});
-    BOOST_TEST(reads_as(yaml_text(leaf), leaf));
 }
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(binary_payloads_and_keys_survive_a_round_trip_through_the_writer,
@@ -776,13 +768,13 @@ BOOST_AUTO_TEST_CASE(the_allocator_constructs_the_root_and_reaches_every_entry) 
     {
         bq::test::default_resource_scope scope(&failing);
         std::pmr::polymorphic_allocator<> const allocator(&arena);
-        result = bq::yaml::read<bq::test::pmr_doc>(text, {}, allocator).value();
-        BOOST_TEST((bq::yaml::read<bq::test::pmr_doc>(text, allocator).value() == *result));
+        result = bq::yaml.read<bq::test::pmr_doc>(text, {}, allocator).value();
+        BOOST_TEST((bq::yaml.read<bq::test::pmr_doc>(text, allocator).value() == *result));
         BOOST_TEST(
-            (bq::yaml::read<bq::test::pmr_doc>(text, bq::format::native, allocator).value() ==
+            (bq::yaml.read<bq::test::pmr_doc>(text, bq::profile::native, allocator).value() ==
              *result));
         BOOST_TEST(
-            (bq::yaml::read<bq::test::pmr_doc>(text, bq::format::native, {}, allocator).value() ==
+            (bq::yaml.read<bq::test::pmr_doc>(text, bq::profile::native, {}, allocator).value() ==
              *result));
     }
     BOOST_TEST(!counting.allocations.empty());
@@ -803,7 +795,7 @@ BOOST_AUTO_TEST_CASE(allocator_exceptions_pass_through) {
     auto const text = "a key too long for the small string buffer: v\n"sv;
     bq::test::switchable_resource failing(true);
     std::pmr::polymorphic_allocator<> const allocator(&failing);
-    BOOST_CHECK_THROW((void)bq::yaml::read<bq::test::pmr_doc>(text, {}, allocator), std::bad_alloc);
+    BOOST_CHECK_THROW((void)bq::yaml.read<bq::test::pmr_doc>(text, {}, allocator), std::bad_alloc);
 }
 
 BOOST_AUTO_TEST_CASE(any_tree_with_string_keys_and_byte_payloads_can_be_read) {
@@ -812,7 +804,7 @@ BOOST_AUTO_TEST_CASE(any_tree_with_string_keys_and_byte_payloads_can_be_read) {
         bq::flexarray<std::byte, bq::test::sensor_blob, bq::test::misaligned_allocator<std::byte>>,
         std::hash<std::string>, std::equal_to<std::string>, std::allocator<void>, std::vector>;
     auto const text = "$: p\na: [1, {$b64: /w}]\n$$b: ''\n$b64:AQ: x\n"sv;
-    auto const result = bq::yaml::read<tree>(text);
+    auto const result = bq::yaml.read<tree>(text);
     BOOST_TEST_REQUIRE(result.has_value());
     BOOST_TEST(result->children().size() == 3u);
     BOOST_TEST(json_text(*result) == R"({"$":"p","a":["1",{"$b64":"/w"}],"$$b":"","$b64:AQ":"x"})");
@@ -821,28 +813,28 @@ BOOST_AUTO_TEST_CASE(any_tree_with_string_keys_and_byte_payloads_can_be_read) {
 BOOST_AUTO_TEST_CASE(input_can_be_a_string_a_character_array_or_a_byte_vector) {
     auto const expected = bq::make_doc({{"a", "b"}});
     std::string const text = "a: b";
-    BOOST_TEST((bq::yaml::read(text) == expected));
-    BOOST_TEST((bq::yaml::read(std::string(text)) == expected));
-    BOOST_TEST((bq::yaml::read(std::string_view(text)) == expected));
-    BOOST_TEST((bq::yaml::read("a: b") == expected));
-    BOOST_TEST((bq::yaml::read(std::vector<char>(text.begin(), text.end())) == expected));
-    BOOST_TEST((bq::yaml::read(text, bq::format::native) == expected));
+    BOOST_TEST((bq::yaml.read(text) == expected));
+    BOOST_TEST((bq::yaml.read(std::string(text)) == expected));
+    BOOST_TEST((bq::yaml.read(std::string_view(text)) == expected));
+    BOOST_TEST((bq::yaml.read("a: b") == expected));
+    BOOST_TEST((bq::yaml.read(std::vector<char>(text.begin(), text.end())) == expected));
+    BOOST_TEST((bq::yaml.read(text, bq::profile::native) == expected));
 }
 
 BOOST_AUTO_TEST_CASE(a_character_array_loses_only_a_trailing_nul) {
-    BOOST_TEST((bq::yaml::read("a: b") == bq::make_doc({{"a", "b"}})));
+    BOOST_TEST((bq::yaml.read("a: b") == bq::make_doc({{"a", "b"}})));
 
     char const unterminated[] = {'a', ':', ' ', 'b'};
-    BOOST_TEST((bq::yaml::read(unterminated) == bq::make_doc({{"a", "b"}})));
+    BOOST_TEST((bq::yaml.read(unterminated) == bq::make_doc({{"a", "b"}})));
 
     char const padded[16] = "a: b\0 x: [";
-    BOOST_TEST(!bq::yaml::read(padded).has_value());
+    BOOST_TEST(!bq::yaml.read(padded).has_value());
 }
 
 BOOST_AUTO_TEST_CASE(the_input_is_left_unchanged) {
     std::string const original = "a: \"x\\ty\"\nb: 'it''s'\nc: |\n  l\n";
     std::string text = original;
-    BOOST_TEST_REQUIRE(bq::yaml::read(text).has_value());
+    BOOST_TEST_REQUIRE(bq::yaml.read(text).has_value());
     BOOST_TEST(text == original);
 }
 

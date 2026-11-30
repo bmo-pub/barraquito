@@ -1,12 +1,11 @@
 #pragma once
 
 #include <bq/doc.hpp>
-#include <bq/format/ue_ini/read.hpp>
-#include <bq/format/ue_ini/write.hpp>
+#include <bq/format/ue_ini.hpp>
 
+#include "format_support.hpp"
 #include "support.hpp"
 
-#include <boost/mpl/list.hpp>
 #include <boost/test/unit_test.hpp>
 
 #include <bit>
@@ -20,8 +19,6 @@
 #include <vector>
 
 namespace bq::test::ue_ini {
-
-using documents = boost::mpl::list<bq::doc, pmr_doc>;
 
 inline std::vector<char32_t> code_points(std::string_view utf8) {
     std::vector<char32_t> points;
@@ -60,7 +57,7 @@ inline std::string utf16(std::string_view utf8, std::endian order) {
 
 template <class Tree>
 bool reads_as(std::string_view text, Tree const& expected) {
-    auto const result = bq::ue_ini::read<Tree>(text);
+    auto const result = bq::ue_ini.read<Tree>(text);
     if (!result.has_value()) {
         BOOST_TEST_MESSAGE("read fails: " << result.error().code.message() << " at "
                                           << result.error().offset);
@@ -70,9 +67,9 @@ bool reads_as(std::string_view text, Tree const& expected) {
 }
 
 template <class Tree>
-std::expected<std::string, bq::ue_ini::write_error> write_text(Tree const& tree) {
+std::expected<std::string, bq::format::ue_ini::write_error> write_text(Tree const& tree) {
     std::string text;
-    auto const result = bq::ue_ini::write(
+    auto const result = bq::ue_ini.write(
         tree, std::ranges::subrange(std::back_inserter(text), std::unreachable_sentinel));
     if (!result) {
         return std::unexpected(result.error());

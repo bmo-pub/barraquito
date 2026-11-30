@@ -10,7 +10,7 @@
 #include <utility>
 #include <vector>
 
-namespace bq::detail::bson {
+namespace bq::format::bson::detail {
 
 inline constexpr std::uint64_t max_size = 0x7FFF'FFFF;
 
@@ -51,7 +51,7 @@ public:
             sizes_.push_back(0);
             return sink_.put_bytes(std::string_view("\0\0\0\0", 4));
         } else {
-            return format::binary::store_little(sink_, 4, sizes_[next_++]);
+            return format::detail::binary::store_little(sink_, 4, sizes_[next_++]);
         }
     }
 
@@ -87,8 +87,8 @@ public:
         if (text.size() + 1 > max_size) {
             return false;
         }
-        return format::binary::store_little(sink_, 4, text.size() + 1) && sink_.put_bytes(text) &&
-               sink_.put(0);
+        return format::detail::binary::store_little(sink_, 4, text.size() + 1) &&
+               sink_.put_bytes(text) && sink_.put(0);
     }
 
     // Binary: int32 size, the subtype byte, the bytes; subtype 2 has the inner size first.
@@ -97,8 +97,9 @@ public:
         if (bytes.size() + inner > max_size) {
             return false;
         }
-        return format::binary::store_little(sink_, 4, bytes.size() + inner) && sink_.put(subtype) &&
-               (inner == 0 || format::binary::store_little(sink_, 4, bytes.size())) &&
+        return format::detail::binary::store_little(sink_, 4, bytes.size() + inner) &&
+               sink_.put(subtype) &&
+               (inner == 0 || format::detail::binary::store_little(sink_, 4, bytes.size())) &&
                sink_.put_bytes(bytes);
     }
 
@@ -118,4 +119,4 @@ private:
     std::size_t next_ = 0;
 };
 
-} // namespace bq::detail::bson
+} // namespace bq::format::bson::detail

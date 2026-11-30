@@ -9,7 +9,7 @@
 #include <string_view>
 
 // Callers count Entries; these helpers do not.
-namespace bq::detail::format::interop {
+namespace bq::format::detail::interop {
 
 inline std::string_view escaped(std::string_view text, std::string& buffer) {
     if (reserved_dollars(text) == 0) {
@@ -70,4 +70,4 @@ Tree& add_typed_value(Tree& tree, std::string_view type, std::string_view payloa
     return tree.children().emplace_back(buffer).second;
 }
 
-} // namespace bq::detail::format::interop
+} // namespace bq::format::detail::interop

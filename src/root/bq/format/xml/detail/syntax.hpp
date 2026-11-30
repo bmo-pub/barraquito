@@ -7,7 +7,7 @@
 #include <optional>
 #include <string_view>
 
-namespace bq::detail::xml {
+namespace bq::format::xml::detail {
 
 constexpr bool is_xml_space(char c) noexcept {
     return c == ' ' || c == '\t' || c == '\n' || c == '\r';
@@ -91,7 +91,7 @@ struct code_point {
 
 // The UTF-8 sequence at `at`, or nothing when it is not well-formed.
 constexpr std::optional<code_point> decode_at(std::string_view text, std::size_t at) noexcept {
-    std::size_t const size = format::utf8_sequence_size(text, at);
+    std::size_t const size = format::detail::utf8_sequence_size(text, at);
     if (size == 0) {
         return std::nullopt;
     }
@@ -195,7 +195,7 @@ enum class raw_check { ok, ill_formed, invalid };
 // Only Char, no `<`, and every `&` a well-formed reference. In text, CDATA sections are allowed
 // and `]]>` only closes one. Ill-formed UTF-8 comes first.
 inline raw_check check_raw(std::string_view text, bool is_text) noexcept {
-    if (!format::is_utf8(text)) {
+    if (!format::detail::is_utf8(text)) {
         return raw_check::ill_formed;
     }
     if (!is_chars(text)) {
@@ -235,7 +235,7 @@ inline raw_check check_raw_attribute_value(std::string_view value) noexcept {
 }
 
 inline raw_check check_comment(std::string_view text) noexcept {
-    if (!format::is_utf8(text)) {
+    if (!format::detail::is_utf8(text)) {
         return raw_check::ill_formed;
     }
     if (!is_chars(text) || text.contains("--") || text.ends_with('-')) {
@@ -246,7 +246,7 @@ inline raw_check check_comment(std::string_view text) noexcept {
 
 inline raw_check check_processing_instruction(std::string_view target,
                                               std::string_view data) noexcept {
-    if (!format::is_utf8(target) || !format::is_utf8(data)) {
+    if (!format::detail::is_utf8(target) || !format::detail::is_utf8(data)) {
         return raw_check::ill_formed;
     }
     if (!is_name(target) || is_ascii_case_equal(target, "xml") || !is_chars(data) ||
@@ -258,7 +258,7 @@ inline raw_check check_processing_instruction(std::string_view target,
 
 // `version=Q1.[0-9]+Q (S encoding=QUTF-8Q)? (S standalone=Q(yes|no)Q)?`, `Q` either quote.
 inline raw_check check_declaration(std::string_view text) noexcept {
-    if (!format::is_utf8(text)) {
+    if (!format::detail::is_utf8(text)) {
         return raw_check::ill_formed;
     }
     scanner scan(text);
@@ -302,4 +302,4 @@ inline raw_check check_declaration(std::string_view text) noexcept {
     return raw_check::ok;
 }
 
-} // namespace bq::detail::xml
+} // namespace bq::format::xml::detail

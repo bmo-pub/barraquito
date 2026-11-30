@@ -6,7 +6,7 @@
 #include <string_view>
 #include <vector>
 
-namespace bq::detail::xml {
+namespace bq::format::xml::detail {
 
 struct raw_attribute {
     std::string_view name;
@@ -48,4 +48,4 @@ inline std::optional<std::vector<raw_attribute>> raw_attributes(std::string_view
     }
 }
 
-} // namespace bq::detail::xml
+} // namespace bq::format::xml::detail

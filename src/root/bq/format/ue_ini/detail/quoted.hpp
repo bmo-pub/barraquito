@@ -9,7 +9,7 @@
 #include <string_view>
 #include <utility>
 
-namespace bq::detail::ue_ini {
+namespace bq::format::ue_ini::detail {
 
 // The engine decodes into UTF-16 units, where adjacent surrogate halves form one code point.
 inline std::string join_surrogate_pairs(std::string text) {
@@ -139,4 +139,4 @@ inline std::string decode_quoted(std::string_view text) {
     return quoted_decoder(text).decode();
 }
 
-} // namespace bq::detail::ue_ini
+} // namespace bq::format::ue_ini::detail

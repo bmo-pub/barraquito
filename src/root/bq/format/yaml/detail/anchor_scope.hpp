@@ -8,7 +8,7 @@
 #include <unordered_map>
 #include <vector>
 
-namespace bq::detail::yaml {
+namespace bq::format::yaml::detail {
 
 struct transparent_string_hash {
     using is_transparent = void;
@@ -83,4 +83,4 @@ private:
     std::size_t next_serial_ = 0;
 };
 
-} // namespace bq::detail::yaml
+} // namespace bq::format::yaml::detail

@@ -14,12 +14,12 @@
 #include <string_view>
 #include <utility>
 
-namespace bq::detail::xml {
+namespace bq::format::xml::detail {
 
 inline constexpr std::string_view doctype_open = "<!DOCTYPE";
 
 // Text comes from Expat's default handler, which does not expand references.
-template <format::document Tree>
+template <format::detail::document Tree>
 class interop_builder {
 public:
     template <class Options>
@@ -119,7 +119,7 @@ public:
 
     bool end_document() { return add_piece(); }
 
-    bq::xml::read_errc failure() const noexcept { return state_.failure(); }
+    bq::format::xml::read_errc failure() const noexcept { return state_.failure(); }
 
     Tree result() && { return std::move(root_); }
 
@@ -163,7 +163,7 @@ private:
         auto const lexed = raw_attributes(tag_);
         if (!lexed || lexed->size() * 2 !=
                           static_cast<std::size_t>(XML_GetSpecifiedAttributeCount(parser_))) {
-            return state_.fail(bq::xml::read_errc::syntax);
+            return state_.fail(bq::format::xml::read_errc::syntax);
         }
         if (lexed->empty()) {
             return true;
@@ -193,4 +193,4 @@ private:
     bool in_doctype_ = false;
 };
 
-} // namespace bq::detail::xml
+} // namespace bq::format::xml::detail

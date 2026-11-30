@@ -9,7 +9,7 @@
 #include <ranges>
 #include <string_view>
 
-namespace bq::detail::format::native {
+namespace bq::format::detail::native {
 
 // ADR 0012 Children rules 1-4.
 enum class form { payload, sequence, mapping, items, pairs };
@@ -105,4 +105,4 @@ inline auto escaped_key(std::string_view key) {
     return std::views::join(std::array{std::string_view(&markers::prefix, 1), key});
 }
 
-} // namespace bq::detail::format::native
+} // namespace bq::format::detail::native

@@ -13,9 +13,9 @@ namespace {
 
 using namespace std::string_view_literals;
 
-using bq::detail::format::native::key_mapper;
-using bq::detail::format::native::marker_fitter;
-using bq::detail::format::native::value_kind;
+using bq::format::detail::native::key_mapper;
+using bq::format::detail::native::marker_fitter;
+using bq::format::detail::native::value_kind;
 using bq::test::documents;
 
 // One mapping as a Native reader builds it: each member name goes through the Key mapping and the
@@ -227,9 +227,9 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(pairs_that_do_not_fit_stay_keys, Tree, documents) 
 BOOST_AUTO_TEST_CASE_TEMPLATE(a_sequence_knows_when_all_its_values_are_single_members, Tree,
                               documents) {
     marker_fitter single;
-    single.record(bq::detail::format::native::marker::none, value_kind::single_member);
+    single.record(bq::format::detail::native::marker::none, value_kind::single_member);
     BOOST_TEST((single.sequence_value() == value_kind::sequence_of_single_members));
-    single.record(bq::detail::format::native::marker::none, value_kind::string);
+    single.record(bq::format::detail::native::marker::none, value_kind::string);
     BOOST_TEST((single.sequence_value() == value_kind::sequence));
 }
 

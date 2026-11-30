@@ -1,5 +1,5 @@
 #include <bq/doc.hpp>
-#include <bq/format/json/read.hpp>
+#include <bq/format/json.hpp>
 #include <bq/make_tree.hpp>
 
 #include "json_support.hpp"

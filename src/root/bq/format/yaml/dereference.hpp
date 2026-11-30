@@ -1,9 +1,9 @@
 #pragma once
 
+#include <bq/format/annotation.hpp>
 #include <bq/format/detail/annotation.hpp>
 #include <bq/format/detail/annotation_write.hpp>
 #include <bq/format/detail/document.hpp>
-#include <bq/format/interop.hpp>
 #include <bq/format/yaml/detail/anchor_scope.hpp>
 #include <bq/format/yaml/detail/anchors.hpp>
 #include <bq/format/yaml/detail/names.hpp>
@@ -24,7 +24,7 @@
 #include <utility>
 #include <vector>
 
-namespace bq::yaml {
+namespace bq::format::yaml {
 
 struct dereference_options {
     std::size_t max_depth = 0;
@@ -50,27 +50,26 @@ struct dereference_error {
     friend bool operator==(dereference_error const&, dereference_error const&) = default;
 };
 
-} // namespace bq::yaml
+} // namespace bq::format::yaml
 
-namespace bq::detail::yaml {
+namespace bq::format::yaml::detail {
 
 template <class Children>
 inline constexpr bool is_ordered_multimap = false;
 
 template <class Key, class Mapped, class Hash, class KeyEqual, class Allocator,
           template <class, class> class OrderContainer, std::size_t IndexThreshold>
-inline constexpr bool is_ordered_multimap<
-    ordered::table<Key, Mapped, Hash, KeyEqual, Allocator, OrderContainer, IndexThreshold, false>> =
-    true;
+inline constexpr bool is_ordered_multimap<bq::detail::ordered::table<
+    Key, Mapped, Hash, KeyEqual, Allocator, OrderContainer, IndexThreshold, false>> = true;
 
 template <class Tree>
-concept dereferenceable = format::document<Tree> &&
+concept dereferenceable = format::detail::document<Tree> &&
                           is_ordered_multimap<typename std::remove_cvref_t<Tree>::children_type>;
 
 namespace dereferencing {
 
-namespace annotation = format::interop;
-using format::payload_text;
+namespace annotation = format::detail::interop;
+using format::detail::payload_text;
 
 struct is_level {
     constexpr bool operator()(std::string_view key) const noexcept {
@@ -80,7 +79,7 @@ struct is_level {
 
 template <class Tree>
 struct failure {
-    bq::yaml::dereference_error<Tree> error;
+    bq::format::yaml::dereference_error<Tree> error;
 };
 
 template <class Tree>
@@ -92,13 +91,13 @@ void assign(Tree& tree, std::string_view text) {
 template <class Tree>
 class dereferencer {
 public:
-    dereferencer(Tree const& like, bq::yaml::dereference_options const& options)
+    dereferencer(Tree const& like, bq::format::yaml::dereference_options const& options)
         : like_(like), options_(options) {}
 
     void run(Tree& root) { value({}, root, 0); }
 
 private:
-    using errc = bq::yaml::dereference_errc;
+    using errc = bq::format::yaml::dereference_errc;
 
     struct target {
         Tree const* node;
@@ -196,7 +195,7 @@ private:
             node = *found.node;
             return;
         }
-        switch (bq::interop::kind(node)) {
+        switch (bq::format::annotation::kind(node)) {
         case node_kind::scalar:
             scalar(node);
             break;
@@ -209,7 +208,7 @@ private:
 
     void scalar(Tree& node) {
         std::optional<std::string> anchor;
-        if (auto const name = bq::yaml::anchor(node); !name.empty()) {
+        if (auto const name = bq::format::yaml::anchor(node); !name.empty()) {
             anchor.emplace(name);
         }
         auto& children = node.children();
@@ -228,14 +227,14 @@ private:
     }
 
     void container(Tree& node, std::size_t child_depth) {
-        auto const kind = bq::interop::kind(node);
+        auto const kind = bq::format::annotation::kind(node);
         std::optional<std::string> tag;
         std::optional<std::string> anchor;
         auto const payload = payload_text(node.payload());
         if (payload.empty() || annotation::parse_descriptor(payload)) {
-            tag.emplace(bq::interop::qualifier(node));
+            tag.emplace(bq::format::annotation::qualifier(node));
         }
-        auto const name = bq::yaml::anchor(node);
+        auto const name = bq::format::yaml::anchor(node);
         scope_.open(name);
         if (!name.empty()) {
             anchor.emplace(name);
@@ -276,7 +275,7 @@ private:
             }
             if (annotation::is_alias(it->first)) {
                 auto& found = resolve(annotation::alias_name(it->first), it->first, it->second);
-                if (bq::interop::kind(*found.node) != node_kind::scalar) {
+                if (bq::format::annotation::kind(*found.node) != node_kind::scalar) {
                     fail(errc::unsupported_key, it->first, it->second);
                 }
                 children.rekey(it, payload_text(found.node->payload()));
@@ -290,12 +289,12 @@ private:
     }
 
     static bool is_merge_key_source(Tree const& tree) {
-        switch (bq::interop::kind(tree)) {
+        switch (bq::format::annotation::kind(tree)) {
         case node_kind::mapping:
             return true;
         case node_kind::sequence:
             return std::ranges::all_of(tree.children(), [](auto const& element) {
-                return bq::interop::kind(element.second) == node_kind::mapping;
+                return bq::format::annotation::kind(element.second) == node_kind::mapping;
             });
         case node_kind::scalar:
             return false;
@@ -313,7 +312,7 @@ private:
                 fail(errc::invalid_merge, key, node);
             }
             auto const size = size_of_target(found);
-            bool const sequence = bq::interop::kind(*found.node) == node_kind::sequence;
+            bool const sequence = bq::format::annotation::kind(*found.node) == node_kind::sequence;
             if (size.height != 0) {
                 check_depth(mapping_depth + size.height - (sequence ? 1 : 0), key, node);
             }
@@ -321,7 +320,7 @@ private:
                   node);
             return {&node, position, found.node};
         }
-        auto const kind = bq::interop::kind(node);
+        auto const kind = bq::format::annotation::kind(node);
         if (kind == node_kind::scalar) {
             fail(errc::invalid_merge, key, node);
         }
@@ -349,7 +348,7 @@ private:
                 // The merge rebuild moves this Entry's value before it copies the sources.
                 source = &side_.emplace_back(*source);
             }
-            if (bq::interop::kind(*source) == node_kind::mapping) {
+            if (bq::format::annotation::kind(*source) == node_kind::mapping) {
                 sources.push_back({pending.position, source});
             } else {
                 for (auto const& [ignored, element] : source->children()) {
@@ -366,7 +365,7 @@ private:
     }
 
     Tree const& like_;
-    bq::yaml::dereference_options options_;
+    bq::format::yaml::dereference_options options_;
     anchor_scope scope_;
     std::unordered_map<std::string, target, transparent_string_hash, std::equal_to<>> anchors_;
     std::unordered_map<Tree const*, std::string_view> owners_;
@@ -377,15 +376,15 @@ private:
 
 } // namespace dereferencing
 
-} // namespace bq::detail::yaml
+} // namespace bq::format::yaml::detail
 
-namespace bq::yaml {
+namespace bq::format::yaml {
 
 // Works in place: pass a copy to keep the caller's Document on error.
-template <bq::detail::yaml::dereferenceable Tree>
+template <bq::format::yaml::detail::dereferenceable Tree>
 auto dereference(Tree tree, dereference_options const& options = {})
     -> std::expected<Tree, dereference_error<Tree>> {
-    using namespace bq::detail::yaml::dereferencing;
+    using namespace bq::format::yaml::detail::dereferencing;
     try {
         dereferencer<Tree>(tree, options).run(tree);
     } catch (failure<Tree>& failed) {
@@ -394,4 +393,4 @@ auto dereference(Tree tree, dereference_options const& options = {})
     return tree;
 }
 
-} // namespace bq::yaml
+} // namespace bq::format::yaml

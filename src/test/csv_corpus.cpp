@@ -1,7 +1,6 @@
 #include <bq/doc.hpp>
-#include <bq/format/csv/read.hpp>
-#include <bq/format/csv/write.hpp>
-#include <bq/format/json/read.hpp>
+#include <bq/format/csv.hpp>
+#include <bq/format/json.hpp>
 
 #include "csv_support.hpp"
 
@@ -76,9 +75,9 @@ BOOST_AUTO_TEST_CASE(every_file_reads_with_a_header_as_its_json_twin) {
             continue;
         }
         BOOST_TEST_CONTEXT(name) {
-            auto const csv = bq::csv::read<bq::doc>(contents(csv_path(name)));
+            auto const csv = bq::csv.read<bq::doc>(contents(csv_path(name)));
             BOOST_TEST_REQUIRE(csv.has_value());
-            auto const json = bq::json::read<bq::doc>(contents(json_path(name)));
+            auto const json = bq::json.read<bq::doc>(contents(json_path(name)));
             BOOST_TEST_REQUIRE(json.has_value());
             BOOST_TEST((*csv == *json));
         }
@@ -89,11 +88,11 @@ BOOST_AUTO_TEST_CASE(every_file_reads_with_a_header_as_its_json_twin) {
 BOOST_AUTO_TEST_CASE(every_file_reads_back_from_its_written_text_as_the_same_document) {
     for (auto const& name : csv_names()) {
         BOOST_TEST_CONTEXT(name) {
-            auto const document = bq::csv::read<bq::doc>(contents(csv_path(name)));
+            auto const document = bq::csv.read<bq::doc>(contents(csv_path(name)));
             BOOST_TEST_REQUIRE(document.has_value());
             auto const text = bq::test::csv::write_text(*document, {});
             BOOST_TEST_REQUIRE(text.has_value());
-            auto const reread = bq::csv::read<bq::doc>(*text);
+            auto const reread = bq::csv.read<bq::doc>(*text);
             BOOST_TEST_REQUIRE(reread.has_value());
             BOOST_TEST((*reread == *document));
         }

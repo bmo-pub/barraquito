@@ -58,13 +58,13 @@ file the Document was read from).
 | Measure | Barraquito | Boost.JSON |
 |---|---|---|
 | front end | JSON5 syntax loop into a null builder | null `basic_parser`, `number_precision::none` |
-| read | `bq::json::read` into `bq::doc` | `json::parse` into `json::value`, default allocators |
-| write | `bq::json::write` from `bq::doc` to a back inserter into an empty string | `json::serialize` |
+| read | `bq::json.read` into `bq::doc` | `json::parse` into `json::value`, default allocators |
+| write | `bq::json.write` from `bq::doc` to a back inserter into an empty string | `json::serialize` |
 | write reserved (sink) | as write, into a string with the output size reserved | as write |
-| write span (sink) | `bq::json::write` into a `std::span<char>` of the output size | as write |
-| write ostream (sink) | `bq::json::write` through a `std::ostreambuf_iterator` into a `std::ostringstream` | as write |
-| interop read | as read, with `bq::format::interop` | as read |
-| interop write | as write, with `bq::format::interop`, from the Interop Document | as write |
+| write span (sink) | `bq::json.write` into a `std::span<char>` of the output size | as write |
+| write ostream (sink) | `bq::json.write` through a `std::ostreambuf_iterator` into a `std::ostringstream` | as write |
+| interop read | as read, with `bq::profile::interop` | as read |
+| interop write | as write, with `bq::profile::interop`, from the Interop Document | as write |
 | JSON5 front end | as front end, on the JSON5 rendering | front end on the JSON file |
 | JSON5 read | as read, on the JSON5 rendering | read on the JSON file |
 

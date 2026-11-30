@@ -8,14 +8,13 @@
 #include <cstddef>
 #include <string_view>
 
-namespace bq::detail::yaml {
+namespace bq::format::yaml::detail {
 
-inline constexpr std::size_t max_text_size = 16 * 1024;
 inline constexpr std::size_t max_plain_size = 128;
 inline constexpr std::size_t max_line_content_size = 120;
 inline constexpr std::size_t max_implicit_key_size = 1024;
 
-using format::is_text;
+using format::detail::is_text;
 
 // One character of a double-quoted scalar: its size in the text and its escape, or an empty
 // escape when it is written raw.
@@ -47,7 +46,7 @@ constexpr quoted_character quoted_character_at(std::string_view text, std::size_
     default:
         break;
     }
-    auto const size = format::utf8_sequence_size(text, at);
+    auto const size = format::detail::utf8_sequence_size(text, at);
     if (size == 3) {
         auto const sequence = text.substr(at, 3);
         if (sequence == "\xE2\x80\xA8") {
@@ -56,7 +55,7 @@ constexpr quoted_character quoted_character_at(std::string_view text, std::size_
         if (sequence == "\xE2\x80\xA9") {
             return {3, "\\P"};
         }
-        if (sequence == format::utf8_byte_order_mark) {
+        if (sequence == format::detail::utf8_byte_order_mark) {
             return {3, "\\uFEFF"};
         }
         if (sequence == "\xEF\xBF\xBE") {
@@ -137,4 +136,4 @@ constexpr bool is_plain_when_tagged(std::string_view text) noexcept {
     return !text.empty() && (is_plain(text) || is_typed_word(text) || !core_type(text).empty());
 }
 
-} // namespace bq::detail::yaml
+} // namespace bq::format::yaml::detail

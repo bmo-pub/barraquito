@@ -15,12 +15,12 @@
 #include <utility>
 #include <vector>
 
-namespace bq::detail::bson {
+namespace bq::format::bson::detail {
 
 // ADR 0014, 0024, 0039: Interop Documents from BSON elements.
-template <format::document Tree>
+template <format::detail::document Tree>
 class interop_builder {
-    using node_kind = bq::interop::node_kind;
+    using node_kind = bq::format::annotation::node_kind;
 
 public:
     interop_builder(Tree root, std::size_t max_entries)
@@ -37,7 +37,8 @@ public:
             return false;
         }
         if (array) {
-            format::interop::assign_text(*tree, format::interop::sequence_descriptor);
+            format::detail::interop::assign_text(*tree,
+                                                 format::detail::interop::sequence_descriptor);
         }
         frames_.push_back({tree, array});
         return true;
@@ -46,7 +47,7 @@ public:
     bool end_document() {
         auto& top = *frames_.back().tree;
         if (!frames_.back().array && top.children().empty()) {
-            format::interop::assign_text(top, format::interop::mapping_descriptor);
+            format::detail::interop::assign_text(top, format::detail::interop::mapping_descriptor);
         }
         frames_.pop_back();
         return true;
@@ -54,7 +55,7 @@ public:
 
     bool string(std::string_view key, element_type type, std::string_view text) {
         if (type == element_type::string) {
-            return untyped(key, format::interop::escaped(text, escaped_text_));
+            return untyped(key, format::detail::interop::escaped(text, escaped_text_));
         }
         return typed(key, type, text);
     }
@@ -79,9 +80,9 @@ public:
         if (!entries_.count()) {
             return false;
         }
-        format::interop::add_attribute(
-            *tree, format::interop::extension_key,
-            format::binary::integer_text({false, subtype}, buffers_.integer));
+        format::detail::interop::add_attribute(
+            *tree, format::detail::interop::extension_key,
+            format::detail::binary::integer_text({false, subtype}, buffers_.integer));
         return true;
     }
 
@@ -89,7 +90,8 @@ public:
 
     bool regex(std::string_view key, std::string_view pattern, std::string_view options) {
         return pair(key, structural::regex, structural::pattern,
-                    format::interop::escaped(pattern, escaped_text_), structural::options, options);
+                    format::detail::interop::escaped(pattern, escaped_text_), structural::options,
+                    options);
     }
 
     bool raw(std::string_view key, element_type type, std::string_view bytes) {
@@ -110,7 +112,7 @@ private:
         }
         auto& parent = frames_.back();
         auto const name =
-            parent.array ? std::string_view() : format::interop::escaped(key, escaped_key_);
+            parent.array ? std::string_view() : format::detail::interop::escaped(key, escaped_key_);
         return &parent.tree->children().emplace_back(name).second;
     }
 
@@ -119,7 +121,7 @@ private:
         if (tree == nullptr) {
             return false;
         }
-        format::interop::assign_text(*tree, text);
+        format::detail::interop::assign_text(*tree, text);
         return true;
     }
 
@@ -128,8 +130,9 @@ private:
         if (tree == nullptr || !entries_.count()) {
             return nullptr;
         }
-        format::interop::assign_text(*tree, text);
-        format::interop::add_attribute(*tree, format::interop::type_key, type_name(type));
+        format::detail::interop::assign_text(*tree, text);
+        format::detail::interop::add_attribute(*tree, format::detail::interop::type_key,
+                                               type_name(type));
         return tree;
     }
 
@@ -144,15 +147,16 @@ private:
         if (tree == nullptr || !entries_.count() || !entries_.count()) {
             return false;
         }
-        format::interop::assign_descriptor(*tree, node_kind::mapping, qualifier, {}, descriptor_);
+        format::detail::interop::assign_descriptor(*tree, node_kind::mapping, qualifier, {},
+                                                   descriptor_);
         auto& children = tree->children();
-        format::interop::assign_text(children.emplace_back(first_key).second, first);
-        format::interop::assign_text(children.emplace_back(second_key).second, second);
+        format::detail::interop::assign_text(children.emplace_back(first_key).second, first);
+        format::detail::interop::assign_text(children.emplace_back(second_key).second, second);
         return true;
     }
 
     Tree root_;
-    format::entry_limit entries_;
+    format::detail::entry_limit entries_;
     std::vector<frame> frames_;
     std::string escaped_key_;
     std::string escaped_text_;
@@ -160,4 +164,4 @@ private:
     text_buffers buffers_;
 };
 
-} // namespace bq::detail::bson
+} // namespace bq::format::bson::detail

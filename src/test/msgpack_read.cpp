@@ -1,8 +1,8 @@
 #include <bq/doc.hpp>
-#include <bq/format/msgpack/read.hpp>
+#include <bq/format/msgpack.hpp>
 #include <bq/make_tree.hpp>
 
-#include "json_support.hpp"
+#include "format_support.hpp"
 #include "msgpack_support.hpp"
 #include "support.hpp"
 
@@ -26,7 +26,7 @@ using bq::test::msgpack::bytes;
 using bq::test::msgpack::fails_at;
 using bq::test::msgpack::reads_as;
 
-using errc = bq::msgpack::read_errc;
+using errc = bq::format::msgpack::read_errc;
 
 } // namespace
 
@@ -210,23 +210,23 @@ BOOST_AUTO_TEST_CASE(input_is_any_range_of_byte_elements) {
     auto const expected = bq::make_doc({{bq::append(""sv), "a"}, {bq::append(""sv), "0"}});
     auto const data = bytes("92 a1 61 00");
     auto const as_bytes = std::as_bytes(std::span(data));
-    BOOST_TEST((bq::msgpack::read(data) == expected));
-    BOOST_TEST((bq::msgpack::read(as_bytes) == expected));
+    BOOST_TEST((bq::msgpack.read(data) == expected));
+    BOOST_TEST((bq::msgpack.read(as_bytes) == expected));
     BOOST_TEST(
-        (bq::msgpack::read(std::vector<unsigned char>(data.begin(), data.end())) == expected));
-    BOOST_TEST((bq::msgpack::read(std::vector<signed char>(data.begin(), data.end())) == expected));
-    BOOST_TEST((bq::msgpack::read(bq::test::input_only(as_bytes)) == expected));
-    BOOST_TEST((bq::msgpack::read(bq::test::input_only(std::string_view(data))) == expected));
-    BOOST_TEST((bq::msgpack::read(data, bq::format::native, {.max_entries = 3}) == expected));
+        (bq::msgpack.read(std::vector<unsigned char>(data.begin(), data.end())) == expected));
+    BOOST_TEST((bq::msgpack.read(std::vector<signed char>(data.begin(), data.end())) == expected));
+    BOOST_TEST((bq::msgpack.read(bq::test::input_only(as_bytes)) == expected));
+    BOOST_TEST((bq::msgpack.read(bq::test::input_only(std::string_view(data))) == expected));
+    BOOST_TEST((bq::msgpack.read(data, bq::profile::native, {.max_entries = 3}) == expected));
 }
 
 BOOST_AUTO_TEST_CASE(a_bounded_array_is_read_whole_and_a_string_literal_has_trailing_data) {
     unsigned char const array[] = {0x92, 0xA1, 0x61, 0x00};
-    BOOST_TEST((bq::msgpack::read(array) ==
+    BOOST_TEST((bq::msgpack.read(array) ==
                 bq::make_doc({{bq::append(""sv), "a"}, {bq::append(""sv), "0"}})));
-    auto const literal = bq::msgpack::read("\xA1\x61");
+    auto const literal = bq::msgpack.read("\xA1\x61");
     BOOST_TEST_REQUIRE(!literal.has_value());
-    BOOST_TEST((literal.error() == bq::msgpack::read_error{{errc::trailing_data, 2}}));
+    BOOST_TEST((literal.error() == bq::format::msgpack::read_error{errc::trailing_data, 2}));
 }
 
 BOOST_AUTO_TEST_CASE(the_allocator_constructs_the_root_and_reaches_every_entry) {
@@ -236,12 +236,12 @@ BOOST_AUTO_TEST_CASE(the_allocator_constructs_the_root_and_reaches_every_entry) 
     bq::test::counting_resource counting;
     std::pmr::monotonic_buffer_resource arena(&counting);
     std::pmr::polymorphic_allocator<> const allocator(&arena);
-    auto const result = bq::msgpack::read<bq::test::pmr_doc>(data, {}, allocator).value();
-    BOOST_TEST((bq::msgpack::read<bq::test::pmr_doc>(data, allocator).value() == result));
-    BOOST_TEST((bq::msgpack::read<bq::test::pmr_doc>(data, bq::format::native, allocator).value() ==
+    auto const result = bq::msgpack.read<bq::test::pmr_doc>(data, {}, allocator).value();
+    BOOST_TEST((bq::msgpack.read<bq::test::pmr_doc>(data, allocator).value() == result));
+    BOOST_TEST((bq::msgpack.read<bq::test::pmr_doc>(data, bq::profile::native, allocator).value() ==
                 result));
     BOOST_TEST(
-        (bq::msgpack::read<bq::test::pmr_doc>(data, bq::format::native, {}, allocator).value() ==
+        (bq::msgpack.read<bq::test::pmr_doc>(data, bq::profile::native, {}, allocator).value() ==
          result));
     BOOST_TEST(!counting.allocations.empty());
     BOOST_TEST(result.get_allocator().resource() == &arena);
@@ -259,7 +259,7 @@ BOOST_AUTO_TEST_CASE(allocator_exceptions_pass_through) {
     bq::test::switchable_resource failing;
     failing.failing = true;
     std::pmr::polymorphic_allocator<> const allocator(&failing);
-    BOOST_CHECK_THROW((void)bq::msgpack::read<bq::test::pmr_doc>(data, {}, allocator),
+    BOOST_CHECK_THROW((void)bq::msgpack.read<bq::test::pmr_doc>(data, {}, allocator),
                       std::bad_alloc);
 }
 

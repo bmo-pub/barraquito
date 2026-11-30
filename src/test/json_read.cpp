@@ -1,6 +1,5 @@
 #include <bq/doc.hpp>
-#include <bq/format/json/read.hpp>
-#include <bq/format/json/write.hpp>
+#include <bq/format/json.hpp>
 #include <bq/make_tree.hpp>
 
 #include "json_support.hpp"
@@ -316,8 +315,9 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(every_spec_example_writes_and_reads_back, Tree, do
     };
     for (auto const& [tree, text] : examples) {
         std::string written;
-        BOOST_TEST_REQUIRE(bq::json::write(tree, std::ranges::subrange(std::back_inserter(written),
-                                                                       std::unreachable_sentinel))
+        BOOST_TEST_REQUIRE(bq::json
+                               .write(tree, std::ranges::subrange(std::back_inserter(written),
+                                                                  std::unreachable_sentinel))
                                .has_value());
         BOOST_TEST(written == text);
         BOOST_TEST(reads_as(text, tree));
@@ -451,8 +451,8 @@ BOOST_AUTO_TEST_CASE(the_allocator_constructs_the_root_and_reaches_every_entry) 
     {
         bq::test::default_resource_scope scope(&failing);
         std::pmr::polymorphic_allocator<> const allocator(&arena);
-        direct = bq::json::read<bq::test::pmr_doc>(text, {}, allocator).value();
-        streamed = bq::json::read<bq::test::pmr_doc>(input_only(text), allocator).value();
+        direct = bq::json.read<bq::test::pmr_doc>(text, {}, allocator).value();
+        streamed = bq::json.read<bq::test::pmr_doc>(input_only(text), allocator).value();
     }
     BOOST_TEST(!counting.allocations.empty());
     for (auto const* result : {&*direct, &*streamed}) {
@@ -475,8 +475,8 @@ BOOST_AUTO_TEST_CASE(allocator_exceptions_pass_through) {
     auto const text = R"({"a key too long for the small string buffer":"v"})"sv;
     bq::test::switchable_resource failing(true);
     std::pmr::polymorphic_allocator<> const allocator(&failing);
-    BOOST_CHECK_THROW((void)bq::json::read<bq::test::pmr_doc>(text, {}, allocator), std::bad_alloc);
-    BOOST_CHECK_THROW((void)bq::json::read<bq::test::pmr_doc>(input_only(text), {}, allocator),
+    BOOST_CHECK_THROW((void)bq::json.read<bq::test::pmr_doc>(text, {}, allocator), std::bad_alloc);
+    BOOST_CHECK_THROW((void)bq::json.read<bq::test::pmr_doc>(input_only(text), {}, allocator),
                       std::bad_alloc);
 }
 
@@ -491,57 +491,37 @@ BOOST_AUTO_TEST_CASE(any_tree_with_string_keys_and_byte_payloads_can_be_read_and
     BOOST_TEST_REQUIRE(result.has_value());
     BOOST_TEST(result->children().size() == 3u);
     std::string written;
-    BOOST_TEST_REQUIRE(bq::json::write(*result, std::ranges::subrange(std::back_inserter(written),
-                                                                      std::unreachable_sentinel))
+    BOOST_TEST_REQUIRE(bq::json
+                           .write(*result, std::ranges::subrange(std::back_inserter(written),
+                                                                 std::unreachable_sentinel))
                            .has_value());
     BOOST_TEST(written == text);
 }
 
 BOOST_AUTO_TEST_CASE(a_character_array_loses_only_a_trailing_nul) {
-    BOOST_TEST((bq::json::read("{}") == bq::make_doc({})));
+    BOOST_TEST((bq::json.read("{}") == bq::make_doc({})));
 
     char const inner_nul[] = "{\"a\":\"b\0c\"}";
-    BOOST_TEST((bq::json::read(inner_nul) == bq::make_doc({{"a", std::string_view("b\0c", 3)}})));
+    BOOST_TEST((bq::json.read(inner_nul) == bq::make_doc({{"a", std::string_view("b\0c", 3)}})));
 
     char const unterminated[] = {'1', '2'};
-    BOOST_TEST((bq::json::read(unterminated) == bq::make_doc({{bq::self, "12"}})));
+    BOOST_TEST((bq::json.read(unterminated) == bq::make_doc({{bq::self, "12"}})));
 
     char const padded[16] = "{\"a\":\"b\"}\0 x";
-    BOOST_TEST(!bq::json::read(padded).has_value());
+    BOOST_TEST(!bq::json.read(padded).has_value());
 }
 
 BOOST_AUTO_TEST_CASE(input_can_be_a_string_a_character_array_or_a_stream) {
     auto const expected = bq::make_doc({{"a", "b"}});
     std::string const text = R"({"a":"b"})";
-    BOOST_TEST((bq::json::read(text) == expected));
-    BOOST_TEST((bq::json::read(std::string(text)) == expected));
-    BOOST_TEST((bq::json::read(R"({"a":"b"})") == expected));
+    BOOST_TEST((bq::json.read(text) == expected));
+    BOOST_TEST((bq::json.read(std::string(text)) == expected));
+    BOOST_TEST((bq::json.read(R"({"a":"b"})") == expected));
 
     std::istringstream stream(text);
     BOOST_TEST(
-        (bq::json::read(std::ranges::subrange(std::istreambuf_iterator<char>(stream),
-                                              std::istreambuf_iterator<char>())) == expected));
-}
-
-BOOST_AUTO_TEST_CASE_TEMPLATE(text_only_documents_survive_a_round_trip, Tree, documents) {
-    auto const original = bq::make_tree<Tree>({
-        {"name", "barraquito"},
-        {"$schema", "$$"},
-        {"$", "dollar"},
-        {"a$b", {{bq::self, "beside"}, {bq::append(""sv), "x"}, {bq::append(""sv), "y"}}},
-        {"list", {{bq::append(""sv), "1"}, {bq::append(""sv), {{bq::append(""sv), "2"}}}}},
-        {bq::append("item"sv), "true"},
-        {bq::append("item"sv), "null"},
-        {bq::append(""sv), "\"quoted\"\\\b\f\n\r\t caf\xC3\xA9"},
-        {"empty"},
-        {"nested", {{"deeper", bq::make_tree<Tree>({{bq::self, "p"}, {"leaf", ""}})}}},
-    });
-    std::string text;
-    BOOST_TEST_REQUIRE(bq::json::write(original, std::ranges::subrange(std::back_inserter(text),
-                                                                       std::unreachable_sentinel))
-                           .has_value());
-    BOOST_TEST(reads_as(text, original));
-    BOOST_TEST(reads_as(R"("")", Tree()));
+        (bq::json.read(std::ranges::subrange(std::istreambuf_iterator<char>(stream),
+                                             std::istreambuf_iterator<char>())) == expected));
 }
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(binary_payloads_and_keys_survive_a_round_trip, Tree, documents) {
@@ -566,8 +546,9 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(binary_payloads_and_keys_survive_a_round_trip, Tre
         {"list", {{bq::append(""sv), "\xFF"}, {bq::append(""sv), {{"\xFF"}}}}},
     });
     std::string text;
-    BOOST_TEST_REQUIRE(bq::json::write(original, std::ranges::subrange(std::back_inserter(text),
-                                                                       std::unreachable_sentinel))
+    BOOST_TEST_REQUIRE(bq::json
+                           .write(original, std::ranges::subrange(std::back_inserter(text),
+                                                                  std::unreachable_sentinel))
                            .has_value());
     BOOST_TEST(reads_as(text, original));
 }

@@ -1,11 +1,10 @@
 #include <bq/doc.hpp>
-#include <bq/format/cbor/read.hpp>
-#include <bq/format/cbor/write.hpp>
-#include <bq/format/interop.hpp>
+#include <bq/format/annotation.hpp>
+#include <bq/format/cbor.hpp>
 #include <bq/make_tree.hpp>
 
 #include "cbor_support.hpp"
-#include "json_support.hpp"
+#include "format_support.hpp"
 
 #include <boost/test/unit_test.hpp>
 
@@ -126,7 +125,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(a_bignum_above_4096_bytes_is_bin_with_its_tag, Tre
     auto const within = bq::test::cbor::interop_read<Tree>(bytes("c2 59 10 00") + largest);
     BOOST_TEST_REQUIRE(within.has_value());
     BOOST_TEST(within->children().size() == 1u);
-    BOOST_TEST(bq::interop::qualifier(*within) == "bignum");
+    BOOST_TEST(bq::annotation::qualifier(*within) == "bignum");
     auto const larger = std::string(4097, '\x01');
     auto const input = bytes("c3 59 10 01") + larger;
     BOOST_TEST(interop_reads_as(input, bq::make_tree<Tree>({
@@ -475,7 +474,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(key_tags_are_dropped, Tree, documents) {
 }
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(array_and_map_keys_are_unsupported, Tree, documents) {
-    using bq::cbor::read_errc;
+    using bq::format::cbor::read_errc;
     for (auto const& [hex, offset] :
          std::initializer_list<std::pair<std::string_view, std::size_t>>{
              {"a1 80 60", 1},
@@ -485,8 +484,8 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(array_and_map_keys_are_unsupported, Tree, document
         BOOST_TEST_CONTEXT(hex) {
             auto const result = bq::test::cbor::interop_read<Tree>(bytes(hex));
             BOOST_TEST_REQUIRE(!result.has_value());
-            BOOST_TEST(
-                (result.error() == bq::cbor::read_error{{read_errc::unsupported_key, offset}}));
+            BOOST_TEST((result.error() ==
+                        bq::format::cbor::read_error{read_errc::unsupported_key, offset}));
         }
     }
 }
@@ -519,7 +518,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(invalid_typed_value_keys_fail_at_their_child, Tree
 }
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(attributes_count_as_entries, Tree, documents) {
-    using bq::cbor::read_errc;
+    using bq::format::cbor::read_errc;
     BOOST_TEST(!bq::test::cbor::interop_read<Tree>(bytes("00"), {0, 1}).has_value());
     BOOST_TEST(bq::test::cbor::interop_read<Tree>(bytes("00"), {0, 2}).has_value());
     BOOST_TEST(bq::test::cbor::interop_read<Tree>(bytes("c1 00"), {0, 3}).has_value());
@@ -527,7 +526,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(attributes_count_as_entries, Tree, documents) {
     BOOST_TEST(bq::test::cbor::interop_read<Tree>(bytes("81 01"), {0, 3}).has_value());
     auto const failed = bq::test::cbor::interop_read<Tree>(bytes("81 01"), {0, 2});
     BOOST_TEST_REQUIRE(!failed.has_value());
-    BOOST_TEST((failed.error() == bq::cbor::read_error{{read_errc::entry_limit, 1}}));
+    BOOST_TEST((failed.error() == bq::format::cbor::read_error{read_errc::entry_limit, 1}));
 }
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(the_writer_accepts_only_cbor_type_names, Tree, documents) {
@@ -562,6 +561,21 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(the_writer_rejects_other_annotations, Tree, docume
     BOOST_TEST(interop_write_fails_at(empty_type) == &empty_type.children().begin()->second);
     auto const nested = bq::make_tree<Tree>({{"a", {{"$bq:t", "float"}}}});
     BOOST_TEST(interop_write_fails_at(nested) == &nested.children().begin()->second);
+}
+
+BOOST_AUTO_TEST_CASE_TEMPLATE(the_first_faulty_attribute_in_key_order_is_the_failure_node, Tree,
+                              documents) {
+    using bq::test::cbor::interop_write_fails_at;
+    auto const empty_type_then_anchor =
+        bq::make_tree<Tree>({{bq::self, "1"}, {"$bq:t", ""}, {"$bq:a", "p"}});
+    BOOST_TEST(interop_write_fails_at(empty_type_then_anchor) ==
+               &empty_type_then_anchor.children().begin()->second);
+    auto const bad_tag_then_repeat = bq::make_tree<Tree>({{bq::self, "1"},
+                                                          {"$bq:x", "x"},
+                                                          {bq::append("$bq:t"sv), "int"},
+                                                          {bq::append("$bq:t"sv), "int"}});
+    BOOST_TEST(interop_write_fails_at(bad_tag_then_repeat) ==
+               &bad_tag_then_repeat.children().begin()->second);
 }
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(a_container_takes_its_tags_only_from_its_qualifier, Tree, documents) {
@@ -605,9 +619,10 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(decimal_values_have_no_sign_plus_and_no_leading_ze
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(a_full_sink_fails_with_the_written_size, Tree, documents) {
     std::array<std::byte, 3> out{};
-    auto const result = bq::cbor::write(typed<Tree>("300", "uint32"), out, bq::format::interop);
+    auto const result = bq::cbor.write(typed<Tree>("300", "uint32"), out, bq::profile::interop);
     BOOST_TEST_REQUIRE(!result.has_value());
-    BOOST_TEST((result.error() == bq::cbor::write_error{{bq::cbor::write_errc::sink_full, 3}}));
+    BOOST_TEST((result.error() ==
+                bq::format::cbor::write_error{{bq::format::cbor::write_errc::sink_full, 3}}));
 }
 
 BOOST_AUTO_TEST_SUITE_END()

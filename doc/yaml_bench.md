@@ -3,8 +3,8 @@
 `yaml_bench` (`src/bench/yaml_bench.cpp`) reads one Document with one large binary Payload
 (1, 8 and 32 MiB of random bytes) in two Formats:
 
-- YAML: `data: !!binary |` with lines of 76 base64 characters, as `bq::yaml::write` writes it.
-- JSON: `{"data":{"$b64":"…"}}`, as `bq::json::write` writes it.
+- YAML: `data: !!binary |` with lines of 76 base64 characters, as `bq::yaml.write` writes it.
+- JSON: `{"data":{"$b64":"…"}}`, as `bq::json.write` writes it.
 
 The program makes its own input, so it takes no arguments. It is built only when rapidyaml is
 found. Build and result files: [Benchmarks](bench.md).

@@ -1,10 +1,9 @@
 #include <bq/doc.hpp>
-#include <bq/format/interop.hpp>
-#include <bq/format/msgpack/read.hpp>
-#include <bq/format/msgpack/write.hpp>
+#include <bq/format/annotation.hpp>
+#include <bq/format/msgpack.hpp>
 #include <bq/make_tree.hpp>
 
-#include "json_support.hpp"
+#include "format_support.hpp"
 #include "msgpack_support.hpp"
 
 #include <boost/test/unit_test.hpp>
@@ -389,11 +388,22 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(the_writer_rejects_other_annotations, Tree, docume
     BOOST_TEST(interop_write_fails_at(payload_beside_children) == &payload_beside_children);
 }
 
+BOOST_AUTO_TEST_CASE_TEMPLATE(the_first_faulty_attribute_in_key_order_is_the_failure_node, Tree,
+                              documents) {
+    auto const second_ext_then_anchor = bq::make_tree<Tree>({{bq::self, ""},
+                                                             {"$bq:t", "bin"},
+                                                             {bq::append("$bq:x"sv), "1"},
+                                                             {bq::append("$bq:x"sv), "2"},
+                                                             {"$bq:a", "p"}});
+    BOOST_TEST(interop_write_fails_at(second_ext_then_anchor) ==
+               &std::next(second_ext_then_anchor.children().begin(), 2)->second);
+}
+
 BOOST_AUTO_TEST_CASE_TEMPLATE(the_ext_type_counts_as_an_entry, Tree, documents) {
     BOOST_TEST(bq::test::msgpack::interop_read<Tree>(bytes("d4 05 61"), {0, 3}).has_value());
     auto const failed = bq::test::msgpack::interop_read<Tree>(bytes("d4 05 61"), {0, 2});
     BOOST_TEST_REQUIRE(!failed.has_value());
-    BOOST_TEST(failed.error().code == bq::msgpack::read_errc::entry_limit);
+    BOOST_TEST(failed.error().code == bq::format::msgpack::read_errc::entry_limit);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

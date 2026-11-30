@@ -2,7 +2,7 @@
 
 #include <cstddef>
 
-namespace bq::detail::format {
+namespace bq::format::detail {
 
 class depth_limit {
 public:
@@ -42,4 +42,4 @@ private:
     std::size_t entries_ = 1;
 };
 
-} // namespace bq::detail::format
+} // namespace bq::format::detail

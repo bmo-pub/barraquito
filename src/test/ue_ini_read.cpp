@@ -1,5 +1,6 @@
 #include <bq/doc.hpp>
-#include <bq/format/ue_ini/read.hpp>
+#include <bq/format/profile.hpp>
+#include <bq/format/ue_ini.hpp>
 #include <bq/make_tree.hpp>
 
 #include "support.hpp"
@@ -19,21 +20,22 @@ namespace {
 using namespace std::string_literals;
 using namespace std::string_view_literals;
 
-using bq::test::ue_ini::documents;
+using bq::test::documents;
 using bq::test::ue_ini::reads_as;
 using bq::test::ue_ini::utf16;
 
 template <class Tree>
 bool fails_at(std::string_view text, std::size_t offset, std::size_t line,
-              bq::ue_ini::read_options options) {
-    auto const result = bq::ue_ini::read<Tree>(text, options);
+              bq::format::ue_ini::read_options options) {
+    auto const result = bq::ue_ini.read<Tree>(text, options);
     if (result.has_value()) {
         return false;
     }
     auto const& error = result.error();
     BOOST_TEST_MESSAGE("error " << error.code.message() << " at " << error.offset << " "
                                 << error.line << ":" << error.column);
-    return error == bq::ue_ini::read_error{{bq::ue_ini::read_errc::entry_limit, offset}, line, 1};
+    return error == bq::format::ue_ini::read_error{
+                        {bq::format::ue_ini::read_errc::entry_limit, offset}, line, 1};
 }
 
 template <class Tree>
@@ -41,17 +43,33 @@ Tree one_section(std::string_view key, std::string_view value) {
     return bq::make_tree<Tree>({{"S", {{key, value}}}});
 }
 
+// One Profile (Interop): it may be named; the Native Profile does not compile.
+template <class Profile>
+concept reads_and_writes_with =
+    requires(bq::doc const& tree, std::span<char> out, Profile profile) {
+        bq::ue_ini.read(std::string_view(), profile);
+        bq::ue_ini.write(tree, out, profile);
+    };
+
+static_assert(reads_and_writes_with<bq::profile::interop_t>);
+static_assert(!reads_and_writes_with<bq::profile::native_t>);
+
 } // namespace
 
 BOOST_AUTO_TEST_SUITE(ue_ini_read)
 
+BOOST_AUTO_TEST_CASE(the_interop_profile_can_be_named) {
+    BOOST_TEST((bq::ue_ini.read("[S]\nK=V", bq::profile::interop).value() ==
+                bq::make_doc({{"S", {{"K", "V"}}}})));
+}
+
 BOOST_AUTO_TEST_CASE(a_string_literal_reads) {
-    BOOST_TEST((bq::ue_ini::read("[S]\nK=V").value() == bq::make_doc({{"S", {{"K", "V"}}}})));
+    BOOST_TEST((bq::ue_ini.read("[S]\nK=V").value() == bq::make_doc({{"S", {{"K", "V"}}}})));
 }
 
 BOOST_AUTO_TEST_CASE(a_character_array_without_a_trailing_nul_loses_nothing) {
     char const text[] = {'[', 'S', ']', '\n', 'K', '=', 'V'};
-    BOOST_TEST((bq::ue_ini::read(text).value() == bq::make_doc({{"S", {{"K", "V"}}}})));
+    BOOST_TEST((bq::ue_ini.read(text).value() == bq::make_doc({{"S", {{"K", "V"}}}})));
 }
 
 BOOST_AUTO_TEST_CASE(the_allocator_constructs_the_root_and_reaches_every_entry) {
@@ -61,8 +79,8 @@ BOOST_AUTO_TEST_CASE(the_allocator_constructs_the_root_and_reaches_every_entry) 
     std::pmr::monotonic_buffer_resource arena(&counting);
     std::pmr::polymorphic_allocator<> const allocator(&arena);
     std::optional<bq::test::pmr_doc> result;
-    result = bq::ue_ini::read<bq::test::pmr_doc>(text, {}, allocator).value();
-    BOOST_TEST((bq::ue_ini::read<bq::test::pmr_doc>(text, allocator).value() == *result));
+    result = bq::ue_ini.read<bq::test::pmr_doc>(text, {}, allocator).value();
+    BOOST_TEST((bq::ue_ini.read<bq::test::pmr_doc>(text, allocator).value() == *result));
     BOOST_TEST(!counting.allocations.empty());
     BOOST_TEST(result->get_allocator().resource() == &arena);
     auto const& [name, section] = *result->children().begin();
@@ -77,7 +95,7 @@ BOOST_AUTO_TEST_CASE(the_allocator_constructs_the_root_and_reaches_every_entry) 
 BOOST_AUTO_TEST_CASE_TEMPLATE(max_entries_counts_the_root_new_sections_and_lines, Tree, documents) {
     auto const text = "; c\n[A]\nK=1\n\n[a]\nL=2\n"sv;
     auto const expected = bq::make_tree<Tree>({{"A", {{"K", "1"}, {"L", "2"}}}});
-    BOOST_TEST((bq::ue_ini::read<Tree>(text, {.max_entries = 4}).value() == expected));
+    BOOST_TEST((bq::ue_ini.read<Tree>(text, {.max_entries = 4}).value() == expected));
     BOOST_TEST(fails_at<Tree>(text, 17, 6, {.max_entries = 3}));
     BOOST_TEST(fails_at<Tree>(text, 4, 2, {.max_entries = 1}));
 }
@@ -174,7 +192,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(header_names_are_kept_as_written, Tree, documents)
 }
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(a_header_without_entries_is_an_empty_section, Tree, documents) {
-    auto const result = bq::ue_ini::read<Tree>("[A]\n[B]\nK=V"sv).value();
+    auto const result = bq::ue_ini.read<Tree>("[A]\n[B]\nK=V"sv).value();
     BOOST_TEST(result.children().size() == 2u);
     BOOST_TEST(std::ranges::empty(result.children().begin()->second.children()));
     BOOST_TEST(result.children().begin()->second.payload().empty());
@@ -481,8 +499,8 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(error_offsets_count_input_bytes, Tree, documents) 
 
 BOOST_AUTO_TEST_CASE(a_utf16_character_array_loses_its_last_nul_and_reads_as_utf8) {
     char const text[] = {'\xFF', '\xFE', '[', 0, 'S', 0, ']', 0, '\n', 0, 'K', 0, '=', 0, 'V', 0};
-    BOOST_TEST((bq::ue_ini::read(text).value() == bq::make_doc({})));
-    BOOST_TEST((bq::ue_ini::read(std::span(text)).value() == bq::make_doc({{"S", {{"K", "V"}}}})));
+    BOOST_TEST((bq::ue_ini.read(text).value() == bq::make_doc({})));
+    BOOST_TEST((bq::ue_ini.read(std::span(text)).value() == bq::make_doc({{"S", {{"K", "V"}}}})));
 }
 
 BOOST_AUTO_TEST_SUITE_END()

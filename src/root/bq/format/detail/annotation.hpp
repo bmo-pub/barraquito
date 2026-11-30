@@ -6,12 +6,13 @@
 
 #include <cstddef>
 #include <optional>
+#include <ranges>
 #include <string_view>
 
 // ADR 0029. Type and tag names belong to each Format.
-namespace bq::detail::format::interop {
+namespace bq::format::detail::interop {
 
-using bq::interop::node_kind;
+using bq::format::annotation::node_kind;
 
 inline constexpr std::string_view prefix = "$bq:";
 
@@ -81,6 +82,79 @@ constexpr std::optional<node_kind> descriptor_kind(std::string_view payload) noe
     default:
         return std::nullopt;
     }
+}
+
+enum class children_shape { none, attributes_only, other };
+
+// ADR 0029.
+constexpr node_kind kind_of(std::string_view payload, children_shape children) noexcept {
+    if (children == children_shape::attributes_only) {
+        return node_kind::scalar;
+    }
+    return descriptor_kind(payload).value_or(children == children_shape::none ? node_kind::scalar
+                                                                               : node_kind::mapping);
+}
+
+template <document Tree>
+struct annotation_info {
+    node_kind kind;
+    Tree const* type = nullptr;
+    Tree const* anchor = nullptr;
+    Tree const* first_extension = nullptr;
+    Tree const* rejected = nullptr;
+};
+
+// `rejects(kind, position, child)`: `position` counts the earlier `$bq:x` Children.
+template <document Tree, class Rejects>
+annotation_info<Tree> scan_annotations(Tree const& tree, Rejects const& rejects) {
+    auto const& children = tree.children();
+    auto const payload = payload_text(tree.payload());
+    auto entry = std::ranges::begin(children);
+    auto const last = std::ranges::end(children);
+    if (entry == last) {
+        return {.kind = kind_of(payload, children_shape::none)};
+    }
+    if (std::ranges::next(entry) == last && std::string_view(entry->first) == type_key) {
+        auto const* type = &entry->second;
+        return {.kind = node_kind::scalar,
+                .type = type,
+                .rejected = std::ranges::empty(type->children()) ? nullptr : type};
+    }
+    annotation_info<Tree> info{.kind = node_kind::scalar};
+    std::size_t extensions = 0;
+    for (; entry != last; ++entry) {
+        auto const attribute = attribute_of(std::string_view(entry->first));
+        if (!attribute) {
+            return {.kind = kind_of(payload, children_shape::other)};
+        }
+        auto const* child = &entry->second;
+        bool repeated = false;
+        std::size_t position = 0;
+        if (*attribute == attribute_kind::extension) {
+            if (info.first_extension == nullptr) {
+                info.first_extension = child;
+            }
+            position = extensions++;
+        } else {
+            auto& slot = *attribute == attribute_kind::type ? info.type : info.anchor;
+            repeated = slot != nullptr;
+            if (!repeated) {
+                slot = child;
+            }
+        }
+        if (info.rejected == nullptr &&
+            (repeated || !std::ranges::empty(child->children()) ||
+             rejects(*attribute, position, *child))) {
+            info.rejected = child;
+        }
+    }
+    return info;
+}
+
+template <document Tree>
+bool valid_attribute(Tree const& attribute) {
+    auto const value = payload_text(attribute.payload());
+    return std::ranges::empty(attribute.children()) && !value.empty() && is_text(value);
 }
 
 struct descriptor {
@@ -167,4 +241,4 @@ constexpr bool is_anchor_name(std::string_view name) noexcept {
     return true;
 }
 
-} // namespace bq::detail::format::interop
+} // namespace bq::format::detail::interop

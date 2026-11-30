@@ -1,6 +1,5 @@
 #include <bq/doc.hpp>
-#include <bq/format/ue_ini/read.hpp>
-#include <bq/format/ue_ini/write.hpp>
+#include <bq/format/ue_ini.hpp>
 #include <bq/make_tree.hpp>
 
 #include "ue_ini_support.hpp"
@@ -18,7 +17,7 @@ namespace {
 
 using namespace std::string_view_literals;
 
-using bq::test::ue_ini::documents;
+using bq::test::documents;
 using bq::test::ue_ini::write_text;
 
 template <class Tree>
@@ -31,7 +30,7 @@ std::string ini_text(Tree const& tree) {
 template <class Tree>
 bool round_trips(Tree const& tree) {
     auto const text = ini_text(tree);
-    auto const result = bq::ue_ini::read<Tree>(text);
+    auto const result = bq::ue_ini.read<Tree>(text);
     if (!result.has_value() || *result != tree) {
         BOOST_TEST_MESSAGE("read differs from\n" << text);
         return false;
@@ -40,7 +39,7 @@ bool round_trips(Tree const& tree) {
 }
 
 template <class Tree>
-bool fails_with(Tree const& tree, bq::ue_ini::write_errc errc, void const* failed_tree) {
+bool fails_with(Tree const& tree, bq::format::ue_ini::write_errc errc, void const* failed_tree) {
     auto const result = write_text(tree);
     if (result.has_value()) {
         BOOST_TEST_MESSAGE("writes\n" << *result);
@@ -260,22 +259,22 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(written_documents_read_back_equal, Tree, documents
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(a_root_payload_is_an_invalid_value, Tree, documents) {
     auto const tree = bq::make_tree<Tree>({{bq::self, "p"}, {"S", {{"K", "V"}}}});
-    BOOST_TEST(fails_with(tree, bq::ue_ini::write_errc::invalid_value, &tree));
+    BOOST_TEST(fails_with(tree, bq::format::ue_ini::write_errc::invalid_value, &tree));
 }
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(a_section_payload_is_an_invalid_value, Tree, documents) {
     auto const tree = bq::make_tree<Tree>({{"S", {{bq::self, "p"}, {"K", "V"}}}});
-    BOOST_TEST(fails_with(tree, bq::ue_ini::write_errc::invalid_value, &first_child(tree)));
+    BOOST_TEST(fails_with(tree, bq::format::ue_ini::write_errc::invalid_value, &first_child(tree)));
 }
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(a_line_with_children_is_an_invalid_value, Tree, documents) {
     auto const tree = bq::make_tree<Tree>({{"S", {{"K", {{"x", "y"}}}}}});
-    BOOST_TEST(
-        fails_with(tree, bq::ue_ini::write_errc::invalid_value, &first_child(first_child(tree))));
+    BOOST_TEST(fails_with(tree, bq::format::ue_ini::write_errc::invalid_value,
+                          &first_child(first_child(tree))));
 }
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(ill_formed_utf8_is_invalid_text, Tree, documents) {
-    using bq::ue_ini::write_errc;
+    using bq::format::ue_ini::write_errc;
     auto const in_value = bq::make_tree<Tree>({{"S", {{"K", "a\xC3"sv}}}});
     BOOST_TEST(fails_with(in_value, write_errc::invalid_text, &first_child(first_child(in_value))));
     auto const in_name = bq::make_tree<Tree>({{"S\xFF"sv, {{"K", "V"}}}});
@@ -287,8 +286,8 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(ill_formed_utf8_is_invalid_text, Tree, documents) 
 BOOST_AUTO_TEST_CASE_TEMPLATE(a_surrogate_pair_in_separate_three_byte_forms_is_invalid_text, Tree,
                               documents) {
     auto const tree = bq::make_tree<Tree>({{"S", {{"K", "\xED\xA0\xBD\xED\xB8\x80"sv}}}});
-    BOOST_TEST(
-        fails_with(tree, bq::ue_ini::write_errc::invalid_text, &first_child(first_child(tree))));
+    BOOST_TEST(fails_with(tree, bq::format::ue_ini::write_errc::invalid_text,
+                          &first_child(first_child(tree))));
 }
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(the_engine_quoting_triggers_quote_a_value, Tree, documents) {
@@ -345,16 +344,16 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(canonical_text_round_trips_byte_exact, Tree, docum
                       "[Level:Persistent.Actor_1 MyActor]\n"
                       "=V\n"
                       "\n"sv;
-    auto const tree = bq::ue_ini::read<Tree>(text);
+    auto const tree = bq::ue_ini.read<Tree>(text);
     BOOST_TEST_REQUIRE(tree.has_value());
     BOOST_TEST(ini_text(*tree) == text);
 }
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(a_full_fixed_buffer_reports_the_bytes_written, Tree, documents) {
     std::array<char, 8> out{};
-    auto const result = bq::ue_ini::write(bq::make_tree<Tree>({{"S", {{"Key", "Value"}}}}), out);
+    auto const result = bq::ue_ini.write(bq::make_tree<Tree>({{"S", {{"Key", "Value"}}}}), out);
     BOOST_TEST_REQUIRE(!result.has_value());
-    BOOST_TEST((result.error().code == bq::ue_ini::write_errc::sink_full));
+    BOOST_TEST((result.error().code == bq::format::ue_ini::write_errc::sink_full));
     BOOST_TEST(result.error().offset == 8u);
     BOOST_TEST(result.error().tree == nullptr);
     BOOST_TEST(std::string_view(out.data(), out.size()) == "[S]\nKey=");
@@ -364,7 +363,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(a_section_name_that_would_not_read_back_is_an_inva
                               documents) {
     for (auto const name : rejected_names) {
         auto const tree = bq::make_tree<Tree>({{"S", {}}, {name, {{"K", "V"}}}});
-        BOOST_TEST(fails_with(tree, bq::ue_ini::write_errc::invalid_value,
+        BOOST_TEST(fails_with(tree, bq::format::ue_ini::write_errc::invalid_value,
                               &std::next(tree.children().begin())->second),
                    name);
     }
@@ -374,7 +373,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(a_key_that_would_not_read_back_is_an_invalid_value
     for (auto const& keys : {rejected_names, rejected_keys}) {
         for (auto const key : keys) {
             auto const tree = bq::make_tree<Tree>({{"S", {{"K", "V"}, {key, "V"}}}});
-            BOOST_TEST(fails_with(tree, bq::ue_ini::write_errc::invalid_value,
+            BOOST_TEST(fails_with(tree, bq::format::ue_ini::write_errc::invalid_value,
                                   &std::next(first_child(tree).children().begin())->second),
                        key);
         }

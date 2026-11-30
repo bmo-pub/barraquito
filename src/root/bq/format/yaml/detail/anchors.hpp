@@ -12,9 +12,9 @@
 #include <unordered_set>
 #include <utility>
 
-namespace bq::detail::yaml {
+namespace bq::format::yaml::detail {
 
-using bq::interop::node_kind;
+using bq::format::annotation::node_kind;
 
 enum class merge_key_source_kind { none, mapping, sequence };
 
@@ -127,4 +127,4 @@ void apply_merge_keys(Tree& mapping, std::span<merge_key_source<Tree> const> sou
     keep_written_until(static_cast<std::size_t>(-1));
 }
 
-} // namespace bq::detail::yaml
+} // namespace bq::format::yaml::detail

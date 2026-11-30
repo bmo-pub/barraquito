@@ -15,7 +15,7 @@
 #include <span>
 #include <string_view>
 
-namespace bq::detail::json {
+namespace bq::format::json::detail {
 
 // Native strings are text that needs only short escapes. WTF-8 strings may also hold other
 // control characters and lone surrogates, written as \uXXXX.
@@ -24,6 +24,8 @@ enum class string_escapes { short_only, wtf8 };
 template <class Sink, string_escapes Escapes = string_escapes::short_only>
 class emitter {
 public:
+    static constexpr std::size_t max_text_size = 16 * 1024;
+
     emitter(Sink& sink, std::size_t indent) : sink_(sink), indent_(indent) {}
 
     bool begin_mapping() { return open('{'); }
@@ -37,7 +39,7 @@ public:
     }
 
     bool binary_name(std::span<std::byte const> key) {
-        return separate() && put('"') && raw(format::markers::binary_key) &&
+        return separate() && put('"') && raw(format::detail::markers::binary_key) &&
                sink_.template put_base_encoded<base64>(key) && put('"') && name_separator();
     }
 
@@ -50,8 +52,10 @@ public:
         return true;
     }
 
+    bool scalar(std::string_view text) { return scalar(token_kind::string, text); }
+
     bool bytes(std::span<std::byte const> data) {
-        if (!begin_mapping() || !member_name(format::markers::binary) || !put('"') ||
+        if (!begin_mapping() || !member_name(format::detail::markers::binary) || !put('"') ||
             !sink_.template put_base_encoded<base64>(data) || !put('"')) {
             return false;
         }
@@ -270,4 +274,4 @@ private:
     state state_ = state::start;
 };
 
-} // namespace bq::detail::json
+} // namespace bq::format::json::detail

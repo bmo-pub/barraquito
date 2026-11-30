@@ -12,9 +12,9 @@
 #include <utility>
 #include <vector>
 
-namespace bq::detail::json {
+namespace bq::format::json::detail {
 
-template <format::document Tree>
+template <format::detail::document Tree>
 class native_builder {
 public:
     native_builder(Tree root, std::size_t max_entries)
@@ -51,8 +51,8 @@ public:
         if (kind != token_kind::null) {
             value->tree->payload().assign_range(std::as_bytes(std::span(text)));
         }
-        record(value->role, kind == token_kind::string ? format::native::value_kind::string
-                                                       : format::native::value_kind::other);
+        record(value->role, kind == token_kind::string ? format::detail::native::value_kind::string
+                                                       : format::detail::native::value_kind::other);
         return true;
     }
 
@@ -63,13 +63,13 @@ public:
 private:
     struct target {
         Tree* tree;
-        format::native::marker role = format::native::marker::none;
+        format::detail::native::marker role = format::detail::native::marker::none;
     };
 
     struct frame {
         Tree* tree;
-        format::native::marker role;
-        format::native::marker_fitter fitter{};
+        format::detail::native::marker role;
+        format::detail::native::marker_fitter fitter{};
     };
 
     std::optional<target> next_target() {
@@ -92,24 +92,24 @@ private:
         return true;
     }
 
-    bool end_container(format::native::value_kind value) {
+    bool end_container(format::detail::native::value_kind value) {
         auto const role = frames_.back().role;
         frames_.pop_back();
         record(role, value);
         return true;
     }
 
-    void record(format::native::marker role, format::native::value_kind value) {
+    void record(format::detail::native::marker role, format::detail::native::value_kind value) {
         if (!frames_.empty()) {
             frames_.back().fitter.record(role, value);
         }
     }
 
     Tree root_;
-    format::entry_limit entries_;
+    format::detail::entry_limit entries_;
     std::optional<target> pending_;
     std::vector<frame> frames_;
-    format::native::key_mapper keys_;
+    format::detail::native::key_mapper keys_;
 };
 
-} // namespace bq::detail::json
+} // namespace bq::format::json::detail

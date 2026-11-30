@@ -27,7 +27,7 @@
 #include <utility>
 #include <vector>
 
-namespace bq::detail::yaml {
+namespace bq::format::yaml::detail {
 
 enum class handler_errc {
     syntax,
@@ -129,12 +129,11 @@ inline std::string_view interop_type(std::string_view text, bool plain,
     return tag;
 }
 
-// Turns rapidyaml parse events into Native or Interop builder events. Failures leave by throwing
-// `handler_failure`; `bq::yaml::read` catches it.
-template <class Builder, class Profile = bq::format::native_t>
+// Failures throw `handler_failure`; `detail::parse` (yaml/backend.hpp) catches it.
+template <class Builder, class Profile = bq::format::profile::native_t>
 class handler : public c4::yml::EventHandlerStack<handler<Builder, Profile>, handler_state> {
     using base = c4::yml::EventHandlerStack<handler<Builder, Profile>, handler_state>;
-    static constexpr bool is_interop = std::same_as<Profile, bq::format::interop_t>;
+    static constexpr bool is_interop = std::same_as<Profile, bq::format::profile::interop_t>;
     using tree_type = std::remove_cvref_t<decltype(std::declval<Builder>().result())>;
 
     struct no_anchor_table {
@@ -546,7 +545,7 @@ private:
 
     void key_alias(std::string_view name, std::size_t at) {
         if constexpr (is_interop) {
-            reference_name_.assign(format::interop::alias_prefix);
+            reference_name_.assign(format::detail::interop::alias_prefix);
             reference_name_ += name;
             reserved_name(reference_name_, at);
         } else {
@@ -554,7 +553,7 @@ private:
             if (target.kind != node_kind::scalar) {
                 fail_at(handler_errc::unsupported_key, at);
             }
-            if (!builder_.member_name(format::payload_text(target.copy.payload()))) {
+            if (!builder_.member_name(format::detail::payload_text(target.copy.payload()))) {
                 fail_at(handler_errc::entry_limit, at);
             }
         }
@@ -734,4 +733,4 @@ private:
     c4::substr arena_rest_;
 };
 
-} // namespace bq::detail::yaml
+} // namespace bq::format::yaml::detail

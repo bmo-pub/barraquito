@@ -1,15 +1,14 @@
 #include <bq/doc.hpp>
-#include <bq/format/bson/write.hpp>
+#include <bq/format/bson.hpp>
 #include <bq/make_tree.hpp>
 
 #include "bson_support.hpp"
-#include "json_support.hpp"
+#include "format_support.hpp"
 
 #include <boost/test/unit_test.hpp>
 
 #include <array>
 #include <cstddef>
-#include <expected>
 #include <iterator>
 #include <ranges>
 #include <span>
@@ -149,47 +148,10 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(root_forms_survive_a_round_trip, Tree, documents) 
         bq::make_tree<Tree>({{bq::self, "p"}, {"a", "b"}}),
         bq::make_tree<Tree>({{bq::append("k"sv), "1"}, {bq::append("k"sv), "2"}}),
         bq::make_tree<Tree>({{bq::self, "p"}, {bq::append(""sv), "1"}, {bq::append(""sv), "2"}}),
-        bq::make_tree<Tree>(
-            {{bq::self, "p"}, {bq::append("a"sv), "1"}, {bq::append("b"sv), "2"},
-             {bq::append("a"sv), "3"}}),
-    };
-    for (auto const& tree : trees) {
-        BOOST_TEST(round_trips(tree));
-    }
-}
-
-// Spec "Native Profile": Native round trip of the text JSON test Documents (json_read.cpp).
-BOOST_AUTO_TEST_CASE_TEMPLATE(text_documents_survive_a_native_round_trip, Tree, documents) {
-    auto const longest_text = std::string(4096, 'a');
-    auto const trees = {
-        bq::make_tree<Tree>({
-            {"name", "barraquito"},
-            {"$schema", "$$"},
-            {"$", "dollar"},
-            {"a$b", {{bq::self, "beside"}, {bq::append(""sv), "x"}, {bq::append(""sv), "y"}}},
-            {"list", {{bq::append(""sv), "1"}, {bq::append(""sv), {{bq::append(""sv), "2"}}}}},
-            {bq::append("item"sv), "true"},
-            {bq::append("item"sv), "null"},
-            {bq::append(""sv), "\"quoted\"\\\b\f\n\r\t caf\xC3\xA9"},
-            {"empty"},
-            {"nested", {{"deeper", bq::make_tree<Tree>({{bq::self, "p"}, {"leaf", ""}})}}},
-        }),
-        bq::make_tree<Tree>({
-            {"name", "barraquito"},
-            {"$schema", "$$"},
-            {"$", "dollar"},
-            {"a$b", {{bq::self, "beside"}, {bq::append(""sv), "x"}, {bq::append(""sv), "y"}}},
-            {"list", {{bq::append(""sv), "1"}, {bq::append(""sv), {{bq::append(""sv), "2"}}}}},
-            {"text", "\"quoted\"\\\b\f\n\r\t caf\xC3\xA9 \xE2\x80\xA8 \xEF\xBB\xBF"},
-            {"empty"},
-            {"", "empty key"},
-            {"longest", std::string_view(longest_text)},
-            {std::string(1100, 'k'), "long key"},
-            {"pairs",
-             {{bq::append("a"sv), "1"}, {bq::append("b"sv), "2"}, {bq::append("a"sv), "3"}}},
-            {"items", {{bq::self, "p"}, {bq::append("$k"sv), "1"}, {bq::append("$k"sv), "2"}}},
-            {"nested", {{"deeper", bq::make_tree<Tree>({{bq::self, "p"}, {"leaf", ""}})}}},
-        }),
+        bq::make_tree<Tree>({{bq::self, "p"},
+                             {bq::append("a"sv), "1"},
+                             {bq::append("b"sv), "2"},
+                             {bq::append("a"sv), "3"}}),
     };
     for (auto const& tree : trees) {
         BOOST_TEST(round_trips(tree));
@@ -234,36 +196,23 @@ BOOST_AUTO_TEST_CASE(output_elements_follow_the_output_range) {
     auto const tree = bq::make_doc({{"a", "b"}});
     auto const expected = bq::test::bson::bytes("0e 00 00 00 02 61 00 02 00 00 00 62 00 00");
     std::vector<unsigned char> sized(expected.size());
-    auto const sized_end = bq::bson::write(tree, sized);
+    auto const sized_end = bq::bson.write(tree, sized);
     BOOST_TEST_REQUIRE(sized_end.has_value());
     BOOST_TEST((*sized_end == sized.end()));
     BOOST_TEST((std::string(sized.begin(), sized.end()) == expected));
 
     std::vector<std::byte> byte_out;
-    auto const byte_end = bq::bson::write(
+    auto const byte_end = bq::bson.write(
         tree, std::ranges::subrange(std::back_inserter(byte_out), std::unreachable_sentinel),
-        bq::format::native);
+        bq::profile::native);
     BOOST_TEST_REQUIRE(byte_end.has_value());
     BOOST_TEST(bq::test::bson::hex(byte_out) ==
                bq::test::bson::hex(std::as_bytes(std::span(expected))));
 
     std::array<char, 20> chars{};
-    auto const char_end = bq::bson::write(tree, chars, bq::format::native, {});
+    auto const char_end = bq::bson.write(tree, chars, bq::profile::native, {});
     BOOST_TEST_REQUIRE(char_end.has_value());
     BOOST_TEST(std::string_view(chars.begin(), *char_end) == expected);
-}
-
-// Spec "Public API": `sink_full` with offset into a fixed buffer.
-BOOST_AUTO_TEST_CASE(a_full_output_fails_with_sink_full_at_its_offset) {
-    auto const tree = bq::make_doc({{"a", "bcd"}});
-    std::array<std::byte, 8> small{};
-    BOOST_TEST((bq::bson::write(tree, small) ==
-                std::unexpected(bq::bson::write_error{{bq::bson::write_errc::sink_full, 8}})));
-    std::array<std::byte, 15> no_end{};
-    BOOST_TEST((bq::bson::write(tree, no_end) ==
-                std::unexpected(bq::bson::write_error{{bq::bson::write_errc::sink_full, 15}})));
-    std::array<std::byte, 16> exact{};
-    BOOST_TEST(bq::bson::write(tree, exact).has_value());
 }
 
 BOOST_AUTO_TEST_SUITE_END()

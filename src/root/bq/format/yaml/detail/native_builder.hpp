@@ -15,10 +15,10 @@
 #include <utility>
 #include <vector>
 
-namespace bq::detail::yaml {
+namespace bq::format::yaml::detail {
 
 // Merge key values are set aside and merged when their mapping ends (ADR 0016, 0033).
-template <format::document Tree>
+template <format::detail::document Tree>
 class native_builder {
 public:
     native_builder(Tree root, std::size_t max_entries)
@@ -73,7 +73,7 @@ public:
         apply_merges(*mapping.tree, *mapping.merges);
         merge_entries_.resize(mapping.merges->first_entry);
         merges_.pop_back();
-        return end_container(format::native::mapping_value(*mapping.tree));
+        return end_container(format::detail::native::mapping_value(*mapping.tree));
     }
 
     bool begin_sequence() { return begin_container(); }
@@ -86,7 +86,7 @@ public:
             return nullptr;
         }
         value->tree->payload().assign_range(std::as_bytes(std::span(text)));
-        record(value->role, format::native::value_kind::string);
+        record(value->role, format::detail::native::value_kind::string);
         return value->tree;
     }
 
@@ -100,7 +100,7 @@ public:
         auto& payload = value->tree->payload();
         payload.resize(size);
         std::forward<Fill>(fill)(std::span(payload.data(), payload.size()));
-        record(value->role, format::native::value_kind::payload);
+        record(value->role, format::detail::native::value_kind::payload);
         return value->tree;
     }
 
@@ -110,9 +110,10 @@ public:
             return nullptr;
         }
         *value->tree = anchored;
-        record(value->role, kind == node_kind::scalar     ? format::native::value_kind::payload
-                            : kind == node_kind::sequence ? format::native::value_kind::sequence
-                                                          : format::native::mapping_value(anchored));
+        record(value->role, kind == node_kind::scalar ? format::detail::native::value_kind::payload
+                            : kind == node_kind::sequence
+                                ? format::detail::native::value_kind::sequence
+                                : format::detail::native::mapping_value(anchored));
         return value->tree;
     }
 
@@ -123,7 +124,7 @@ public:
 private:
     struct target {
         Tree* tree;
-        format::native::marker role = format::native::marker::none;
+        format::detail::native::marker role = format::detail::native::marker::none;
     };
 
     struct merge_entry {
@@ -138,8 +139,8 @@ private:
 
     struct frame {
         Tree* tree;
-        format::native::marker role;
-        format::native::marker_fitter fitter{};
+        format::detail::native::marker role;
+        format::detail::native::marker_fitter fitter{};
         merge_set* merges = nullptr;
     };
 
@@ -160,7 +161,7 @@ private:
     }
 
     void add_member(std::string_view name,
-                    format::native::marker role = format::native::marker::none) {
+                    format::detail::native::marker role = format::detail::native::marker::none) {
         auto& [key, child] = frames_.back().tree->children().emplace_back(name);
         pending_ = target{&child, role};
     }
@@ -185,7 +186,7 @@ private:
         return true;
     }
 
-    Tree const* end_container(format::native::value_kind value) {
+    Tree const* end_container(format::detail::native::value_kind value) {
         auto* const tree = frames_.back().tree;
         auto const role = frames_.back().role;
         frames_.pop_back();
@@ -193,20 +194,20 @@ private:
         return tree;
     }
 
-    void record(format::native::marker role, format::native::value_kind value) {
+    void record(format::detail::native::marker role, format::detail::native::value_kind value) {
         if (!frames_.empty()) {
             frames_.back().fitter.record(role, value);
         }
     }
 
     Tree root_;
-    format::entry_limit entries_;
+    format::detail::entry_limit entries_;
     std::optional<target> pending_;
     std::vector<frame> frames_;
     std::deque<merge_set> merges_;
     std::vector<merge_entry> merge_entries_;
     std::vector<merge_key_source<Tree>> sources_;
-    format::native::key_mapper keys_;
+    format::detail::native::key_mapper keys_;
 };
 
-} // namespace bq::detail::yaml
+} // namespace bq::format::yaml::detail

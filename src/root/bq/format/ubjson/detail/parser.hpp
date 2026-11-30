@@ -15,7 +15,7 @@
 #include <utility>
 #include <vector>
 
-namespace bq::detail::ubjson {
+namespace bq::format::ubjson::detail {
 
 // ADR 0033, 0036: the UBJSON item loop. It drives a shared reader through its protocol.
 // `KeepPacked`: every fixed-width packed array is one value; else only `[$U#`.
@@ -316,7 +316,7 @@ private:
 
     Source& source_;
     Reader& reader_;
-    format::depth_limit depth_;
+    format::detail::depth_limit depth_;
     std::vector<frame> frames_;
     std::optional<marker_at> pending_;
     std::string scratch_;
@@ -330,4 +330,4 @@ struct parser_of {
     using type = parser<Source, Reader, KeepPacked>;
 };
 
-} // namespace bq::detail::ubjson
+} // namespace bq::format::ubjson::detail

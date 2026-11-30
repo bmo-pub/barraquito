@@ -11,7 +11,7 @@
 #include <string_view>
 
 // ADR 0024, 0026, 0030.
-namespace bq::detail::cbor {
+namespace bq::format::cbor::detail {
 
 namespace names {
 
@@ -79,4 +79,4 @@ private:
     }
 };
 
-} // namespace bq::detail::cbor
+} // namespace bq::format::cbor::detail

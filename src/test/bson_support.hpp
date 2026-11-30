@@ -1,10 +1,10 @@
 #pragma once
 
-#include <bq/format/bson/read.hpp>
-#include <bq/format/bson/write.hpp>
+#include <bq/format/bson.hpp>
 #include <bq/format/profile.hpp>
 
 #include "binary_support.hpp"
+#include "format_support.hpp"
 #include "support.hpp"
 
 #include <boost/test/unit_test.hpp>
@@ -22,6 +22,8 @@
 
 namespace bq::test::bson {
 
+using bq::test::profile_value;
+
 using binary::bytes;
 using binary::hex;
 
@@ -37,12 +39,10 @@ inline std::string document(std::string_view elements_hex) {
 }
 
 template <class Tree, class Profile>
-std::expected<Tree, bq::bson::read_error> read(std::string_view data,
-                                               bq::bson::read_options options, Profile profile) {
-    auto direct = bq::bson::read<Tree>(data, profile, options);
-    auto streamed =
-        bq::bson::read<Tree>(input_only(std::as_bytes(std::span(data))), profile, options);
-    BOOST_TEST((direct == streamed));
+std::expected<Tree, bq::format::bson::read_error>
+read(std::string_view data, bq::format::bson::read_options options, Profile profile) {
+    auto direct =
+        read_direct_and_streamed<Tree>(bq::bson, std::as_bytes(std::span(data)), profile, options);
     if (!direct) {
         BOOST_TEST_MESSAGE("read fails: " << direct.error().code.message() << " at "
                                           << direct.error().offset);
@@ -51,25 +51,26 @@ std::expected<Tree, bq::bson::read_error> read(std::string_view data,
 }
 
 template <class Tree>
-std::expected<Tree, bq::bson::read_error> read(std::string_view data,
-                                               bq::bson::read_options options = {}) {
-    return read<Tree>(data, options, bq::format::native);
+std::expected<Tree, bq::format::bson::read_error>
+read(std::string_view data, bq::format::bson::read_options options = {}) {
+    return read<Tree>(data, options, bq::profile::native);
 }
 
 template <class Tree>
-bool reads_as(std::string_view data, Tree const& expected, bq::bson::read_options options = {}) {
+bool reads_as(std::string_view data, Tree const& expected,
+              bq::format::bson::read_options options = {}) {
     auto const result = read<Tree>(data, options);
     return result.has_value() && *result == expected;
 }
 
 template <class Tree>
-bool fails_at(std::string_view data, bq::bson::read_errc errc, std::size_t offset,
-              bq::bson::read_options options = {}) {
+bool fails_at(std::string_view data, bq::format::bson::read_errc errc, std::size_t offset,
+              bq::format::bson::read_options options = {}) {
     auto const result = read<Tree>(data, options);
     if (result) {
         return false;
     }
-    if (result.error() != bq::bson::read_error{{errc, offset}}) {
+    if (result.error() != bq::format::bson::read_error{errc, offset}) {
         BOOST_TEST_MESSAGE("fails with " << result.error().code.message() << " at "
                                          << result.error().offset);
         return false;
@@ -77,19 +78,10 @@ bool fails_at(std::string_view data, bq::bson::read_errc errc, std::size_t offse
     return true;
 }
 
-template <class Profile>
-constexpr Profile const& profile_value() noexcept {
-    if constexpr (std::same_as<Profile, bq::format::interop_t>) {
-        return bq::format::interop;
-    } else {
-        return bq::format::native;
-    }
-}
-
-template <class Profile = bq::format::native_t, class Tree>
-std::expected<std::vector<std::byte>, bq::bson::write_error> write_bytes(Tree const& tree) {
+template <class Profile = bq::profile::native_t, class Tree>
+std::expected<std::vector<std::byte>, bq::format::bson::write_error> write_bytes(Tree const& tree) {
     std::vector<std::byte> out;
-    auto const result = bq::bson::write(
+    auto const result = bq::bson.write(
         tree, std::ranges::subrange(std::back_inserter(out), std::unreachable_sentinel),
         profile_value<Profile>());
     if (!result) {
@@ -99,7 +91,7 @@ std::expected<std::vector<std::byte>, bq::bson::write_error> write_bytes(Tree co
     return out;
 }
 
-template <class Profile = bq::format::native_t, class Tree>
+template <class Profile = bq::profile::native_t, class Tree>
 std::string written_hex(Tree const& tree) {
     auto const out = write_bytes<Profile>(tree);
     return out ? hex(*out) : "fails";
@@ -117,14 +109,14 @@ bool round_trips(Tree const& tree) {
 }
 
 template <class Tree>
-std::expected<Tree, bq::bson::read_error> interop_read(std::string_view data,
-                                                       bq::bson::read_options options = {}) {
-    return read<Tree>(data, options, bq::format::interop);
+std::expected<Tree, bq::format::bson::read_error>
+interop_read(std::string_view data, bq::format::bson::read_options options = {}) {
+    return read<Tree>(data, options, bq::profile::interop);
 }
 
 template <class Tree>
 bool interop_reads_as(std::string_view data, Tree const& expected,
-                      bq::bson::read_options options = {}) {
+                      bq::format::bson::read_options options = {}) {
     auto const result = interop_read<Tree>(data, options);
     return result.has_value() && *result == expected;
 }
@@ -136,7 +128,7 @@ bool interop_round_trips(std::string_view data) {
     if (!tree) {
         return false;
     }
-    auto const written = written_hex<bq::format::interop_t>(*tree);
+    auto const written = written_hex<bq::profile::interop_t>(*tree);
     auto const expected = hex(std::as_bytes(std::span(data)));
     if (written != expected) {
         BOOST_TEST_MESSAGE("written " << written << ", expected " << expected);
@@ -147,10 +139,10 @@ bool interop_round_trips(std::string_view data) {
 
 // The failed Tree when the Interop write fails with `errc`, else nullptr.
 template <class Tree>
-void const*
-interop_write_fails_at(Tree const& tree,
-                       bq::bson::write_errc errc = bq::bson::write_errc::invalid_value) {
-    auto const out = write_bytes<bq::format::interop_t>(tree);
+void const* interop_write_fails_at(
+    Tree const& tree,
+    bq::format::bson::write_errc errc = bq::format::bson::write_errc::invalid_value) {
+    auto const out = write_bytes<bq::profile::interop_t>(tree);
     if (out || out.error().code != errc) {
         return nullptr;
     }

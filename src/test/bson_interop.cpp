@@ -1,10 +1,9 @@
 #include <bq/doc.hpp>
-#include <bq/format/bson/read.hpp>
-#include <bq/format/bson/write.hpp>
+#include <bq/format/bson.hpp>
 #include <bq/make_tree.hpp>
 
 #include "bson_support.hpp"
-#include "json_support.hpp"
+#include "format_support.hpp"
 
 #include <boost/test/unit_test.hpp>
 
@@ -23,7 +22,7 @@ namespace {
 using namespace std::string_literals;
 using namespace std::string_view_literals;
 
-using bq::format::interop_t;
+using bq::profile::interop_t;
 using bq::test::documents;
 using bq::test::bson::document;
 using bq::test::bson::interop_reads_as;
@@ -173,7 +172,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(old_binary_drops_and_rewrites_its_inner_size, Tree
     BOOST_TEST(
         bq::test::bson::interop_read<Tree>(document("05 61 00 06 00 00 00 02 03 00 00 00 61 62"))
             .error()
-            .code == bq::bson::read_errc::syntax);
+            .code == bq::format::bson::read_errc::syntax);
 }
 
 // Spec "Interop Profile: Writing: Binary": one `$bq:x`, decimal 0 … 255, only on `binData`.
@@ -281,7 +280,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(a_regex_is_a_mapping, Tree, documents) {
 // Spec "Interop Profile: Writing": regex options only `imsux`; parts are UTF-8 without `0x00`;
 // exactly `pattern` then `options`.
 BOOST_AUTO_TEST_CASE_TEMPLATE(a_regex_needs_valid_parts, Tree, documents) {
-    using bq::bson::write_errc;
+    using bq::format::bson::write_errc;
     auto const regex = [](std::string_view pattern, std::string_view options) {
         return member(bq::make_tree<Tree>(
             {{bq::self, "$bq:{regex}"}, {"pattern", pattern}, {"options", options}}));
@@ -410,7 +409,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(only_a_plain_mapping_is_a_root, Tree, documents) {
 
 // Spec "Interop Profile: Writing: Text": text and Keys must be well-formed UTF-8.
 BOOST_AUTO_TEST_CASE_TEMPLATE(ill_formed_utf8_is_invalid_text, Tree, documents) {
-    using bq::bson::write_errc;
+    using bq::format::bson::write_errc;
     auto const bad = "\xc3\x28"sv;
     for (auto const& tree : {
              member(bq::make_tree<Tree>({{bq::self, bad}})),
@@ -445,6 +444,27 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(other_names_fail, Tree, documents) {
                        &tree.children().begin()->second.children().begin()->second);
         }
     }
+}
+
+BOOST_AUTO_TEST_CASE_TEMPLATE(the_first_faulty_attribute_in_key_order_is_the_failure_node, Tree,
+                              documents) {
+    auto const second_extension_then_anchor =
+        member(bq::make_tree<Tree>({{bq::self, ""},
+                                    {"$bq:t", "binData"},
+                                    {bq::append("$bq:x"sv), "4"},
+                                    {bq::append("$bq:x"sv), "5"},
+                                    {"$bq:a", "p"}}));
+    BOOST_TEST(
+        interop_write_fails_at(second_extension_then_anchor) ==
+        &std::next(second_extension_then_anchor.children().begin()->second.children().begin(), 2)
+             ->second);
+    auto const repeat_then_anchor = member(bq::make_tree<Tree>({{bq::self, "1"},
+                                                                {bq::append("$bq:t"sv), "int"},
+                                                                {bq::append("$bq:t"sv), "int"},
+                                                                {"$bq:a", "p"}}));
+    BOOST_TEST(interop_write_fails_at(repeat_then_anchor) ==
+               &std::next(repeat_then_anchor.children().begin()->second.children().begin())
+                    ->second);
 }
 
 // Spec "Interop Profile: Writing: Rejected": other Annotations, Typed Value Keys, a Payload beside
@@ -494,12 +514,12 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(a_deep_failure_leaves_the_output_untouched, Tree, 
                                     .begin()
                                     ->second;
     std::vector<std::byte> out;
-    auto const result = bq::bson::write(
+    auto const result = bq::bson.write(
         tree, std::ranges::subrange(std::back_inserter(out), std::unreachable_sentinel),
-        bq::format::interop);
+        bq::profile::interop);
     BOOST_REQUIRE(!result);
-    BOOST_TEST((result.error() ==
-                bq::bson::write_error{{bq::bson::write_errc::invalid_value, 0}, failed}));
+    BOOST_TEST((result.error() == bq::format::bson::write_error{
+                                      {bq::format::bson::write_errc::invalid_value, 0}, failed}));
     BOOST_TEST(out.empty());
 }
 
@@ -508,11 +528,11 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(attributes_count_as_entries, Tree, documents) {
     auto const input = document("10 61 00 01 00 00 00");
     BOOST_TEST(interop_reads_as(input, member(typed<Tree>("1", "int")), {.max_entries = 3}));
     BOOST_TEST((bq::test::bson::interop_read<Tree>(input, {.max_entries = 2}).error() ==
-                bq::bson::read_error{{bq::bson::read_errc::entry_limit, 4}}));
+                bq::format::bson::read_error{bq::format::bson::read_errc::entry_limit, 4}));
     auto const timestamp = document("11 61 00 02 00 00 00 01 00 00 00");
     BOOST_TEST(bq::test::bson::interop_read<Tree>(timestamp, {.max_entries = 4}).has_value());
     BOOST_TEST((bq::test::bson::interop_read<Tree>(timestamp, {.max_entries = 3}).error() ==
-                bq::bson::read_error{{bq::bson::read_errc::entry_limit, 4}}));
+                bq::format::bson::read_error{bq::format::bson::read_errc::entry_limit, 4}));
 }
 
 BOOST_AUTO_TEST_SUITE_END()

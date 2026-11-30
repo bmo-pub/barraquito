@@ -11,7 +11,7 @@
 #include <span>
 #include <string_view>
 
-namespace bq::detail::toml {
+namespace bq::format::toml::detail {
 
 inline constexpr std::size_t max_text_size = 16 * 1024;
 inline constexpr std::size_t max_line_content_size = 120;
@@ -44,7 +44,8 @@ public:
             size_ = 6;
             return;
         }
-        text_size_ = c < 0x80 ? 1 : std::max<std::size_t>(1, format::utf8_sequence_size(text, at));
+        text_size_ =
+            c < 0x80 ? 1 : std::max<std::size_t>(1, format::detail::utf8_sequence_size(text, at));
         copied(text, at);
     }
 
@@ -141,7 +142,7 @@ public:
     }
 
     bool binary_name(std::span<std::byte const> bytes) {
-        return put('"') && put(format::markers::binary_key) &&
+        return put('"') && put(format::detail::markers::binary_key) &&
                sink_.template put_base_encoded<base64>(bytes) && put('"');
     }
 
@@ -169,7 +170,7 @@ public:
     }
 
     bool binary(std::span<std::byte const> bytes) {
-        return put(R"({ ")") && put(format::markers::binary) && put(R"(" = )") &&
+        return put(R"({ ")") && put(format::detail::markers::binary) && put(R"(" = )") &&
                base64_string(bytes) && put(" }");
     }
 
@@ -284,4 +285,4 @@ private:
     std::size_t indent_ = 0;
 };
 
-} // namespace bq::detail::toml
+} // namespace bq::format::toml::detail

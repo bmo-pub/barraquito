@@ -11,7 +11,7 @@
 #include <string_view>
 
 // ADR 0024, 0026, 0030.
-namespace bq::detail::msgpack {
+namespace bq::format::msgpack::detail {
 
 namespace names {
 
@@ -88,4 +88,4 @@ private:
     }
 };
 
-} // namespace bq::detail::msgpack
+} // namespace bq::format::msgpack::detail

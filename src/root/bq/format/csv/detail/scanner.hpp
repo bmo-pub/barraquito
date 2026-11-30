@@ -9,7 +9,7 @@
 #include <string>
 #include <string_view>
 
-namespace bq::detail::csv {
+namespace bq::format::csv::detail {
 
 inline bool starts_with_wide_bom(std::string_view input) noexcept {
     using namespace std::string_view_literals;
@@ -36,7 +36,7 @@ constexpr position position_of(std::string_view input, std::size_t offset) noexc
 }
 
 struct scan_failure {
-    bq::csv::read_errc code;
+    bq::format::csv::read_errc code;
     std::size_t offset;
 };
 
@@ -54,17 +54,17 @@ public:
     template <scan_visitor Visitor>
     std::optional<scan_failure> scan(Visitor& visitor) {
         if (starts_with_wide_bom(input_)) {
-            return scan_failure{bq::csv::read_errc::unsupported_encoding, 0};
+            return scan_failure{bq::format::csv::read_errc::unsupported_encoding, 0};
         }
-        at_ = input_.starts_with(bq::detail::format::utf8_byte_order_mark)
-                  ? bq::detail::format::utf8_byte_order_mark.size()
+        at_ = input_.starts_with(bq::format::detail::utf8_byte_order_mark)
+                  ? bq::format::detail::utf8_byte_order_mark.size()
                   : 0;
         while (at_ < input_.size()) {
             if (skip_line_end()) {
                 continue;
             }
             if (!visitor.record()) {
-                return scan_failure{bq::csv::read_errc::entry_limit, at_};
+                return scan_failure{bq::format::csv::read_errc::entry_limit, at_};
             }
             if (auto const failure = scan_record(visitor)) {
                 return failure;
@@ -81,14 +81,14 @@ private:
             std::string_view bytes;
             if (at_ < input_.size() && input_[at_] == '"') {
                 if (!scan_quoted()) {
-                    return scan_failure{bq::csv::read_errc::unexpected_end, input_.size()};
+                    return scan_failure{bq::format::csv::read_errc::unexpected_end, input_.size()};
                 }
                 bytes = quoted_;
             } else {
                 bytes = unquoted_run();
             }
             if (!visitor.field(bytes)) {
-                return scan_failure{bq::csv::read_errc::entry_limit, start};
+                return scan_failure{bq::format::csv::read_errc::entry_limit, start};
             }
             if (at_ < input_.size() && input_[at_] == separator_) {
                 ++at_;
@@ -149,4 +149,4 @@ private:
     std::string quoted_;
 };
 
-} // namespace bq::detail::csv
+} // namespace bq::format::csv::detail

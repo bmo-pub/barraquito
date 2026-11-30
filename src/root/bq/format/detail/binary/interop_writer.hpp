@@ -1,12 +1,12 @@
 #pragma once
 
+#include <bq/format/annotation.hpp>
 #include <bq/format/detail/annotation.hpp>
 #include <bq/format/detail/binary/item_head.hpp>
 #include <bq/format/detail/binary/names.hpp>
 #include <bq/format/detail/binary/number.hpp>
 #include <bq/format/detail/document.hpp>
 #include <bq/format/detail/text_check.hpp>
-#include <bq/format/interop.hpp>
 
 #include <cstddef>
 #include <cstdint>
@@ -15,7 +15,7 @@
 #include <string>
 #include <string_view>
 
-namespace bq::detail::format::binary {
+namespace bq::format::detail::binary {
 
 // ADR 0024, 0026, 0030.
 template <head_codec Codec, class Names, class Emitter>
@@ -25,25 +25,14 @@ public:
 
     template <document Tree>
     bool write(Tree const& tree) {
-        auto const& children = tree.children();
-        if (std::ranges::empty(children)) {
-            switch (interop::descriptor_kind(payload_text(tree.payload()))
-                        .value_or(bq::interop::node_kind::scalar)) {
-            case bq::interop::node_kind::sequence:
-                return sequence(tree);
-            case bq::interop::node_kind::mapping:
-                return mapping(tree);
-            default:
-                return typed_scalar(Names::string, payload_text(tree.payload()), tree);
-            }
-        }
-        switch (bq::interop::kind(tree)) {
-        case bq::interop::node_kind::sequence:
+        auto const info = interop::scan_annotations(tree, rejects);
+        switch (info.kind) {
+        case bq::format::annotation::node_kind::sequence:
             return sequence(tree);
-        case bq::interop::node_kind::mapping:
+        case bq::format::annotation::node_kind::mapping:
             return mapping(tree);
         default:
-            return annotated_scalar(tree);
+            return annotated_scalar(tree, info);
         }
     }
 
@@ -52,26 +41,26 @@ public:
     void const* failed_tree() const noexcept { return failed_tree_; }
 
 private:
-    template <class Tree>
-    bool annotated_scalar(Tree const& tree) {
-        Tree const* type_child = nullptr;
-        Tree const* extension_child = nullptr;
-        std::size_t extensions = 0;
-        for (auto const& [key, child] : tree.children()) {
-            auto const kind = interop::attribute_of(key);
-            if (kind == interop::attribute_kind::type) {
-                if (type_child != nullptr) {
-                    return fail(child);
-                }
-                type_child = &child;
-            } else if (kind != interop::attribute_kind::extension || !child.children().empty() ||
-                       !Names::is_extension(extensions++, payload_text(child.payload()))) {
-                return fail(child);
-            } else if (extension_child == nullptr) {
-                extension_child = &child;
-            }
+    static constexpr auto rejects = [](interop::attribute_kind kind, std::size_t position,
+                                       auto const& child) {
+        switch (kind) {
+        case interop::attribute_kind::type:
+            return !interop::valid_attribute(child);
+        case interop::attribute_kind::extension:
+            return !Names::is_extension(position, payload_text(child.payload()));
+        default:
+            return true;
         }
-        if (type_child != nullptr && !is_valid_attribute(*type_child)) {
+    };
+
+    template <class Tree>
+    bool annotated_scalar(Tree const& tree, interop::annotation_info<Tree> const& info) {
+        if (info.rejected != nullptr) {
+            return fail(*info.rejected);
+        }
+        auto const* type_child = info.type;
+        auto const* extension_child = info.first_extension;
+        if (type_child != nullptr && !interop::valid_attribute(*type_child)) {
             return fail(*type_child);
         }
         auto const type =
@@ -202,12 +191,6 @@ private:
         return true;
     }
 
-    template <class Tree>
-    static bool is_valid_attribute(Tree const& child) {
-        auto const value = payload_text(child.payload());
-        return child.children().empty() && !value.empty() && is_text(value);
-    }
-
     static std::optional<std::string_view> tag_qualifier(std::string_view payload) noexcept {
         auto const descriptor = interop::parse_descriptor(payload);
         if (!descriptor || !descriptor->anchor.empty()) {
@@ -263,4 +246,4 @@ private:
     void const* failed_tree_ = nullptr;
 };
 
-} // namespace bq::detail::format::binary
+} // namespace bq::format::detail::binary

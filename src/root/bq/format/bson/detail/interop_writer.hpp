@@ -1,5 +1,6 @@
 #pragma once
 
+#include <bq/format/annotation.hpp>
 #include <bq/format/bson/detail/names.hpp>
 #include <bq/format/bson/detail/parser.hpp>
 #include <bq/format/bson/error.hpp>
@@ -7,33 +8,33 @@
 #include <bq/format/detail/binary/number.hpp>
 #include <bq/format/detail/document.hpp>
 #include <bq/format/detail/text_check.hpp>
-#include <bq/format/interop.hpp>
 
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <tuple>
 #include <utility>
 
-namespace bq::detail::bson {
+namespace bq::format::bson::detail {
 
 // ADR 0024, 0026, 0030, 0039: one traversal; `Output` is an `element_sink` of either pass. Each
 // node is validated before its output, so only the measure pass can fail validation.
 template <class Output>
 class interop_writer {
-    using node_kind = bq::interop::node_kind;
-    using write_errc = bq::bson::write_errc;
+    using node_kind = bq::format::annotation::node_kind;
+    using write_errc = bq::format::bson::write_errc;
 
 public:
     explicit interop_writer(Output& out) : out_(out) {}
 
-    template <format::document Tree>
+    template <format::detail::document Tree>
     bool write(Tree const& tree) {
-        if (bq::interop::kind(tree) != node_kind::mapping || !is_plain_mapping(tree)) {
+        if (bq::format::annotation::kind(tree) != node_kind::mapping || !is_plain_mapping(tree)) {
             return fail(tree);
         }
         return document(tree);
@@ -79,15 +80,16 @@ private:
 
     template <class Tree, class Element>
     bool value(Tree const& tree, Element const& element) {
-        auto const payload = format::payload_text(tree.payload());
-        switch (bq::interop::kind(tree)) {
+        auto const payload = format::detail::payload_text(tree.payload());
+        auto const info = format::detail::interop::scan_annotations(tree, rejects);
+        switch (info.kind) {
         case node_kind::sequence:
             return has_no_qualifier_or_anchor(payload) ? element(element_type::array) && array(tree)
                                                        : fail(tree);
         case node_kind::mapping:
             return mapping(tree, payload, element);
         default:
-            return annotated(tree, element);
+            return annotated(tree, info, element);
         }
     }
 
@@ -97,7 +99,7 @@ private:
         if (payload.empty()) {
             return element(element_type::document) && document(tree);
         }
-        auto const descriptor = format::interop::parse_descriptor(payload);
+        auto const descriptor = format::detail::interop::parse_descriptor(payload);
         if (!descriptor || descriptor->kind != node_kind::mapping || !descriptor->anchor.empty()) {
             return fail(tree);
         }
@@ -143,13 +145,13 @@ private:
             return false;
         }
         std::uint32_t time;
-        if (!format::binary::parse_decimal(format::payload_text(children->first->payload()),
-                                           time)) {
+        if (!format::detail::binary::parse_decimal(
+                format::detail::payload_text(children->first->payload()), time)) {
             return fail(*children->first);
         }
         std::uint32_t increment;
-        if (!format::binary::parse_decimal(format::payload_text(children->second->payload()),
-                                           increment)) {
+        if (!format::detail::binary::parse_decimal(
+                format::detail::payload_text(children->second->payload()), increment)) {
             return fail(*children->second);
         }
         auto const value = std::uint64_t{time} << 32 | increment;
@@ -182,39 +184,36 @@ private:
     // A regex cstring: unescaped text, UTF-8, without `0x00`.
     template <class Tree>
     std::optional<std::string_view> regex_part(Tree const& part) {
-        auto const payload = format::payload_text(part.payload());
-        if (format::interop::reserved_dollars(payload) == 1 || payload.contains('\0')) {
+        auto const payload = format::detail::payload_text(part.payload());
+        if (format::detail::interop::reserved_dollars(payload) == 1 || payload.contains('\0')) {
             fail(part);
             return std::nullopt;
         }
-        if (!format::is_utf8(payload)) {
+        if (!format::detail::is_utf8(payload)) {
             fail(part, write_errc::invalid_text);
             return std::nullopt;
         }
-        return format::interop::unescaped(payload);
+        return format::detail::interop::unescaped(payload);
     }
+
+    static constexpr auto rejects = [](format::detail::interop::attribute_kind kind,
+                                       std::size_t position, auto const&) {
+        using enum format::detail::interop::attribute_kind;
+        return kind == anchor || (kind == extension && position != 0);
+    };
 
     // Attributes only: one `$bq:t`, and one `$bq:x` on `binData`.
     template <class Tree, class Element>
-    bool annotated(Tree const& tree, Element const& element) {
-        Tree const* type_child = nullptr;
-        Tree const* extension_child = nullptr;
-        for (auto const& [key, child] : tree.children()) {
-            auto const kind = format::interop::attribute_of(key);
-            Tree const** slot = nullptr;
-            if (kind == format::interop::attribute_kind::type) {
-                slot = &type_child;
-            } else if (kind == format::interop::attribute_kind::extension) {
-                slot = &extension_child;
-            }
-            if (slot == nullptr || *slot != nullptr || !child.children().empty()) {
-                return fail(child);
-            }
-            *slot = &child;
+    bool annotated(Tree const& tree, format::detail::interop::annotation_info<Tree> const& info,
+                   Element const& element) {
+        if (info.rejected != nullptr) {
+            return fail(*info.rejected);
         }
+        auto const* type_child = info.type;
+        auto const* extension_child = info.first_extension;
         auto type = element_type::string;
         if (type_child != nullptr) {
-            auto const found = type_of_name(format::payload_text(type_child->payload()));
+            auto const found = type_of_name(format::detail::payload_text(type_child->payload()));
             if (!found) {
                 return fail(*type_child);
             }
@@ -222,13 +221,14 @@ private:
         }
         std::uint8_t subtype = 0;
         if (extension_child != nullptr) {
-            auto const parsed = binary_subtype(format::payload_text(extension_child->payload()));
+            auto const parsed =
+                binary_subtype(format::detail::payload_text(extension_child->payload()));
             if (type != element_type::binary || !parsed) {
                 return fail(*extension_child);
             }
             subtype = *parsed;
         }
-        return typed(type, format::payload_text(tree.payload()), subtype, tree, element);
+        return typed(type, format::detail::payload_text(tree.payload()), subtype, tree, element);
     }
 
     template <class Tree, class Element>
@@ -236,11 +236,12 @@ private:
                Element const& element) {
         switch (type) {
         case element_type::string: {
-            auto const dollars = format::interop::reserved_dollars(payload);
+            auto const dollars = format::detail::interop::reserved_dollars(payload);
             if (dollars == 1) {
                 return fail(tree);
             }
-            return text(element_type::string, format::interop::unescaped(payload), tree, element);
+            return text(element_type::string, format::detail::interop::unescaped(payload), tree,
+                        element);
         }
         case element_type::javascript:
         case element_type::symbol:
@@ -266,7 +267,7 @@ private:
     template <class Tree, class Element>
     bool text(element_type type, std::string_view payload, Tree const& tree,
               Element const& element) {
-        if (!format::is_utf8(payload)) {
+        if (!format::detail::is_utf8(payload)) {
             return fail(tree, write_errc::invalid_text);
         }
         return element(type) && sized(out_.string(payload), tree);
@@ -274,11 +275,11 @@ private:
 
     template <class Tree>
     std::optional<std::string_view> key_text(std::string_view key, Tree const& child) {
-        if (format::interop::reserved_dollars(key) == 1) {
+        if (format::detail::interop::reserved_dollars(key) == 1) {
             fail(child);
             return std::nullopt;
         }
-        if (!format::is_utf8(key)) {
+        if (!format::detail::is_utf8(key)) {
             fail(child, write_errc::invalid_text);
             return std::nullopt;
         }
@@ -286,19 +287,19 @@ private:
             fail(child);
             return std::nullopt;
         }
-        return format::interop::unescaped(key);
+        return format::detail::interop::unescaped(key);
     }
 
     static bool has_no_qualifier_or_anchor(std::string_view payload) noexcept {
-        auto const descriptor = format::interop::parse_descriptor(payload);
+        auto const descriptor = format::detail::interop::parse_descriptor(payload);
         return descriptor && descriptor->qualifier.empty() && descriptor->anchor.empty();
     }
 
     template <class Tree>
     static bool is_plain_mapping(Tree const& tree) {
-        auto const payload = format::payload_text(tree.payload());
+        auto const payload = format::detail::payload_text(tree.payload());
         return payload.empty() ||
-               (format::interop::descriptor_kind(payload) == node_kind::mapping &&
+               (format::detail::interop::descriptor_kind(payload) == node_kind::mapping &&
                 has_no_qualifier_or_anchor(payload));
     }
 
@@ -320,4 +321,4 @@ private:
     write_errc failure_ = write_errc::invalid_value;
 };
 
-} // namespace bq::detail::bson
+} // namespace bq::format::bson::detail

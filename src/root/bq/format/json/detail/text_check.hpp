@@ -9,14 +9,12 @@
 #include <cstring>
 #include <string_view>
 
-namespace bq::detail::json {
+namespace bq::format::json::detail {
 
-inline constexpr std::size_t max_text_size = 16 * 1024;
-
-using format::is_c1_control;
-using format::is_short_escape_control;
-using format::is_text;
-using format::utf8_sequence_size;
+using format::detail::is_c1_control;
+using format::detail::is_short_escape_control;
+using format::detail::is_text;
+using format::detail::utf8_sequence_size;
 
 constexpr bool is_surrogate_sequence(std::string_view text, std::size_t at) noexcept {
     auto const byte = [&](std::size_t i) { return static_cast<unsigned char>(text[i]); };
@@ -120,4 +118,4 @@ constexpr bool is_number_token(std::string_view text) noexcept {
     return at == text.size();
 }
 
-} // namespace bq::detail::json
+} // namespace bq::format::json::detail

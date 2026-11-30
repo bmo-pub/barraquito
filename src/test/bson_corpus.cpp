@@ -1,7 +1,6 @@
 #include <bq/doc.hpp>
-#include <bq/format/bson/read.hpp>
-#include <bq/format/bson/write.hpp>
-#include <bq/format/json/read.hpp>
+#include <bq/format/bson.hpp>
+#include <bq/format/json.hpp>
 #include <bq/format/profile.hpp>
 
 #include "bson_support.hpp"
@@ -84,7 +83,7 @@ bson_corpus load_bson_corpus() {
     BOOST_TEST_REQUIRE(files.size() == bson_corpus_files, "dep/bson-corpus must be at 4597fe9");
     bson_corpus corpus;
     for (auto const& path : files) {
-        auto const suite = bq::json::read<bq::doc>(contents(path));
+        auto const suite = bq::json.read<bq::doc>(contents(path));
         BOOST_TEST_REQUIRE(suite.has_value(), path.string());
         auto const file = path.filename().string();
         auto const cases = [&](std::string_view group, std::string_view field,
@@ -120,7 +119,7 @@ skip_list const interop_skipped = {
 };
 
 bool written_as(bq::doc const& tree, std::string_view expected) {
-    auto const written = bq::test::bson::written_hex<bq::format::interop_t>(tree);
+    auto const written = bq::test::bson::written_hex<bq::profile::interop_t>(tree);
     BOOST_TEST(written == hex_of(expected));
     return written == hex_of(expected);
 }
@@ -148,8 +147,8 @@ void check_native(bson_case const& test) {
 }
 
 void check_decode_error(bson_case const& test) {
-    BOOST_TEST(!bq::bson::read<bq::doc>(test.canonical, bq::format::native).has_value());
-    BOOST_TEST(!bq::bson::read<bq::doc>(test.canonical, bq::format::interop).has_value());
+    BOOST_TEST(!bq::bson.read<bq::doc>(test.canonical, bq::profile::native).has_value());
+    BOOST_TEST(!bq::bson.read<bq::doc>(test.canonical, bq::profile::interop).has_value());
 }
 
 #ifdef BQ_CORPUS_JSON_TEST_DATA
@@ -255,7 +254,7 @@ BOOST_AUTO_TEST_CASE(native_reads_every_json_test_data_file_to_the_document_of_i
         auto const bson = bq::test::bson::read<bq::doc>(contents(path));
         BOOST_TEST_REQUIRE(bson.has_value());
         auto const json_path = std::filesystem::path(path).replace_extension();
-        auto const json = bq::json::read<bq::doc>(contents(json_path));
+        auto const json = bq::json.read<bq::doc>(contents(json_path));
         BOOST_TEST_REQUIRE(json.has_value(), json_path.string());
         BOOST_TEST(bq::test::binary::equal_up_to_numbers(*bson, *json));
     });

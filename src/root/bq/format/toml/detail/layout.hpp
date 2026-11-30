@@ -5,7 +5,7 @@
 #include <cstddef>
 #include <string_view>
 
-namespace bq::detail::toml {
+namespace bq::format::toml::detail {
 
 inline constexpr std::size_t quotes_size = 2;
 
@@ -38,4 +38,4 @@ bool is_one_line_array(Tree const& array, std::size_t prefix_size, ElementSize e
     return size <= max_line_content_size;
 }
 
-} // namespace bq::detail::toml
+} // namespace bq::format::toml::detail

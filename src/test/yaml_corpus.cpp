@@ -1,9 +1,9 @@
 #include <bq/doc.hpp>
+#include <bq/format/annotation.hpp>
 #include <bq/format/error.hpp>
-#include <bq/format/interop.hpp>
-#include <bq/format/json/read.hpp>
+#include <bq/format/json.hpp>
 #include <bq/format/profile.hpp>
-#include <bq/format/yaml/read.hpp>
+#include <bq/format/yaml.hpp>
 
 #include <boost/test/unit_test.hpp>
 
@@ -59,11 +59,12 @@ std::string contents(std::filesystem::path const& path) {
 }
 
 // The handler and the Tree recurse once per level (doc/tree.md).
-constexpr bq::yaml::read_options corpus_options{.max_depth = 1000};
+constexpr bq::format::yaml::read_options corpus_options{.max_depth = 1000};
 
 template <class Profile>
-std::expected<bq::doc, bq::yaml::read_error> read(std::string const& text, Profile profile) {
-    return bq::yaml::read<bq::doc>(text, profile, corpus_options);
+std::expected<bq::doc, bq::format::yaml::read_error> read(std::string const& text,
+                                                          Profile profile) {
+    return bq::yaml.read<bq::doc>(text, profile, corpus_options);
 }
 
 // Cases whose expected result this reader cannot meet, by test ID. Only parser differences
@@ -100,11 +101,11 @@ std::string_view text_of(bq::doc const& tree) {
 // string scalars from the others. Returns the path of the first difference, or nothing.
 std::optional<std::string> first_difference(bq::doc const& expected, bq::doc const& types,
                                             bq::doc const& actual, std::string const& path) {
-    if (bq::interop::kind(types) == bq::interop::node_kind::scalar) {
+    if (bq::annotation::kind(types) == bq::annotation::node_kind::scalar) {
         if (!actual.children().empty()) {
             return path + ": a container, not a scalar";
         }
-        if (bq::interop::qualifier(types).empty() && text_of(actual) != text_of(expected)) {
+        if (bq::annotation::qualifier(types).empty() && text_of(actual) != text_of(expected)) {
             return path + ": \"" + std::string(text_of(actual)) + "\", not \"" +
                    std::string(text_of(expected)) + '"';
         }
@@ -116,12 +117,12 @@ std::optional<std::string> first_difference(bq::doc const& expected, bq::doc con
     }
     auto actual_entry = actual.children().begin();
     auto type_entry = types.children().begin();
-    bool const is_mapping = bq::interop::kind(types) == bq::interop::node_kind::mapping;
+    bool const is_mapping = bq::annotation::kind(types) == bq::annotation::node_kind::mapping;
     for (auto const& [key, child] : expected.children()) {
         // JSON object members have no order, and `in.json` does not always keep the YAML order.
         auto const actual_child = is_mapping ? actual.children().find(key) : actual_entry++;
         auto const type_child =
-            is_mapping ? types.children().find(bq::interop::escaped(key)) : type_entry++;
+            is_mapping ? types.children().find(bq::annotation::escaped(key)) : type_entry++;
         if (actual_child == actual.children().end() || actual_child->first != key) {
             return path + ": no Key \"" + std::string(key) + '"';
         }
@@ -148,8 +149,8 @@ BOOST_AUTO_TEST_CASE(error_cases_fail_in_both_profiles) {
         ++checked;
         BOOST_TEST_CHECKPOINT(test.id);
         auto const text = contents(test.folder / "in.yaml");
-        BOOST_TEST(!read(text, bq::format::native).has_value(), test.id << " Native");
-        BOOST_TEST(!read(text, bq::format::interop).has_value(), test.id << " Interop");
+        BOOST_TEST(!read(text, bq::profile::native).has_value(), test.id << " Native");
+        BOOST_TEST(!read(text, bq::profile::interop).has_value(), test.id << " Interop");
     }
     BOOST_TEST(checked == 91u);
 }
@@ -167,8 +168,8 @@ BOOST_AUTO_TEST_CASE(valid_cases_read_in_both_profiles_or_are_unsupported) {
         ++checked;
         BOOST_TEST_CHECKPOINT(test.id);
         auto const text = contents(test.folder / "in.yaml");
-        auto const native = read(text, bq::format::native);
-        auto const interop = read(text, bq::format::interop);
+        auto const native = read(text, bq::profile::native);
+        auto const interop = read(text, bq::profile::interop);
         BOOST_TEST((native.has_value() || is_unsupported(native)), test.id << " Native");
         BOOST_TEST((interop.has_value() || is_unsupported(interop)), test.id << " Interop");
     }
@@ -186,14 +187,14 @@ BOOST_AUTO_TEST_CASE(single_document_cases_match_their_json) {
             continue;
         }
         auto const json = contents(test.folder / "in.json");
-        auto const actual = read(contents(test.folder / "in.yaml"), bq::format::native);
+        auto const actual = read(contents(test.folder / "in.yaml"), bq::profile::native);
         if (is_unsupported(actual) || is_blank(json)) {
             continue;
         }
         ++checked;
         BOOST_TEST_CHECKPOINT(test.id);
-        auto const expected = bq::json::read<bq::doc>(json, bq::format::native);
-        auto const types = bq::json::read<bq::doc>(json, bq::format::interop);
+        auto const expected = bq::json.read<bq::doc>(json, bq::profile::native);
+        auto const types = bq::json.read<bq::doc>(json, bq::profile::interop);
         if (!actual.has_value() || !expected.has_value() || !types.has_value()) {
             BOOST_TEST(actual.has_value(), test.id << " YAML");
             BOOST_TEST((expected.has_value() && types.has_value()), test.id << " in.json");

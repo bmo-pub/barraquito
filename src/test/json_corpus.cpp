@@ -1,5 +1,5 @@
 #include <bq/doc.hpp>
-#include <bq/format/json/read.hpp>
+#include <bq/format/json.hpp>
 
 #include "json_support.hpp"
 
@@ -24,7 +24,7 @@ namespace {
 // The parser and the Tree recurse once per level, so code that reads untrusted input must limit
 // depth (doc/tree.md). Without a limit, n_structure_open_array_object.json (50000 levels)
 // overflows the stack of an ASan debug build. The deepest case that must read has 500 levels.
-constexpr bq::json::read_options corpus_options{.max_depth = 1000};
+constexpr bq::format::json::read_options corpus_options{.max_depth = 1000};
 
 [[maybe_unused]] bool reads(std::filesystem::path const& file) {
     return bq::test::read<bq::doc>(contents(file), corpus_options).has_value();

@@ -8,7 +8,7 @@
 #include <ranges>
 #include <string_view>
 
-namespace bq::detail::ue_ini {
+namespace bq::format::ue_ini::detail {
 
 constexpr bool is_noncharacter_ffff(std::string_view text, std::size_t at) noexcept {
     return text.size() - at >= 3 && text[at] == '\xEF' && text[at + 1] == '\xBF' &&
@@ -86,7 +86,7 @@ constexpr char short_escape_letter(char unit) noexcept {
 template <class Sink>
 class emitter {
 public:
-    using errc = bq::ue_ini::write_errc;
+    using errc = bq::format::ue_ini::write_errc;
 
     explicit emitter(Sink& sink) noexcept : sink_(sink) {}
 
@@ -116,7 +116,7 @@ private:
                 return fail(errc::invalid_value, section);
             }
             for (auto const& [key, entry] : section.children()) {
-                auto const value = bq::detail::format::payload_text(entry.payload());
+                auto const value = bq::format::detail::payload_text(entry.payload());
                 if (!std::ranges::empty(entry.children())) {
                     return fail(errc::invalid_value, entry);
                 }
@@ -139,7 +139,7 @@ private:
             }
             for (auto const& [key, entry] : section.children()) {
                 if (!put(key) || !put("=") ||
-                    !put_value(bq::detail::format::payload_text(entry.payload())) || !put("\n")) {
+                    !put_value(bq::format::detail::payload_text(entry.payload())) || !put("\n")) {
                     return false;
                 }
             }
@@ -209,4 +209,4 @@ private:
     void const* failed_tree_ = nullptr;
 };
 
-} // namespace bq::detail::ue_ini
+} // namespace bq::format::ue_ini::detail

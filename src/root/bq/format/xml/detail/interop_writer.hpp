@@ -13,7 +13,7 @@
 #include <string_view>
 #include <unordered_set>
 
-namespace bq::detail::xml {
+namespace bq::format::xml::detail {
 
 // Keys and Payloads are XML syntax; each is checked and written verbatim.
 template <class Emitter>
@@ -21,7 +21,7 @@ class interop_writer {
 public:
     explicit interop_writer(Emitter& emitter) noexcept : emitter_(emitter) {}
 
-    template <format::document Tree>
+    template <format::detail::document Tree>
     bool write(Tree const& root) {
         if (!root.payload().empty()) {
             return fail(root);
@@ -30,8 +30,8 @@ public:
         bool doctype_seen = false;
         bool first = true;
         for (auto const& [key, child] : root.children()) {
-            if (!format::is_utf8(key)) {
-                return fail(child, bq::xml::write_errc::invalid_text);
+            if (!format::detail::is_utf8(key)) {
+                return fail(child, bq::format::xml::write_errc::invalid_text);
             }
             if (key == names::declaration) {
                 if (!first || !is_leaf(child)) {
@@ -52,8 +52,8 @@ public:
                     return false;
                 }
             } else if (key == names::text) {
-                if (is_leaf(child) && !format::is_utf8(payload_of(child))) {
-                    return fail(child, bq::xml::write_errc::invalid_text);
+                if (is_leaf(child) && !format::detail::is_utf8(payload_of(child))) {
+                    return fail(child, bq::format::xml::write_errc::invalid_text);
                 }
                 if (!is_leaf(child) || !is_whitespace_only(payload_of(child))) {
                     return fail(child);
@@ -78,13 +78,14 @@ public:
         return element_seen || fail(root);
     }
 
-    bq::xml::write_errc error() const noexcept { return error_; }
+    bq::format::xml::write_errc error() const noexcept { return error_; }
 
     void const* failed_tree() const noexcept { return failed_; }
 
 private:
     template <class Tree>
-    bool fail(Tree const& tree, bq::xml::write_errc code = bq::xml::write_errc::invalid_value) {
+    bool fail(Tree const& tree,
+              bq::format::xml::write_errc code = bq::format::xml::write_errc::invalid_value) {
         error_ = code;
         failed_ = &tree;
         return false;
@@ -120,7 +121,7 @@ private:
     bool check(Tree const& tree, raw_check result) {
         switch (result) {
         case raw_check::ill_formed:
-            return fail(tree, bq::xml::write_errc::invalid_text);
+            return fail(tree, bq::format::xml::write_errc::invalid_text);
         case raw_check::invalid:
             return fail(tree);
         default:
@@ -130,8 +131,8 @@ private:
 
     template <class Tree>
     bool check_name(std::string_view name, Tree const& tree) {
-        if (!format::is_utf8(name)) {
-            return fail(tree, bq::xml::write_errc::invalid_text);
+        if (!format::detail::is_utf8(name)) {
+            return fail(tree, bq::format::xml::write_errc::invalid_text);
         }
         return is_name(name) || fail(tree);
     }
@@ -244,8 +245,8 @@ private:
     }
 
     Emitter& emitter_;
-    bq::xml::write_errc error_ = bq::xml::write_errc::sink_full;
+    bq::format::xml::write_errc error_ = bq::format::xml::write_errc::sink_full;
     void const* failed_ = nullptr;
 };
 
-} // namespace bq::detail::xml
+} // namespace bq::format::xml::detail

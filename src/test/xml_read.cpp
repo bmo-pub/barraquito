@@ -1,5 +1,5 @@
 #include <bq/doc.hpp>
-#include <bq/format/xml/read.hpp>
+#include <bq/format/xml.hpp>
 #include <bq/make_tree.hpp>
 
 #include "support.hpp"
@@ -23,14 +23,14 @@ namespace {
 
 using namespace std::string_view_literals;
 
+using bq::format::xml::read_errc;
+using bq::test::documents;
 using bq::test::xml::chunk_size_scope;
-using bq::test::xml::documents;
 using bq::test::xml::fails_at;
 using bq::test::xml::reads_as;
 using bq::test::xml::round_trips;
-using bq::xml::read_errc;
 
-constexpr auto interop = bq::format::interop;
+constexpr auto interop = bq::profile::interop;
 
 using my_tree = bq::assoc_tree<
     std::string,
@@ -76,33 +76,33 @@ BOOST_AUTO_TEST_SUITE(xml_read)
 
 // Spec "Public API": input ranges.
 BOOST_AUTO_TEST_CASE(a_string_literal_reads) {
-    BOOST_TEST((bq::xml::read("<a/>").value() == bq::make_doc({{"a", ""}})));
+    BOOST_TEST((bq::xml.read("<a/>").value() == bq::make_doc({{"a", ""}})));
 }
 
 BOOST_AUTO_TEST_CASE(a_character_array_without_a_trailing_nul_loses_nothing) {
     char const text[] = {'<', 'a', '>', 'x', '<', '/', 'a', '>'};
-    BOOST_TEST((bq::xml::read(text).value() == bq::make_doc({{"a", "x"}})));
+    BOOST_TEST((bq::xml.read(text).value() == bq::make_doc({{"a", "x"}})));
 }
 
 BOOST_AUTO_TEST_CASE(other_contiguous_ranges_read) {
     std::string const text = "<a>x</a>";
     std::vector<char> const bytes(text.begin(), text.end());
     auto const expected = bq::make_doc({{"a", "x"}});
-    BOOST_TEST((bq::xml::read(text).value() == expected));
-    BOOST_TEST((bq::xml::read(std::span<char const>(bytes)).value() == expected));
-    BOOST_TEST((bq::xml::read(std::string_view(text)).value() == expected));
+    BOOST_TEST((bq::xml.read(text).value() == expected));
+    BOOST_TEST((bq::xml.read(std::span<char const>(bytes)).value() == expected));
+    BOOST_TEST((bq::xml.read(std::string_view(text)).value() == expected));
 }
 
 // Spec "Public API": UTF-16 holds zero bytes, so only a final '\0' is dropped.
 BOOST_AUTO_TEST_CASE(utf16_input_in_a_character_array_reads) {
     char const little_endian[] = "<\0a\0>\0x\0<\0/\0a\0>\0";
     char const big_endian[] = "\0<\0a\0>\0x\0<\0/\0a\0>";
-    BOOST_TEST((bq::xml::read(little_endian).value() == bq::make_doc({{"a", "x"}})));
-    BOOST_TEST((bq::xml::read(big_endian).value() == bq::make_doc({{"a", "x"}})));
+    BOOST_TEST((bq::xml.read(little_endian).value() == bq::make_doc({{"a", "x"}})));
+    BOOST_TEST((bq::xml.read(big_endian).value() == bq::make_doc({{"a", "x"}})));
 }
 
 BOOST_AUTO_TEST_CASE(the_tree_type_is_the_first_template_argument) {
-    auto const result = bq::xml::read<my_tree>("<a>x</a>"sv);
+    auto const result = bq::xml.read<my_tree>("<a>x</a>"sv);
     static_assert(std::same_as<decltype(result)::value_type, my_tree>);
     BOOST_TEST((result.value() == bq::make_tree<my_tree>({{"a", "x"}})));
 }
@@ -114,7 +114,7 @@ BOOST_AUTO_TEST_CASE(the_allocator_constructs_the_root_and_reaches_every_entry) 
     std::pmr::monotonic_buffer_resource arena(&counting);
     std::pmr::polymorphic_allocator<> const allocator(&arena);
     std::optional<bq::test::pmr_doc> result;
-    result = bq::xml::read<bq::test::pmr_doc>(text, {}, allocator).value();
+    result = bq::xml.read<bq::test::pmr_doc>(text, {}, allocator).value();
     BOOST_TEST(!counting.allocations.empty());
     BOOST_TEST(result->get_allocator().resource() == &arena);
     auto const& [key, element] = *result->children().begin();
@@ -134,7 +134,7 @@ BOOST_AUTO_TEST_CASE(an_allocator_exception_propagates) {
     auto const text = "<a>a payload too long for the inline buffer of the tree</a>"sv;
     bq::test::switchable_resource failing(true);
     std::pmr::polymorphic_allocator<> const allocator(&failing);
-    BOOST_CHECK_THROW((void)bq::xml::read<bq::test::pmr_doc>(text, {}, allocator), std::bad_alloc);
+    BOOST_CHECK_THROW((void)bq::xml.read<bq::test::pmr_doc>(text, {}, allocator), std::bad_alloc);
 }
 
 BOOST_AUTO_TEST_CASE(every_allocator_overload_reads) {
@@ -144,11 +144,11 @@ BOOST_AUTO_TEST_CASE(every_allocator_overload_reads) {
     auto const expected = bq::make_tree<pmr_doc>({{"a", "x"}});
     auto const text = "<a>x</a>"sv;
     for (auto const& result :
-         {bq::xml::read<pmr_doc>(text, allocator), bq::xml::read<pmr_doc>(text, {}, allocator),
-          bq::xml::read<pmr_doc>(text, bq::format::native, allocator),
-          bq::xml::read<pmr_doc>(text, bq::format::native, {}, allocator),
-          bq::xml::read<pmr_doc>(text, interop, allocator),
-          bq::xml::read<pmr_doc>(text, interop, {}, allocator)}) {
+         {bq::xml.read<pmr_doc>(text, allocator), bq::xml.read<pmr_doc>(text, {}, allocator),
+          bq::xml.read<pmr_doc>(text, bq::profile::native, allocator),
+          bq::xml.read<pmr_doc>(text, bq::profile::native, {}, allocator),
+          bq::xml.read<pmr_doc>(text, interop, allocator),
+          bq::xml.read<pmr_doc>(text, interop, {}, allocator)}) {
         BOOST_TEST_REQUIRE(result.has_value());
         BOOST_TEST((*result == expected));
         BOOST_TEST(result->get_allocator().resource() == &arena);
@@ -223,14 +223,14 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(utf16_big_endian_input_reads_as_utf8, Tree, docume
                         "<\000/\000d\000o\000c\000>";
     auto const expected = bq::make_tree<Tree>(
         {{"doc", {{bq::self, "some \xEF\xBC\xA1 text"}, {"@", {{"a", "123"}}}}}});
-    BOOST_TEST((bq::xml::read<Tree>(text).value() == expected));
+    BOOST_TEST((bq::xml.read<Tree>(text).value() == expected));
 }
 
 // Expat tests/basic_tests.c (MIT), test_utf16_le_epilog_newline.
 BOOST_AUTO_TEST_CASE_TEMPLATE(utf16_little_endian_input_with_a_byte_order_mark_reads, Tree,
                               documents) {
     char const text[] = "\xFF\xFE<\000e\000/\000>\000\r\000\n\000\r\000\n\000";
-    BOOST_TEST((bq::xml::read<Tree>(text).value() == bq::make_tree<Tree>({{"e", ""}})));
+    BOOST_TEST((bq::xml.read<Tree>(text).value() == bq::make_tree<Tree>({{"e", ""}})));
 }
 
 // Expat tests/basic_tests.c (MIT), test_latin1_umlauts.
@@ -282,7 +282,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(unknown_and_wrong_encodings_are_unsupported, Tree,
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(billion_laughs_is_rejected_by_the_amplification_guard, Tree,
                               documents) {
-    auto const result = bq::xml::read<Tree>(billion_laughs());
+    auto const result = bq::xml.read<Tree>(billion_laughs());
     BOOST_TEST_REQUIRE(!result.has_value());
     BOOST_TEST((result.error().code == read_errc::entity_limit));
 }
@@ -298,14 +298,15 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(other_expat_errors_are_syntax, Tree, documents) {
 BOOST_AUTO_TEST_CASE_TEMPLATE(max_depth_counts_nested_elements, Tree, documents) {
     for (auto const profile_is_native : {true, false}) {
         BOOST_TEST_CONTEXT(profile_is_native) {
-            auto const read = [&](std::string_view text, bq::xml::read_options options) {
-                return profile_is_native ? bq::xml::read<Tree>(text, options)
-                                         : bq::xml::read<Tree>(text, interop, options);
+            auto const read = [&](std::string_view text, bq::format::xml::read_options options) {
+                return profile_is_native ? bq::xml.read<Tree>(text, options)
+                                         : bq::xml.read<Tree>(text, interop, options);
             };
             BOOST_TEST((read(nested(3), {.max_depth = 3}).value() == nested_tree<Tree>(3)));
             auto const failed = read(nested(4), {.max_depth = 3});
             BOOST_TEST_REQUIRE(!failed.has_value());
-            BOOST_TEST((failed.error() == bq::xml::read_error{{read_errc::depth_limit, 9}, 1, 10}));
+            BOOST_TEST((failed.error() ==
+                        bq::format::xml::read_error{{read_errc::depth_limit, 9}, 1, 10}));
         }
     }
 }
@@ -315,9 +316,9 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(max_entries_counts_elements_attributes_and_pieces,
     auto const text = "<a x='1' y='2'>t<b/>u</a>"sv;
     for (auto const profile_is_native : {true, false}) {
         BOOST_TEST_CONTEXT(profile_is_native) {
-            auto const read = [&](bq::xml::read_options options) {
-                return profile_is_native ? bq::xml::read<Tree>(text, options)
-                                         : bq::xml::read<Tree>(text, interop, options);
+            auto const read = [&](bq::format::xml::read_options options) {
+                return profile_is_native ? bq::xml.read<Tree>(text, options)
+                                         : bq::xml.read<Tree>(text, interop, options);
             };
             BOOST_TEST(read({.max_entries = 8}).has_value());
             for (auto const& [limit, offset] :
@@ -326,8 +327,8 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(max_entries_counts_elements_attributes_and_pieces,
                     auto const failed = read({.max_entries = limit});
                     BOOST_TEST_REQUIRE(!failed.has_value());
                     BOOST_TEST(
-                        (failed.error() ==
-                         bq::xml::read_error{{read_errc::entry_limit, offset}, 1, offset + 1}));
+                        (failed.error() == bq::format::xml::read_error{
+                                               {read_errc::entry_limit, offset}, 1, offset + 1}));
                 }
             }
         }
@@ -466,15 +467,15 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(markers_count_no_entries, Tree, documents) {
     auto const text =
         "<bq:root xmlns:bq='urn:barraquito'><a><bq:payload bq:enc='b64'>/w==</bq:payload>"
         "<bq:key bq:name='k'/></a></bq:root>"sv;
-    BOOST_TEST(bq::xml::read<Tree>(text, {.max_entries = 3}).has_value());
-    BOOST_TEST(!bq::xml::read<Tree>(text, {.max_entries = 2}).has_value());
+    BOOST_TEST(bq::xml.read<Tree>(text, {.max_entries = 3}).has_value());
+    BOOST_TEST(!bq::xml.read<Tree>(text, {.max_entries = 2}).has_value());
 }
 
 // Spec "Public API": chunks; the result does not depend on where chunks end.
 BOOST_AUTO_TEST_CASE_TEMPLATE(chunked_feeding_gives_the_same_document, Tree, documents) {
     auto const text = "<r a='&lt;v&#x41;'>t&amp;\xC3\xA9<![CDATA[<c>]]>\xE2\x82\xAC"
                       "<s>\xF0\x9F\x98\x80 &#233;</s>end</r>"sv;
-    auto const expected = bq::xml::read<Tree>(text).value();
+    auto const expected = bq::xml.read<Tree>(text).value();
     BOOST_TEST((expected == bq::make_tree<Tree>({{"r",
                                                   {{"@", {{"a", "<vA"}}},
                                                    {bq::append("#"sv), "t&\xC3\xA9<c>\xE2\x82\xAC"},
@@ -483,7 +484,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(chunked_feeding_gives_the_same_document, Tree, doc
     for (std::size_t const size : {1, 2, 7}) {
         BOOST_TEST_CONTEXT(size) {
             chunk_size_scope const scope(size);
-            BOOST_TEST((bq::xml::read<Tree>(text).value() == expected));
+            BOOST_TEST((bq::xml.read<Tree>(text).value() == expected));
         }
     }
 }

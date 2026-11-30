@@ -7,7 +7,7 @@
 #include <cstddef>
 #include <string_view>
 
-namespace bq::detail::yaml {
+namespace bq::format::yaml::detail {
 
 namespace core_schema {
 
@@ -101,4 +101,4 @@ constexpr std::string_view core_type(std::string_view token) noexcept {
     return {};
 }
 
-} // namespace bq::detail::yaml
+} // namespace bq::format::yaml::detail

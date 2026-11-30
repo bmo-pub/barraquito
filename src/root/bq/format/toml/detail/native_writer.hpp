@@ -15,24 +15,24 @@
 #include <string_view>
 #include <vector>
 
-namespace bq::detail::toml {
+namespace bq::format::toml::detail {
 
 template <class Emitter>
 class native_writer {
 public:
     explicit native_writer(Emitter& emitter) : emitter_(emitter) {}
 
-    template <format::document Tree>
+    template <format::detail::document Tree>
     bool write(Tree const& root) {
-        auto const elements = format::native::native_form(root);
+        auto const elements = format::detail::native::native_form(root);
         std::vector<member<Tree>> members;
-        if (elements.kind == format::native::form::payload) {
+        if (elements.kind == format::detail::native::form::payload) {
             if (!root.payload().empty()) {
-                members.push_back(text_member<Tree>(format::markers::payload,
-                                                    format::payload_text(root.payload())));
+                members.push_back(text_member<Tree>(format::detail::markers::payload,
+                                                    format::detail::payload_text(root.payload())));
             }
-        } else if (elements.kind == format::native::form::sequence) {
-            members.push_back({format::markers::items, member_kind::items, {}, &root});
+        } else if (elements.kind == format::detail::native::form::sequence) {
+            members.push_back({format::detail::markers::items, member_kind::items, {}, &root});
         } else {
             members = members_of(root, elements);
         }
@@ -61,16 +61,17 @@ private:
 
     template <class Tree>
     static bool is_table_form(Tree const& tree) {
-        auto const kind = format::native::native_form(tree).kind;
-        return kind != format::native::form::payload && kind != format::native::form::sequence;
+        auto const kind = format::detail::native::native_form(tree).kind;
+        return kind != format::detail::native::form::payload &&
+               kind != format::detail::native::form::sequence;
     }
 
     template <class Tree>
     static bool is_table_array(member<Tree> const& item) {
-        bool const sequence =
-            item.kind == member_kind::items ||
-            (item.kind == member_kind::child &&
-             format::native::native_form(*item.tree).kind == format::native::form::sequence);
+        bool const sequence = item.kind == member_kind::items ||
+                              (item.kind == member_kind::child &&
+                               format::detail::native::native_form(*item.tree).kind ==
+                                   format::detail::native::form::sequence);
         return sequence && std::ranges::all_of(item.tree->children(), [](auto const& element) {
                    return is_table_form(element.second);
                });
@@ -84,17 +85,20 @@ private:
 
     template <class Tree>
     static std::size_t section_run_start(std::vector<member<Tree>> const& members) {
-        return toml::section_run_start(members, [](auto const& item) { return is_section(item); });
+        return detail::section_run_start(members,
+                                         [](auto const& item) { return is_section(item); });
     }
 
     template <class Tree>
     static std::optional<std::size_t> element_size(Tree const& element) {
-        if (format::native::native_form(element).kind != format::native::form::payload) {
+        if (format::detail::native::native_form(element).kind !=
+            format::detail::native::form::payload) {
             return std::nullopt;
         }
-        auto const payload = format::payload_text(element.payload());
-        if (format::native::payload_decision(payload, format::is_text, max_text_size) ==
-                format::native::payload_kind::bytes ||
+        auto const payload = format::detail::payload_text(element.payload());
+        if (format::detail::native::payload_decision(payload, format::detail::is_text,
+                                                     max_text_size) ==
+                format::detail::native::payload_kind::bytes ||
             payload.contains('\n')) {
             return std::nullopt;
         }
@@ -102,22 +106,22 @@ private:
     }
 
     template <class Tree>
-    static std::vector<member<Tree>> members_of(Tree const& tree,
-                                                format::native::form_elements const& elements) {
+    static std::vector<member<Tree>>
+    members_of(Tree const& tree, format::detail::native::form_elements const& elements) {
         std::vector<member<Tree>> members;
         if (elements.payload_member) {
-            members.push_back(
-                text_member<Tree>(format::markers::payload, format::payload_text(tree.payload())));
+            members.push_back(text_member<Tree>(format::detail::markers::payload,
+                                                format::detail::payload_text(tree.payload())));
         }
         switch (elements.kind) {
-        case format::native::form::items:
+        case format::detail::native::form::items:
             if (elements.key_member) {
-                members.push_back(text_member<Tree>(format::markers::key, elements.key));
+                members.push_back(text_member<Tree>(format::detail::markers::key, elements.key));
             }
-            members.push_back({format::markers::items, member_kind::items, {}, &tree});
+            members.push_back({format::detail::markers::items, member_kind::items, {}, &tree});
             break;
-        case format::native::form::pairs:
-            members.push_back({format::markers::pairs, member_kind::pairs, {}, &tree});
+        case format::detail::native::form::pairs:
+            members.push_back({format::detail::markers::pairs, member_kind::pairs, {}, &tree});
             break;
         default:
             for (auto const& [key, child] : tree.children()) {
@@ -130,7 +134,7 @@ private:
 
     template <class Tree>
     static std::vector<member<Tree>> members_of(Tree const& tree) {
-        return members_of(tree, format::native::native_form(tree));
+        return members_of(tree, format::detail::native::native_form(tree));
     }
 
     template <class Tree>
@@ -188,13 +192,13 @@ private:
     }
 
     bool key(std::string_view key) {
-        switch (format::native::spell_key(key, format::is_text)) {
-        case format::native::key_spelling::binary:
+        switch (format::detail::native::spell_key(key, format::detail::is_text)) {
+        case format::detail::native::key_spelling::binary:
             return emitter_.binary_name(std::as_bytes(std::span(key)));
-        case format::native::key_spelling::escaped:
-            escaped_key_.assign(1, format::markers::prefix).append(key);
+        case format::detail::native::key_spelling::escaped:
+            escaped_key_.assign(1, format::detail::markers::prefix).append(key);
             return emitter_.name(escaped_key_);
-        case format::native::key_spelling::text:
+        case format::detail::native::key_spelling::text:
             break;
         }
         return emitter_.name(key);
@@ -225,11 +229,11 @@ private:
 
     template <class Tree>
     bool tree_value(Tree const& tree, std::size_t prefix_size) {
-        auto const elements = format::native::native_form(tree);
+        auto const elements = format::detail::native::native_form(tree);
         switch (elements.kind) {
-        case format::native::form::payload:
-            return payload_value(format::payload_text(tree.payload()));
-        case format::native::form::sequence:
+        case format::detail::native::form::payload:
+            return payload_value(format::detail::payload_text(tree.payload()));
+        case format::detail::native::form::sequence:
             return sequence(tree, prefix_size);
         default:
             break;
@@ -256,12 +260,13 @@ private:
     }
 
     bool payload_value(std::string_view payload) {
-        switch (format::native::payload_decision(payload, format::is_text, max_text_size)) {
-        case format::native::payload_kind::empty:
+        switch (format::detail::native::payload_decision(payload, format::detail::is_text,
+                                                         max_text_size)) {
+        case format::detail::native::payload_kind::empty:
             return emitter_.put(R"("")");
-        case format::native::payload_kind::bytes:
+        case format::detail::native::payload_kind::bytes:
             return emitter_.binary(std::as_bytes(std::span(payload)));
-        case format::native::payload_kind::text:
+        case format::detail::native::payload_kind::text:
             break;
         }
         return emitter_.string(payload);
@@ -271,4 +276,4 @@ private:
     std::string escaped_key_;
 };
 
-} // namespace bq::detail::toml
+} // namespace bq::format::toml::detail

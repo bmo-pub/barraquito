@@ -6,7 +6,7 @@
 #include <cstdint>
 #include <string_view>
 
-namespace bq::detail::format::binary {
+namespace bq::format::detail::binary {
 
 enum class container_style { counted, end_marked };
 
@@ -116,4 +116,4 @@ private:
     bool too_large_ = false;
 };
 
-} // namespace bq::detail::format::binary
+} // namespace bq::format::detail::binary

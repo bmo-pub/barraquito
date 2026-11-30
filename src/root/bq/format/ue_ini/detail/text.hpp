@@ -6,7 +6,7 @@
 #include <string>
 #include <string_view>
 
-namespace bq::detail::ue_ini {
+namespace bq::format::ue_ini::detail {
 
 constexpr bool is_ascii_space(char c) noexcept {
     return c == ' ' || c == '\t' || c == '\n' || c == '\v' || c == '\f' || c == '\r';
@@ -141,7 +141,7 @@ constexpr bool is_wtf8(std::string_view text) noexcept {
             at += 3;
             continue;
         }
-        auto const size = bq::detail::format::utf8_sequence_size(text, at);
+        auto const size = bq::format::detail::utf8_sequence_size(text, at);
         if (size == 0) {
             return false;
         }
@@ -150,4 +150,4 @@ constexpr bool is_wtf8(std::string_view text) noexcept {
     return true;
 }
 
-} // namespace bq::detail::ue_ini
+} // namespace bq::format::ue_ini::detail

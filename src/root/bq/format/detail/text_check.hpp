@@ -6,7 +6,7 @@
 #include <optional>
 #include <string_view>
 
-namespace bq::detail::format {
+namespace bq::format::detail {
 
 inline constexpr std::string_view utf8_byte_order_mark = "\xEF\xBB\xBF";
 
@@ -97,4 +97,4 @@ inline bool is_utf8(std::string_view text) noexcept {
     return !first_invalid_utf8(text);
 }
 
-} // namespace bq::detail::format
+} // namespace bq::format::detail

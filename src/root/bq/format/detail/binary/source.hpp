@@ -11,11 +11,11 @@
 #include <string_view>
 #include <utility>
 
-namespace bq::detail::format::binary {
+namespace bq::format::detail::binary {
 
 class contiguous_source {
 public:
-    template <byte_element T>
+    template <bq::detail::byte_element T>
     contiguous_source(T const* first, std::size_t size) noexcept
         : first_(reinterpret_cast<unsigned char const*>(first)), at_(first_), end_(first_ + size) {}
 
@@ -125,4 +125,4 @@ bool count_fits(Source const& source, std::uint64_t count, std::size_t item_size
     return !remaining || count <= *remaining / item_size;
 }
 
-} // namespace bq::detail::format::binary
+} // namespace bq::format::detail::binary

@@ -15,7 +15,7 @@
 #include <utility>
 #include <vector>
 
-namespace bq::detail::xml {
+namespace bq::format::xml::detail {
 
 // ADR 0034.
 inline constexpr std::size_t max_text_payload = 16384;
@@ -100,14 +100,14 @@ class native_writer {
 public:
     explicit native_writer(Emitter& emitter) noexcept : emitter_(emitter) {}
 
-    template <format::document Tree>
+    template <format::detail::document Tree>
     bool write(Tree const& root) {
         marker_probe probe;
         declares_markers_ = !native_writer<marker_probe>(probe).write_root(root);
         return write_root(root);
     }
 
-    template <format::document Tree>
+    template <format::detail::document Tree>
     bool write_root(Tree const& root) {
         if (root.payload().empty() && std::ranges::distance(root.children()) == 1) {
             auto const& [key, child] = *std::ranges::begin(root.children());
@@ -118,7 +118,9 @@ public:
         return element({names::root}, root, 0, emitter_.indents());
     }
 
-    bq::xml::write_errc error() const noexcept { return bq::xml::write_errc::sink_full; }
+    bq::format::xml::write_errc error() const noexcept {
+        return bq::format::xml::write_errc::sink_full;
+    }
 
     static void const* failed_tree() noexcept { return nullptr; }
 
@@ -228,4 +230,4 @@ private:
     bool declares_markers_ = false;
 };
 
-} // namespace bq::detail::xml
+} // namespace bq::format::xml::detail

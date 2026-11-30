@@ -5,7 +5,7 @@
 #include <string_view>
 
 // ADR 0017, 0029, 0030.
-namespace bq::detail::yaml::names {
+namespace bq::format::yaml::detail::names {
 
 inline constexpr std::string_view merge_key = "$bq:<<";
 
@@ -38,4 +38,4 @@ constexpr bool is_own_name(std::string_view name) noexcept {
     return name.starts_with('!') || name == types::bytes || is_repository_name(name);
 }
 
-} // namespace bq::detail::yaml::names
+} // namespace bq::format::yaml::detail::names

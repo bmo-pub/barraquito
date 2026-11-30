@@ -7,7 +7,7 @@
 #include <string>
 #include <string_view>
 
-namespace bq::detail::ue_ini {
+namespace bq::format::ue_ini::detail {
 
 enum class encoding { utf8, utf16le, utf16be };
 
@@ -75,7 +75,7 @@ public:
         } else if (input.size() >= 2 && input.size() % 2 == 0 && starts_with(0xFE, 0xFF)) {
             encoding_ = encoding::utf16be;
             start_ = 2;
-        } else if (input.starts_with(bq::detail::format::utf8_byte_order_mark)) {
+        } else if (input.starts_with(bq::format::detail::utf8_byte_order_mark)) {
             start_ = 3;
         }
     }
@@ -189,4 +189,4 @@ private:
     bool converted_ = false;
 };
 
-} // namespace bq::detail::ue_ini
+} // namespace bq::format::ue_ini::detail

@@ -11,7 +11,7 @@
 #include <string_view>
 #include <vector>
 
-namespace bq::detail::xml {
+namespace bq::format::xml::detail {
 
 template <class Tree>
 struct element_frame {
@@ -73,18 +73,18 @@ public:
         frames_.push_back({&root});
     }
 
-    bq::xml::read_errc failure() const noexcept { return failure_; }
+    bq::format::xml::read_errc failure() const noexcept { return failure_; }
 
-    bool fail(bq::xml::read_errc code) noexcept {
+    bool fail(bq::format::xml::read_errc code) noexcept {
         failure_ = code;
         return false;
     }
 
     bool count(std::size_t entries = 1) {
-        return entries_.count(entries) || fail(bq::xml::read_errc::entry_limit);
+        return entries_.count(entries) || fail(bq::format::xml::read_errc::entry_limit);
     }
 
-    bool enter() { return depth_.enter() || fail(bq::xml::read_errc::depth_limit); }
+    bool enter() { return depth_.enter() || fail(bq::format::xml::read_errc::depth_limit); }
 
     void append_text(std::string_view text) { text_.append(text); }
 
@@ -104,11 +104,11 @@ public:
     }
 
 private:
-    format::depth_limit depth_;
-    format::entry_limit entries_;
+    format::detail::depth_limit depth_;
+    format::detail::entry_limit entries_;
     std::vector<element_frame<Tree>> frames_;
     std::string text_;
-    bq::xml::read_errc failure_ = bq::xml::read_errc::syntax;
+    bq::format::xml::read_errc failure_ = bq::format::xml::read_errc::syntax;
 };
 
-} // namespace bq::detail::xml
+} // namespace bq::format::xml::detail

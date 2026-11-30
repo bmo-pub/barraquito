@@ -20,7 +20,7 @@
 static_assert(XML_MAJOR_VERSION == 2 && XML_MINOR_VERSION == 11,
               "bq::xml needs the vendored Expat 2.11 (dep/expat), not a system expat.h");
 
-namespace bq::detail::xml {
+namespace bq::format::xml::detail {
 
 // Test hook: the reader feeds the input in chunks of at most this many bytes.
 inline std::size_t chunk_size = INT_MAX;
@@ -44,7 +44,7 @@ template <class H>
 concept expat_handler = requires(H& handler, char const* text, char const** attributes) {
     { handler.start_element(text, attributes) } -> std::same_as<bool>;
     { handler.end_element(text) } -> std::same_as<bool>;
-    { handler.failure() } -> std::same_as<bq::xml::read_errc>;
+    { handler.failure() } -> std::same_as<bq::format::xml::read_errc>;
 } && (requires(H& handler, std::string_view text) {
     { handler.character_data(text) } -> std::same_as<bool>;
 } || requires(H& handler, std::string_view text) {
@@ -62,7 +62,7 @@ class expat_reader {
 public:
     expat_reader(std::string_view input, Handler& handler) : input_(input), handler_(handler) {}
 
-    std::optional<bq::xml::read_error> parse() {
+    std::optional<bq::format::xml::read_error> parse() {
         std::unique_ptr<XML_ParserStruct, decltype(&XML_ParserFree)> owner(
             XML_ParserCreate(nullptr), &XML_ParserFree);
         if (!owner) {
@@ -118,7 +118,7 @@ private:
         }
     }
 
-    std::optional<bq::xml::read_error> end_document() {
+    std::optional<bq::format::xml::read_error> end_document() {
         if constexpr (requires { handler_.end_document(); }) {
             if (!handler_.end_document()) {
                 return at(handler_.failure(), current_position(parser_));
@@ -127,8 +127,8 @@ private:
         return std::nullopt;
     }
 
-    bq::xml::read_error error(XML_Error code) const {
-        using bq::xml::read_errc;
+    bq::format::xml::read_error error(XML_Error code) const {
+        using bq::format::xml::read_errc;
         if (code == XML_ERROR_NO_MEMORY) {
             throw std::bad_alloc();
         }
@@ -139,8 +139,8 @@ private:
         return at(errc_of(code, where.offset), where);
     }
 
-    bq::xml::read_errc errc_of(XML_Error code, std::size_t offset) const noexcept {
-        using bq::xml::read_errc;
+    bq::format::xml::read_errc errc_of(XML_Error code, std::size_t offset) const noexcept {
+        using bq::format::xml::read_errc;
         switch (code) {
         case XML_ERROR_INVALID_TOKEN:
         case XML_ERROR_PARTIAL_CHAR:
@@ -165,10 +165,11 @@ private:
     bool is_utf8_input() const noexcept { return declares_utf8_ && !starts_as_utf16(input_); }
 
     bool starts_utf8_sequence(std::size_t offset) const noexcept {
-        return offset < input_.size() && format::utf8_sequence_size(input_, offset) != 0;
+        return offset < input_.size() && format::detail::utf8_sequence_size(input_, offset) != 0;
     }
 
-    static bq::xml::read_error at(bq::xml::read_errc code, position where) noexcept {
+    static bq::format::xml::read_error at(bq::format::xml::read_errc code,
+                                          position where) noexcept {
         return {{code, where.offset}, where.line, where.column};
     }
 
@@ -260,8 +261,8 @@ private:
 };
 
 template <expat_handler Handler>
-std::optional<bq::xml::read_error> parse(std::string_view input, Handler& handler) {
+std::optional<bq::format::xml::read_error> parse(std::string_view input, Handler& handler) {
     return expat_reader<Handler>(input, handler).parse();
 }
 
-} // namespace bq::detail::xml
+} // namespace bq::format::xml::detail

@@ -6,7 +6,7 @@
 #include <string_view>
 
 // ADR 0022, 0030.
-namespace bq::detail::toml::names {
+namespace bq::format::toml::detail::names {
 
 namespace types {
 inline constexpr std::string_view integer = "int";
@@ -50,4 +50,4 @@ constexpr bool is_typed_name(std::string_view name) noexcept {
            name == types::date_time || name == types::date || name == types::time;
 }
 
-} // namespace bq::detail::toml::names
+} // namespace bq::format::toml::detail::names
