@@ -7,6 +7,7 @@
 #include <bq/format/yaml/detail/anchor_scope.hpp>
 #include <bq/format/yaml/detail/anchors.hpp>
 #include <bq/format/yaml/detail/names.hpp>
+#include <bq/format/yaml/error.hpp>
 #include <bq/format/yaml/interop.hpp>
 #include <bq/ordered_multimap.hpp>
 
@@ -19,6 +20,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -31,20 +33,11 @@ struct dereference_options {
     std::size_t max_entries = 0;
 };
 
-enum class dereference_errc {
-    unknown_anchor,
-    recursive_alias,
-    unsupported_key,
-    invalid_merge,
-    depth_limit,
-    entry_limit
-};
-
 // `tree` holds a copy of the failing Entry as its one Child: the alias or `$bq:<<` Entry that
 // failed, or the Entry at which a limit failed. A failure at the root has an empty Key.
 template <class Tree>
 struct dereference_error {
-    dereference_errc errc;
+    std::error_code code;
     Tree tree;
 
     friend bool operator==(dereference_error const&, dereference_error const&) = default;
@@ -113,7 +106,7 @@ private:
     [[noreturn]] void fail(errc code, std::string_view key, Tree const& node) const {
         auto entry = using_allocator_of(like_);
         entry.children().emplace_back(key).second = node;
-        throw failure<Tree>{{code, std::move(entry)}};
+        throw failure<Tree>{{make_error_code(code), std::move(entry)}};
     }
 
     void count(std::size_t entries, std::string_view key, Tree const& node) {

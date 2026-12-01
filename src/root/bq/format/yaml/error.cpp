@@ -9,3 +9,8 @@ std::error_category const& bq::format::yaml::category(write_errc) noexcept {
     static format::detail::error_category<write_errc> const instance("bq.yaml.write");
     return instance;
 }
+
+std::error_category const& bq::format::yaml::category(dereference_errc) noexcept {
+    static format::detail::error_category<dereference_errc> const instance("bq.yaml.dereference");
+    return instance;
+}

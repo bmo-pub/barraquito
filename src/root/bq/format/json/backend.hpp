@@ -1,6 +1,5 @@
 #pragma once
 
-#include <bq/detail/sink.hpp>
 #include <bq/format/frontend.hpp>
 #include <bq/format/json/detail/emitter.hpp>
 #include <bq/format/json/detail/interop_builder.hpp>
@@ -12,6 +11,7 @@
 #include <bq/format/json/options.hpp>
 #include <bq/format/profile.hpp>
 
+#include <array>
 #include <concepts>
 #include <expected>
 #include <ranges>
@@ -49,8 +49,7 @@ auto read(I it, S end, read_options const& options, Tree root) -> std::expected<
 
 struct char_input {
     template <class I>
-    static constexpr bool accepts =
-        std::ranges::input_range<I> && std::same_as<std::ranges::range_value_t<I>, char>;
+    static constexpr bool accepts = format::detail::char_range<I>;
     static constexpr bool is_text = true;
 };
 
@@ -59,6 +58,8 @@ struct char_input {
 namespace bq::format::json {
 
 struct backend {
+    static constexpr std::string_view name = "json";
+    static constexpr std::array<std::string_view, 1> extensions{"json"};
     using read_options = json::read_options;
     using write_options = json::write_options;
     using read_error = json::read_error;
@@ -81,25 +82,23 @@ struct backend {
         }
     }
 
-    template <class Profile, class Tree, class R>
-    static auto write(Tree const& tree, R&& out, write_options const& options)
-        -> std::expected<std::ranges::borrowed_iterator_t<R>, write_error> {
-        auto sink = bq::detail::make_sink(std::ranges::begin(out), std::ranges::end(out));
+    template <class Profile, class Tree, class Sink>
+    static auto write(Tree const& tree, Sink& sink, write_options const& options)
+        -> std::expected<void, write_error> {
         if constexpr (std::same_as<Profile, profile::native_t>) {
             detail::emitter emitter(sink, options.indent);
             if (!detail::native_writer(emitter).write(tree)) {
                 return std::unexpected(write_error{{write_errc::sink_full, sink.written()}});
             }
         } else {
-            detail::emitter<decltype(sink), detail::string_escapes::wtf8> emitter(sink,
-                                                                                  options.indent);
+            detail::emitter<Sink, detail::string_escapes::wtf8> emitter(sink, options.indent);
             detail::interop_writer writer(emitter);
             if (!writer.write(tree)) {
                 return std::unexpected(
                     write_error{{writer.error(), sink.written()}, writer.failed_tree()});
             }
         }
-        return std::move(sink).finish();
+        return {};
     }
 };
 

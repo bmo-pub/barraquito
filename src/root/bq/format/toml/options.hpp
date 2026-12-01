@@ -1,12 +1,14 @@
 #pragma once
 
+#include <bq/format/detail/limits.hpp>
+
 #include <cstddef>
 
 namespace bq::format::toml {
 
 struct read_options {
-    std::size_t max_depth = 0;
-    std::size_t max_entries = 0;
+    std::size_t max_depth = bq::format::detail::configuration_tier.max_depth;
+    std::size_t max_entries = bq::format::detail::configuration_tier.max_entries;
 };
 
 // ADR 0021: the layout is fixed.

@@ -9,6 +9,7 @@
 #include <iterator>
 #include <ranges>
 #include <span>
+#include <streambuf>
 #include <utility>
 
 namespace bq::detail {
@@ -204,6 +205,92 @@ private:
     std::array<char, sink_buffer_characters> buffer_;
     std::size_t used_ = 0;
     std::size_t written_ = 0;
+};
+
+// ADR 0049: a short `sputn` fails this and every later put; `written()` is then what the
+// streambuf took.
+class streambuf_sink {
+public:
+    explicit streambuf_sink(std::streambuf& out) noexcept : out_(out) {}
+
+    streambuf_sink(streambuf_sink const&) = delete;
+    streambuf_sink& operator=(streambuf_sink const&) = delete;
+
+    bool put(char c) {
+        if (used_ == buffer_.size() && !flush()) {
+            return false;
+        }
+        buffer_[used_++] = c;
+        return true;
+    }
+
+    template <class I, class Last>
+    bool put_run(I first, Last last) {
+        if constexpr (std::sized_sentinel_for<Last, I>) {
+            auto remaining = static_cast<std::size_t>(last - first);
+            while (remaining != 0) {
+                if (used_ == buffer_.size() && !flush()) {
+                    return false;
+                }
+                auto const count = std::min(remaining, buffer_.size() - used_);
+                first = std::ranges::copy_n(std::move(first), static_cast<std::ptrdiff_t>(count),
+                                            buffer_.begin() + used_)
+                            .in;
+                used_ += count;
+                remaining -= count;
+            }
+        } else {
+            for (; first != last; ++first) {
+                if (!put(*first)) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    template <base_alphabet A>
+    bool put_base_encoded(std::span<std::byte const> data) {
+        constexpr auto group_characters = static_cast<std::size_t>(A.group_characters());
+        constexpr auto group_bytes = static_cast<std::size_t>(A.group_bytes());
+        while (!data.empty()) {
+            if (buffer_.size() - used_ < group_characters && !flush()) {
+                return false;
+            }
+            auto const tail = std::span(buffer_).subspan(used_);
+            auto const chunk =
+                data.first(std::min(data.size(), tail.size() / group_characters * group_bytes));
+            auto const end = base_encode<A>(chunk, tail);
+            used_ += static_cast<std::size_t>(*end - tail.begin());
+            data = data.subspan(chunk.size());
+        }
+        return true;
+    }
+
+    std::size_t written() const noexcept { return flushed_ + used_; }
+
+    bool failed() const noexcept { return failed_; }
+
+    bool finish() { return flush(); }
+
+private:
+    bool flush() {
+        if (failed_) {
+            return false;
+        }
+        auto const taken = out_.sputn(buffer_.data(), static_cast<std::streamsize>(used_));
+        auto const whole = taken == static_cast<std::streamsize>(used_);
+        flushed_ += whole ? used_ : static_cast<std::size_t>(std::max<std::streamsize>(taken, 0));
+        used_ = 0;
+        failed_ = !whole;
+        return whole;
+    }
+
+    std::streambuf& out_;
+    std::array<char, sink_buffer_characters> buffer_;
+    std::size_t used_ = 0;
+    std::size_t flushed_ = 0;
+    bool failed_ = false;
 };
 
 template <class O, class S>

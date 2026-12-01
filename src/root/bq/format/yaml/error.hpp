@@ -21,6 +21,15 @@ enum class read_errc {
 
 enum class write_errc { sink_full = 1, invalid_value };
 
+enum class dereference_errc {
+    unknown_anchor = 1,
+    recursive_alias,
+    unsupported_key,
+    invalid_merge,
+    depth_limit,
+    entry_limit
+};
+
 constexpr error_info describe(read_errc code) noexcept {
     switch (code) {
     case read_errc::syntax:
@@ -57,8 +66,27 @@ constexpr error_info describe(write_errc code) noexcept {
     return {};
 }
 
+constexpr error_info describe(dereference_errc code) noexcept {
+    switch (code) {
+    case dereference_errc::unknown_anchor:
+        return {"alias to an unknown anchor", errc::invalid_value};
+    case dereference_errc::recursive_alias:
+        return {"alias inside its own anchor", errc::invalid_value};
+    case dereference_errc::unsupported_key:
+        return {"merged key is not a scalar", errc::unsupported};
+    case dereference_errc::invalid_merge:
+        return {"invalid merge value", errc::invalid_value};
+    case dereference_errc::depth_limit:
+        return {"max_depth exceeded", errc::depth_limit};
+    case dereference_errc::entry_limit:
+        return {"max_entries exceeded", errc::entry_limit};
+    }
+    return {};
+}
+
 std::error_category const& category(read_errc) noexcept;
 std::error_category const& category(write_errc) noexcept;
+std::error_category const& category(dereference_errc) noexcept;
 
 using bq::format::make_error_code;
 

@@ -35,10 +35,11 @@ struct malformed {
 };
 
 template <class Tree>
-void check_failures(std::initializer_list<malformed> cases) {
+void check_failures(std::initializer_list<malformed> cases,
+                    bq::format::ubjson::read_options options = {}) {
     for (auto const& [input, expected, offset] : cases) {
         BOOST_TEST_INFO("input " << input);
-        BOOST_TEST(fails_at<Tree>(ub(input), expected, offset));
+        BOOST_TEST(fails_at<Tree>(ub(input), expected, offset, options));
     }
 }
 
@@ -336,14 +337,17 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(truncation_inside_a_value_is_an_unexpected_end, Tr
 
 // Spec "Well-formedness and limits": a size beyond the sized input fails at once.
 BOOST_AUTO_TEST_CASE_TEMPLATE(a_size_beyond_the_input_fails_at_once, Tree, documents) {
-    check_failures<Tree>({
-        {"[#L<00 00 01 00 00 00 00 00>", errc::unexpected_end, 11},
-        {"SL<00 00 01 00 00 00 00 00>a", errc::unexpected_end, 11},
-        {"{#L<00 00 01 00 00 00 00 00>", errc::unexpected_end, 11},
-        // A typed object whose count is larger than the input.
-        {"{$i#i<05>i<01>a<01>", errc::unexpected_end, 10},
-        {"[$D#i<02><00 00 00 00 00 00 00 00>", errc::unexpected_end, 14},
-    });
+    check_failures<Tree>(
+        {
+            {"[#L<00 00 01 00 00 00 00 00>", errc::unexpected_end, 11},
+            {"SL<00 00 01 00 00 00 00 00>a", errc::unexpected_end, 11},
+            {"{#L<00 00 01 00 00 00 00 00>", errc::unexpected_end, 11},
+            // A typed object whose count is larger than the input.
+            {"{$i#i<05>i<01>a<01>", errc::unexpected_end, 10},
+            {"[$D#i<02><00 00 00 00 00 00 00 00>", errc::unexpected_end, 14},
+        },
+        // The input-size check, not the default `max_entries`, rejects the size.
+        {.max_entries = 0});
 }
 
 // Spec "Well-formedness and limits": the count check runs only for sized input.

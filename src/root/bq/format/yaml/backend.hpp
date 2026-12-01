@@ -1,6 +1,5 @@
 #pragma once
 
-#include <bq/detail/sink.hpp>
 #include <bq/format/detail/text_check.hpp>
 #include <bq/format/frontend.hpp>
 #include <bq/format/json/detail/native_writer.hpp>
@@ -16,6 +15,7 @@
 #include <ryml_all.hpp>
 
 #include <algorithm>
+#include <array>
 #include <concepts>
 #include <cstddef>
 #include <expected>
@@ -112,6 +112,8 @@ auto parse(std::string_view input, std::size_t skipped, yaml::read_options const
 namespace bq::format::yaml {
 
 struct backend {
+    static constexpr std::string_view name = "yaml";
+    static constexpr std::array<std::string_view, 2> extensions{"yaml", "yml"};
     using read_options = yaml::read_options;
     using write_options = yaml::write_options;
     using read_error = yaml::read_error;
@@ -138,10 +140,9 @@ struct backend {
         return root;
     }
 
-    template <class Profile, class Tree, class R>
-    static auto write(Tree const& tree, R&& out, write_options const&)
-        -> std::expected<std::ranges::borrowed_iterator_t<R>, write_error> {
-        auto sink = bq::detail::make_sink(std::ranges::begin(out), std::ranges::end(out));
+    template <class Profile, class Tree, class Sink>
+    static auto write(Tree const& tree, Sink& sink, write_options const&)
+        -> std::expected<void, write_error> {
         detail::emitter emitter(sink);
         if constexpr (std::same_as<Profile, profile::native_t>) {
             if (!format::json::detail::native_writer(emitter).write(tree)) {
@@ -154,7 +155,7 @@ struct backend {
                     write_error{{writer.error(), sink.written()}, writer.failed_tree()});
             }
         }
-        return std::move(sink).finish();
+        return {};
     }
 };
 

@@ -11,6 +11,7 @@
 #include <iterator>
 #include <ranges>
 #include <span>
+#include <streambuf>
 #include <string_view>
 #include <utility>
 
@@ -137,6 +138,26 @@ private:
     std::array<std::byte, sink_buffer_bytes> buffer_;
     std::size_t used_ = 0;
     std::size_t written_ = 0;
+};
+
+class streambuf_sink {
+public:
+    explicit streambuf_sink(std::streambuf& out) noexcept : characters_(out) {}
+
+    bool put(std::uint8_t byte) { return characters_.put(static_cast<char>(byte)); }
+
+    bool put_bytes(std::string_view bytes) {
+        return characters_.put_run(bytes.begin(), bytes.end());
+    }
+
+    std::size_t written() const noexcept { return characters_.written(); }
+
+    bool failed() const noexcept { return characters_.failed(); }
+
+    bool finish() { return characters_.finish(); }
+
+private:
+    bq::detail::streambuf_sink characters_;
 };
 
 template <class O, class S>

@@ -1,6 +1,5 @@
 #pragma once
 
-#include <bq/detail/sink.hpp>
 #include <bq/format/detail/text_check.hpp>
 #include <bq/format/frontend.hpp>
 #include <bq/format/profile.hpp>
@@ -14,6 +13,7 @@
 #include <bq/format/toml/options.hpp>
 
 #include <algorithm>
+#include <array>
 #include <concepts>
 #include <cstddef>
 #include <expected>
@@ -68,6 +68,8 @@ auto read(std::string_view input, toml::read_options const& options, Tree root)
 namespace bq::format::toml {
 
 struct backend {
+    static constexpr std::string_view name = "toml";
+    static constexpr std::array<std::string_view, 1> extensions{"toml"};
     using read_options = toml::read_options;
     using write_options = toml::write_options;
     using read_error = toml::read_error;
@@ -84,10 +86,9 @@ struct backend {
         return detail::read<Profile>(input, options, std::move(root));
     }
 
-    template <class Profile, class Tree, class R>
-    static auto write(Tree const& tree, R&& out, write_options const&)
-        -> std::expected<std::ranges::borrowed_iterator_t<R>, write_error> {
-        auto sink = bq::detail::make_sink(std::ranges::begin(out), std::ranges::end(out));
+    template <class Profile, class Tree, class Sink>
+    static auto write(Tree const& tree, Sink& sink, write_options const&)
+        -> std::expected<void, write_error> {
         detail::emitter emitter(sink);
         if constexpr (std::same_as<Profile, profile::native_t>) {
             if (!detail::native_writer(emitter).write(tree)) {
@@ -100,7 +101,7 @@ struct backend {
                     write_error{{writer.error(), sink.written()}, writer.failed_tree()});
             }
         }
-        return std::move(sink).finish();
+        return {};
     }
 };
 

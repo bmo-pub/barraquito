@@ -1,7 +1,8 @@
 #pragma once
 
+#include <bq/detail/parse_whole.hpp>
+
 #include <algorithm>
-#include <charconv>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -51,8 +52,7 @@ namespace detail {
 template <class Number>
 std::optional<Number> parse_whole(std::string_view text) {
     Number value{};
-    auto const [end, errc] = std::from_chars(text.data(), text.data() + text.size(), value);
-    if (errc != std::errc{} || end != text.data() + text.size()) {
+    if (!bq::detail::parse_whole(text, value)) {
         return std::nullopt;
     }
     return value;

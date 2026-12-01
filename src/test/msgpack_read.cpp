@@ -170,10 +170,16 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(truncation_inside_a_head_a_string_or_a_container_i
 }
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(a_length_beyond_the_input_fails_without_reading_on, Tree, documents) {
-    BOOST_TEST(fails_at<Tree>(bytes("db ff ff ff ff 61 61 61 61 61"), errc::unexpected_end, 10));
-    BOOST_TEST(fails_at<Tree>(bytes("c6 ff ff ff ff 61 61 61 61 61"), errc::unexpected_end, 10));
-    BOOST_TEST(fails_at<Tree>(bytes("dd ff ff ff ff a0 a0 a0 a0 a0"), errc::unexpected_end, 10));
-    BOOST_TEST(fails_at<Tree>(bytes("df ff ff ff ff a0 a0 a0 a0 a0"), errc::unexpected_end, 10));
+    // The input-size check, not the default `max_entries`, rejects the length.
+    constexpr bq::format::msgpack::read_options no_entry_limit{.max_entries = 0};
+    BOOST_TEST(fails_at<Tree>(bytes("db ff ff ff ff 61 61 61 61 61"), errc::unexpected_end, 10,
+                              no_entry_limit));
+    BOOST_TEST(fails_at<Tree>(bytes("c6 ff ff ff ff 61 61 61 61 61"), errc::unexpected_end, 10,
+                              no_entry_limit));
+    BOOST_TEST(fails_at<Tree>(bytes("dd ff ff ff ff a0 a0 a0 a0 a0"), errc::unexpected_end, 10,
+                              no_entry_limit));
+    BOOST_TEST(fails_at<Tree>(bytes("df ff ff ff ff a0 a0 a0 a0 a0"), errc::unexpected_end, 10,
+                              no_entry_limit));
 }
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(bytes_after_the_item_are_trailing_data, Tree, documents) {

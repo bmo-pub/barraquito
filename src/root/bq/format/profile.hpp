@@ -1,6 +1,7 @@
 #pragma once
 
 #include <concepts>
+#include <string_view>
 #include <type_traits>
 
 namespace bq::format {
@@ -17,10 +18,14 @@ struct profile_construct {
 namespace profile {
 
 struct native_t {
+    static constexpr std::string_view name = "native";
+
     explicit constexpr native_t(detail::profile_construct) noexcept {}
 };
 
 struct interop_t {
+    static constexpr std::string_view name = "interop";
+
     explicit constexpr interop_t(detail::profile_construct) noexcept {}
 };
 

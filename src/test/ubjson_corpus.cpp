@@ -28,6 +28,12 @@ std::filesystem::path const corpus_root = BQ_CORPUS_JSON_TEST_DATA;
 
 constexpr std::size_t corpus_files = 42;
 
+// `json_testsuite/sample.json` nests deeper than the default limit; `all_unicode.json` has more
+// than 1 Mi Entries, the JSON default.
+constexpr bq::format::ubjson::read_options corpus_options{.max_depth = 1000};
+constexpr bq::format::json::read_options json_twin_options{.max_depth = 1000,
+                                                           .max_entries = 4194304};
+
 std::string contents(std::filesystem::path const& path) {
     std::ifstream in(path, std::ios::binary);
     return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
@@ -69,7 +75,7 @@ std::optional<bq::format::ubjson::optimization> byte_exact_style(std::string_vie
 
 std::optional<bq::format::ubjson::optimization> check_interop(std::string const& name,
                                                               std::string_view data) {
-    auto const read = bq::test::ubjson::interop_read<bq::doc>(data);
+    auto const read = bq::test::ubjson::interop_read<bq::doc>(data, corpus_options);
     BOOST_TEST_REQUIRE(read.has_value());
     auto const style = byte_exact_style(data, *read);
     BOOST_TEST(style.has_value() != second_path.contains(name),
@@ -79,18 +85,18 @@ std::optional<bq::format::ubjson::optimization> check_interop(std::string const&
         auto const written =
             bq::test::ubjson::write_bytes<bq::profile::interop_t>(*read, optimization);
         BOOST_TEST_REQUIRE(written.has_value());
-        auto const reread =
-            bq::test::ubjson::interop_read<bq::doc>(bq::test::binary::text_of(*written));
+        auto const reread = bq::test::ubjson::interop_read<bq::doc>(
+            bq::test::binary::text_of(*written), corpus_options);
         BOOST_TEST((reread.has_value() && *reread == *read));
     }
     return style;
 }
 
 void check_json_equivalence(std::filesystem::path const& path, std::string_view data) {
-    auto const ubjson = bq::test::ubjson::read<bq::doc>(data);
+    auto const ubjson = bq::test::ubjson::read<bq::doc>(data, corpus_options);
     BOOST_TEST_REQUIRE(ubjson.has_value());
     auto const json_path = std::filesystem::path(path).replace_extension();
-    auto const json = bq::json.read<bq::doc>(contents(json_path));
+    auto const json = bq::json.read<bq::doc>(contents(json_path), json_twin_options);
     BOOST_TEST_REQUIRE(json.has_value(), json_path.string());
     BOOST_TEST(bq::test::binary::equal_up_to_numbers(*ubjson, *json));
 }

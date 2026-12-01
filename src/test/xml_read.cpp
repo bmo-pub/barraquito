@@ -215,10 +215,10 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(a_utf8_byte_order_mark_is_skipped, Tree, documents
 // Expat tests/basic_tests.c (MIT), test_utf16.
 BOOST_AUTO_TEST_CASE_TEMPLATE(utf16_big_endian_input_reads_as_utf8, Tree, documents) {
     char const text[] = "\000<\000?\000x\000m\000\154\000 \000v\000e\000r\000s\000i\000o"
-                        "\000n\000=\000'\0001\000.\000\060\000'\000 \000e\000n\000c\000o"
-                        "\000d\000i\000n\000g\000=\000'\000U\000T\000F\000-\0001\000\066"
+                        "\000n\000=\000'\000\061\000.\000\060\000'\000 \000e\000n\000c\000o"
+                        "\000d\000i\000n\000g\000=\000'\000U\000T\000F\000-\000\061\000\066"
                         "\000'\000?\000>\000\n"
-                        "\000<\000d\000o\000c\000 \000a\000=\000'\0001\0002\0003\000'\000>"
+                        "\000<\000d\000o\000c\000 \000a\000=\000'\000\061\000\062\000\063\000'\000>"
                         "\000s\000o\000m\000e\000 \xff\x21\000 \000t\000e\000x\000t\000"
                         "<\000/\000d\000o\000c\000>";
     auto const expected = bq::make_tree<Tree>(

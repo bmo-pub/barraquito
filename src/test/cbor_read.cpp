@@ -252,9 +252,14 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(truncation_inside_a_head_a_string_or_a_container_i
 }
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(a_length_beyond_the_input_fails_without_reading_on, Tree, documents) {
-    BOOST_TEST(fails_at<Tree>(bytes("7b 00 00 00 01 00 00 00 00 61"), errc::unexpected_end, 10));
-    BOOST_TEST(fails_at<Tree>(bytes("9b 00 00 00 01 00 00 00 00 60"), errc::unexpected_end, 10));
-    BOOST_TEST(fails_at<Tree>(bytes("bb 00 00 00 01 00 00 00 00 60"), errc::unexpected_end, 10));
+    // The input-size check, not the default `max_entries`, rejects the length.
+    constexpr bq::format::cbor::read_options no_entry_limit{.max_entries = 0};
+    BOOST_TEST(fails_at<Tree>(bytes("7b 00 00 00 01 00 00 00 00 61"), errc::unexpected_end, 10,
+                              no_entry_limit));
+    BOOST_TEST(fails_at<Tree>(bytes("9b 00 00 00 01 00 00 00 00 60"), errc::unexpected_end, 10,
+                              no_entry_limit));
+    BOOST_TEST(fails_at<Tree>(bytes("bb 00 00 00 01 00 00 00 00 60"), errc::unexpected_end, 10,
+                              no_entry_limit));
 }
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(truncated_and_ill_formed_input_fails_by_input_kind, Tree, documents) {

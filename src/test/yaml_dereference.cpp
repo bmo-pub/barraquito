@@ -1,7 +1,9 @@
 #include <bq/doc.hpp>
+#include <bq/format/error.hpp>
 #include <bq/format/profile.hpp>
 #include <bq/format/yaml.hpp>
 #include <bq/format/yaml/dereference.hpp>
+#include <bq/format/yaml/error.hpp>
 #include <bq/make_tree.hpp>
 
 #include "format_support.hpp"
@@ -12,6 +14,7 @@
 #include <initializer_list>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 
 namespace {
@@ -52,9 +55,9 @@ bool fails_with(Tree const& document, dereference_errc errc, Tree const& failing
                 bq::format::yaml::dereference_options options = {}) {
     auto const result = bq::format::yaml::dereference(document, options);
     BOOST_TEST_REQUIRE(!result.has_value());
-    BOOST_TEST((result.error().errc == errc));
+    BOOST_TEST((result.error().code == errc));
     BOOST_TEST((result.error().tree == failing_entry));
-    return result.error().errc == errc && result.error().tree == failing_entry;
+    return result.error().code == errc && result.error().tree == failing_entry;
 }
 
 template <class Tree>
@@ -65,6 +68,33 @@ Tree typed(std::string_view token, std::string_view type) {
 } // namespace
 
 BOOST_AUTO_TEST_SUITE(yaml_dereference)
+
+BOOST_AUTO_TEST_CASE(dereference_codes_have_their_category_messages_and_conditions) {
+    using bq::format::errc;
+    BOOST_TEST(std::string_view(bq::format::category<dereference_errc>().name()) ==
+               "bq.yaml.dereference");
+    struct row {
+        dereference_errc code;
+        std::string_view message;
+        errc condition;
+    };
+    for (auto const& [code, message, condition] : {
+             row{dereference_errc::unknown_anchor, "alias to an unknown anchor",
+                 errc::invalid_value},
+             row{dereference_errc::recursive_alias, "alias inside its own anchor",
+                 errc::invalid_value},
+             row{dereference_errc::unsupported_key, "merged key is not a scalar",
+                 errc::unsupported},
+             row{dereference_errc::invalid_merge, "invalid merge value", errc::invalid_value},
+             row{dereference_errc::depth_limit, "max_depth exceeded", errc::depth_limit},
+             row{dereference_errc::entry_limit, "max_entries exceeded", errc::entry_limit},
+         }) {
+        std::error_code const error = code;
+        BOOST_TEST(error.message() == message);
+        BOOST_TEST((error == condition));
+        BOOST_TEST(bq::test::matches_only(error, condition));
+    }
+}
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(a_value_alias_becomes_a_copy_and_anchors_are_removed, Tree,
                               documents) {

@@ -4,6 +4,16 @@
 
 namespace bq::format::detail {
 
+struct tier_limits {
+    std::size_t max_depth;
+    std::size_t max_entries;
+};
+
+// ADR 0052: the default read limits of each Format tier.
+inline constexpr tier_limits configuration_tier{32, 16384};
+inline constexpr tier_limits text_data_tier{64, 1048576};
+inline constexpr tier_limits binary_data_tier{64, 4194304};
+
 class depth_limit {
 public:
     explicit constexpr depth_limit(std::size_t max_depth) noexcept : max_depth_(max_depth) {}

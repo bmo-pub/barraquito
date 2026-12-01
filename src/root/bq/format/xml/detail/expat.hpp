@@ -175,55 +175,55 @@ private:
 
     template <class Call>
     static void dispatch(void* user_data, Call call) noexcept {
-        auto& self = *static_cast<expat_reader*>(user_data);
-        if (self.stopped_at_ || self.exception_) {
+        auto& reader = *static_cast<expat_reader*>(user_data);
+        if (reader.stopped_at_ || reader.exception_) {
             return;
         }
         try {
-            if (!call(self)) {
-                self.stopped_at_ = current_position(self.parser_);
-                XML_StopParser(self.parser_, XML_FALSE);
+            if (!call(reader)) {
+                reader.stopped_at_ = current_position(reader.parser_);
+                XML_StopParser(reader.parser_, XML_FALSE);
             }
         } catch (...) {
-            self.exception_ = std::current_exception();
-            XML_StopParser(self.parser_, XML_FALSE);
+            reader.exception_ = std::current_exception();
+            XML_StopParser(reader.parser_, XML_FALSE);
         }
     }
 
     static void XMLCALL on_start_element(void* user_data, XML_Char const* name,
                                          XML_Char const** attributes) {
         dispatch(user_data,
-                 [&](expat_reader& self) { return self.handler_.start_element(name, attributes); });
+                 [&](expat_reader& reader) { return reader.handler_.start_element(name, attributes); });
     }
 
     static void XMLCALL on_end_element(void* user_data, XML_Char const* name) {
-        dispatch(user_data, [&](expat_reader& self) { return self.handler_.end_element(name); });
+        dispatch(user_data, [&](expat_reader& reader) { return reader.handler_.end_element(name); });
     }
 
     static void XMLCALL on_character_data(void* user_data, XML_Char const* text, int size) {
-        dispatch(user_data, [&](expat_reader& self) {
-            return self.handler_.character_data(std::string_view(text, size));
+        dispatch(user_data, [&](expat_reader& reader) {
+            return reader.handler_.character_data(std::string_view(text, size));
         });
     }
 
     static void XMLCALL on_default(void* user_data, XML_Char const* text, int size) {
-        dispatch(user_data, [&](expat_reader& self) {
-            return self.handler_.default_text(std::string_view(text, size));
+        dispatch(user_data, [&](expat_reader& reader) {
+            return reader.handler_.default_text(std::string_view(text, size));
         });
     }
 
     static void XMLCALL on_end_doctype(void* user_data) {
-        dispatch(user_data, [](expat_reader& self) { return self.handler_.end_doctype(); });
+        dispatch(user_data, [](expat_reader& reader) { return reader.handler_.end_doctype(); });
     }
 
     static void XMLCALL on_comment(void* user_data, XML_Char const* data) {
-        dispatch(user_data, [&](expat_reader& self) { return self.handler_.comment(data); });
+        dispatch(user_data, [&](expat_reader& reader) { return reader.handler_.comment(data); });
     }
 
     static void XMLCALL on_processing_instruction(void* user_data, XML_Char const* target,
                                                   XML_Char const* data) {
-        dispatch(user_data, [&](expat_reader& self) {
-            return self.handler_.processing_instruction(target, data);
+        dispatch(user_data, [&](expat_reader& reader) {
+            return reader.handler_.processing_instruction(target, data);
         });
     }
 
@@ -231,24 +231,25 @@ private:
                                                     XML_Char const*, XML_Char const*,
                                                     XML_Char const*) {
         dispatch(XML_GetUserData(parser),
-                 [](expat_reader& self) { return self.handler_.external_entity_reference(); });
+                 [](expat_reader& reader) { return reader.handler_.external_entity_reference(); });
         return XML_STATUS_OK;
     }
 
     static void XMLCALL on_skipped_entity(void* user_data, XML_Char const*, int) {
-        dispatch(user_data, [](expat_reader& self) { return self.handler_.skipped_entity(); });
+        dispatch(user_data, [](expat_reader& reader) { return reader.handler_.skipped_entity(); });
     }
 
     static void XMLCALL on_xml_declaration(void* user_data, XML_Char const* version,
                                            XML_Char const* encoding, int standalone) {
-        dispatch(user_data, [&](expat_reader& self) {
-            self.declares_utf8_ = encoding == nullptr || is_ascii_case_equal(encoding, "UTF-8");
+        dispatch(user_data, [&](expat_reader& reader) {
+            reader.declares_utf8_ = encoding == nullptr || is_ascii_case_equal(encoding, "UTF-8");
             if constexpr (requires {
-                              self.handler_.xml_declaration(version, encoding, standalone);
+                              reader.handler_.xml_declaration(version, encoding, standalone);
                           }) {
-                return self.handler_.xml_declaration(version, encoding, standalone);
+                return reader.handler_.xml_declaration(version, encoding, standalone);
+            } else {
+                return true;
             }
-            return true;
         });
     }
 

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <bq/format/detail/limits.hpp>
+
 #include <cstddef>
 
 namespace bq::format::csv {
@@ -7,7 +9,7 @@ namespace bq::format::csv {
 struct read_options {
     bool header = true;
     char separator = ',';
-    std::size_t max_entries = 0;
+    std::size_t max_entries = bq::format::detail::text_data_tier.max_entries;
 };
 
 enum class line_ending { crlf, lf };

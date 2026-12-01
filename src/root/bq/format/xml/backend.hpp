@@ -1,6 +1,5 @@
 #pragma once
 
-#include <bq/detail/sink.hpp>
 #include <bq/format/frontend.hpp>
 #include <bq/format/profile.hpp>
 #include <bq/format/xml/detail/emitter.hpp>
@@ -12,6 +11,7 @@
 #include <bq/format/xml/error.hpp>
 #include <bq/format/xml/options.hpp>
 
+#include <array>
 #include <expected>
 #include <ranges>
 #include <string_view>
@@ -44,6 +44,8 @@ struct writer_for<profile::interop_t, Emitter> {
 namespace bq::format::xml {
 
 struct backend {
+    static constexpr std::string_view name = "xml";
+    static constexpr std::array<std::string_view, 1> extensions{"xml"};
     using read_options = xml::read_options;
     using write_options = xml::write_options;
     using read_error = xml::read_error;
@@ -64,17 +66,16 @@ struct backend {
         return std::move(builder).result();
     }
 
-    template <class Profile, class Tree, class R>
-    static auto write(Tree const& tree, R&& out, write_options const& options)
-        -> std::expected<std::ranges::borrowed_iterator_t<R>, write_error> {
-        auto sink = bq::detail::make_sink(std::ranges::begin(out), std::ranges::end(out));
+    template <class Profile, class Tree, class Sink>
+    static auto write(Tree const& tree, Sink& sink, write_options const& options)
+        -> std::expected<void, write_error> {
         detail::emitter emitter(sink, options.indent);
         typename detail::writer_for<Profile, decltype(emitter)>::type writer(emitter);
         if (!writer.write(tree)) {
             return std::unexpected(
                 write_error{{writer.error(), sink.written()}, writer.failed_tree()});
         }
-        return std::move(sink).finish();
+        return {};
     }
 };
 

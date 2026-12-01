@@ -1,6 +1,5 @@
 #pragma once
 
-#include <bq/detail/sink.hpp>
 #include <bq/format/csv/detail/emitter.hpp>
 #include <bq/format/csv/detail/scanner.hpp>
 #include <bq/format/csv/error.hpp>
@@ -9,6 +8,7 @@
 #include <bq/format/frontend.hpp>
 #include <bq/format/profile.hpp>
 
+#include <array>
 #include <cassert>
 #include <cstddef>
 #include <expected>
@@ -124,6 +124,8 @@ auto read(std::string_view input, csv::read_options const& options, Tree root)
 namespace bq::format::csv {
 
 struct backend {
+    static constexpr std::string_view name = "csv";
+    static constexpr std::array<std::string_view, 1> extensions{"csv"};
     using read_options = csv::read_options;
     using write_options = csv::write_options;
     using read_error = csv::read_error;
@@ -140,11 +142,10 @@ struct backend {
         return detail::read(input, options, std::move(root));
     }
 
-    template <class Profile, class Tree, class R>
-    static auto write(Tree const& tree, R&& out, write_options const& options)
-        -> std::expected<std::ranges::borrowed_iterator_t<R>, write_error> {
+    template <class Profile, class Tree, class Sink>
+    static auto write(Tree const& tree, Sink& sink, write_options const& options)
+        -> std::expected<void, write_error> {
         assert(options.separator != '"' && options.separator != '\r' && options.separator != '\n');
-        auto sink = bq::detail::make_sink(std::ranges::begin(out), std::ranges::end(out));
         detail::emitter emitter(
             sink, {.separator = options.separator,
                    .line_end = options.line_ending == line_ending::crlf ? "\r\n" : "\n",
@@ -154,7 +155,7 @@ struct backend {
             return std::unexpected(
                 write_error{{emitter.error(), sink.written()}, emitter.failed_tree()});
         }
-        return std::move(sink).finish();
+        return {};
     }
 };
 

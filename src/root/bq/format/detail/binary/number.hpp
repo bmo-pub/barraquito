@@ -1,5 +1,6 @@
 #pragma once
 
+#include <bq/detail/parse_whole.hpp>
 #include <bq/format/detail/binary/item_head.hpp>
 
 #include <algorithm>
@@ -10,9 +11,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
-#include <locale>
 #include <optional>
-#include <sstream>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -132,19 +131,7 @@ bool parse_finite(std::string_view text, T& value) {
     if (text.empty() || text.front() == '+') {
         return false;
     }
-    if constexpr (requires(char const* first, T& out) { std::from_chars(first, first, out); }) {
-        auto const [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
-        return error == std::errc() && end == text.data() + text.size() && std::isfinite(value);
-    } else {
-        // libc++ 19 has no floating-point std::from_chars.
-        if (text.find_first_not_of("0123456789+-.eE") != std::string_view::npos) {
-            return false;
-        }
-        std::istringstream stream{std::string(text)};
-        stream.imbue(std::locale::classic());
-        stream >> value;
-        return stream && stream.peek() == std::char_traits<char>::eof() && std::isfinite(value);
-    }
+    return bq::detail::parse_whole(text, value) && std::isfinite(value);
 }
 
 // Text to the bits of a float of `width` bytes (2, 4 or 8): shortest `std::to_chars` text, `inf`,

@@ -9,13 +9,17 @@
 #include <bq/format/frontend.hpp>
 #include <bq/format/profile.hpp>
 
+#include <array>
 #include <expected>
 #include <ranges>
+#include <string_view>
 #include <utility>
 
 namespace bq::format::cbor {
 
 struct backend {
+    static constexpr std::string_view name = "cbor";
+    static constexpr std::array<std::string_view, 1> extensions{"cbor"};
     using read_options = cbor::read_options;
     using write_options = cbor::write_options;
     using read_error = cbor::read_error;
@@ -35,11 +39,11 @@ struct backend {
             std::forward<I>(input), options, std::move(root));
     }
 
-    template <class Profile, class Tree, class R>
-    static auto write(Tree const& tree, R&& out, write_options const&)
-        -> std::expected<std::ranges::borrowed_iterator_t<R>, write_error> {
+    template <class Profile, class Tree, class Sink>
+    static auto write(Tree const& tree, Sink& sink, write_options const&)
+        -> std::expected<void, write_error> {
         return format::detail::binary::write_items<Profile, detail::codec, detail::interop_names,
-                                                   write_errc>(tree, std::forward<R>(out));
+                                                   write_errc>(tree, sink);
     }
 };
 

@@ -1,3 +1,4 @@
+#include <bq/detail/parse_whole.hpp>
 #include <bq/doc.hpp>
 #include <bq/format/annotation.hpp>
 #include <bq/format/json.hpp>
@@ -219,11 +220,8 @@ std::optional<double> float_value(std::string_view token) {
         value = HUGE_VAL;
     } else if (text == "nan") {
         value = NAN;
-    } else {
-        auto const [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
-        if (error != std::errc() || end != text.data() + text.size()) {
-            return std::nullopt;
-        }
+    } else if (!bq::detail::parse_whole(text, value)) {
+        return std::nullopt;
     }
     return negative ? -value : value;
 }

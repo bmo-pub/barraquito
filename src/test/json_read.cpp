@@ -414,7 +414,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(reaching_the_depth_limit_is_an_error, Tree, docume
 BOOST_AUTO_TEST_CASE_TEMPLATE(a_depth_limit_of_zero_means_no_limit, Tree, documents) {
     std::size_t const depth = 1000;
     auto const text = std::string(depth, '[') + std::string(depth, ']');
-    auto const result = read<Tree>(text);
+    auto const result = read<Tree>(text, {.max_depth = 0});
     BOOST_TEST_REQUIRE(result.has_value());
     std::size_t levels = 0;
     for (auto const* entry = &*result; !entry->children().empty();

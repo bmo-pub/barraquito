@@ -6,7 +6,6 @@
 #include <bq/format/detail/binary/native_reader.hpp>
 #include <bq/format/detail/binary/native_writer.hpp>
 #include <bq/format/detail/binary/read.hpp>
-#include <bq/format/detail/binary/sink.hpp>
 #include <bq/format/error.hpp>
 #include <bq/format/profile.hpp>
 
@@ -33,11 +32,10 @@ auto read_items(I&& input, Options const& options, Tree root)
 }
 
 // Sizes above `Codec::max_size` are `invalid_value`, at the Tree that has them for Interop.
-template <class Profile, class Codec, class Names, class Errc, class Tree, class R>
-auto write_items(Tree const& tree, R&& out, container_style style = container_style::counted)
-    -> std::expected<std::ranges::borrowed_iterator_t<R>, bq::format::write_error> {
-    auto sink = make_sink(std::ranges::begin(out), std::ranges::end(out));
-    emitter<Codec, decltype(sink)> items(sink, style);
+template <class Profile, class Codec, class Names, class Errc, class Tree, class Sink>
+auto write_items(Tree const& tree, Sink& sink, container_style style = container_style::counted)
+    -> std::expected<void, bq::format::write_error> {
+    emitter<Codec, Sink> items(sink, style);
     if constexpr (std::same_as<Profile, profile::native_t>) {
         if (!native_writer(items).write(tree)) {
             return std::unexpected(bq::format::write_error{
@@ -51,7 +49,7 @@ auto write_items(Tree const& tree, R&& out, container_style style = container_st
                 writer.failed_tree()});
         }
     }
-    return std::move(sink).finish();
+    return {};
 }
 
 } // namespace bq::format::detail::binary

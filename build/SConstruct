@@ -10,6 +10,54 @@ vars.Add(EnumVariable('toolchain', 'Compiler toolchain', 'msvc' if os.name == 'n
 vars.Add(EnumVariable('variant', 'Build variant', 'debug', allowed_values=VARIANTS))
 vars.Add(BoolVariable('sanitize', 'Use AddressSanitizer and UBSan in debug builds', True))
 
+
+class Format:
+    def __init__(self, name, dependency=None, extras=()):
+        self.name = name
+        self.define = f'BQ_FORMAT_{name.upper()}'
+        self.dependency = dependency
+        self.extras = extras
+
+    def owns(self, source):
+        components = source.path.split(os.sep)[:-1]
+        return (self.name in components or source.name in self.extras or
+                source.name.startswith((f'{self.name}_', f'{self.name}.')))
+
+
+# ADR 0056: one entry per Format. A source belongs to the Format whose name is a path component
+# or starts its file name (`<name>_`, `<name>.`), or that lists it in `extras`.
+FORMATS = (
+    Format('json', extras=('json5_read.cpp', 'interop_queries.cpp')),
+    Format('yaml', dependency='rapidyaml'),
+    Format('toml'),
+    Format('ue_ini'),
+    Format('xml', dependency='Expat'),
+    Format('cbor'),
+    Format('msgpack'),
+    Format('bson'),
+    Format('ubjson'),
+    Format('csv'),
+)
+FORMAT_NAMES = [format.name for format in FORMATS]
+
+# Sources that use Formats besides their owner; each builds only when all of them are built.
+USES = {
+    'json_bench.cpp': ('json',),
+    'cbor_bench.cpp': ('cbor', 'json'),
+    'yaml_bench.cpp': ('yaml', 'json'),
+    'bson_corpus.cpp': ('json',),
+    'csv_corpus.cpp': ('json',),
+    'msgpack_corpus.cpp': ('json',),
+    'toml_corpus.cpp': ('json',),
+    'ubjson_corpus.cpp': ('json',),
+    'yaml_corpus.cpp': ('json',),
+    'yaml_interop.cpp': ('json',),
+    'yaml_read.cpp': ('json',),
+    'yaml_write.cpp': ('json',),
+}
+
+vars.Add(ListVariable('formats', 'Formats to build', 'all', FORMAT_NAMES))
+
 probe = Environment(variables=vars, tools=[])
 toolchain = probe['toolchain']
 variant = probe['variant']
@@ -53,72 +101,110 @@ print(f'barraquito: {config}, Boost from {boost_origin}' +
       (f' ({boost_path})' if boost_path else ''))
 
 rapidyaml_path, rapidyaml_origin = find_rapidyaml()
+expat_path, expat_origin = find_expat()
+dependency_paths = {'rapidyaml': rapidyaml_path, 'Expat': expat_path}
+dependency_notes = {
+    'rapidyaml': 'rapidyaml not found in dep/rapidyaml or RYML_ROOT; '
+                 'skipping the YAML library, tests and bench',
+    'Expat': 'Expat not found in dep/expat or EXPAT_ROOT; skipping the XML library and tests',
+}
+
+
+def select_formats():
+    requested = [name.strip() for name in ARGUMENTS.get('formats', 'all').split(',')]
+    selected = set(probe['formats'])
+    built = set()
+    for format in FORMATS:
+        if format.name not in selected:
+            continue
+        if format.dependency and not dependency_paths[format.dependency]:
+            if format.name in requested:
+                print(f'barraquito: error: formats={format.name} needs {format.dependency}, '
+                      f'which is missing')
+                Exit(1)
+            print(f'barraquito: note: {dependency_notes[format.dependency]}')
+            continue
+        built.add(format.name)
+    return built
+
+
+built_formats = select_formats()
+print('barraquito: formats: ' +
+      (', '.join(name for name in FORMAT_NAMES if name in built_formats) or 'none'))
+format_defines = [(format.define, int(format.name in built_formats)) for format in FORMATS]
+
+if 'yaml' not in built_formats:
+    rapidyaml_path = None
+if 'xml' not in built_formats:
+    expat_path = None
 if rapidyaml_path:
     print(f'barraquito: rapidyaml from {rapidyaml_origin} ({rapidyaml_path})')
-else:
-    print('barraquito: note: rapidyaml not found in dep/rapidyaml or RYML_ROOT; '
-          'skipping the YAML library, tests and bench')
-
-expat_path, expat_origin = find_expat()
 if expat_path:
     print(f'barraquito: Expat from {expat_origin} ({expat_path})')
-else:
-    print('barraquito: note: Expat not found in dep/expat or EXPAT_ROOT; '
-          'skipping the XML library and tests')
 
+
+def required_formats(source):
+    owners = {format.name for format in FORMATS if format.owns(source)}
+    return owners | set(USES.get(source.name, ()))
+
+
+def is_built(source):
+    return required_formats(source) <= built_formats
+
+
+def built_sources(sources):
+    return [source for source in sources if is_built(source)]
 
 
 class Corpus:
-    def __init__(self, folder, define, user, sources=(), env_var=None, env_subfolder=None,
-                 missing_dependency=None):
+    def __init__(self, folder, define, user, formats, sources=(), env_var=None,
+                 env_subfolder=None):
         self.folder = folder
         self.define = define
         self.user = user
         self.sources = sources
         self.env_var = env_var
         self.env_subfolder = env_subfolder
-        self.missing_dependency = missing_dependency
+        self.formats = formats
         self.path = None
 
 
 # A corpus is present when its folder exists, or else the folder named by its environment variable
 # (with `env_subfolder` beneath it when set). The define holds the folder's absolute path as a
 # string literal (forward slashes). Test sources listed in `sources` build only with the corpus.
-# A corpus whose `missing_dependency` names a library is skipped.
+# A corpus is skipped when none of its `formats` is built.
 CORPORA = (
     Corpus('json/bench/data', 'BQ_CORPUS_JSON_BENCH_DATA',
-           'the JSON bench-file round-trip test and json_bench defaults'),
+           'the JSON bench-file round-trip test and json_bench defaults', ('json',)),
     Corpus('JSONTestSuite/test_parsing', 'BQ_CORPUS_JSON_TEST_SUITE',
-           'the JSONTestSuite corpus test'),
-    Corpus('json5-tests', 'BQ_CORPUS_JSON5_TESTS', 'the json5-tests corpus test'),
+           'the JSONTestSuite corpus test', ('json',)),
+    Corpus('json5-tests', 'BQ_CORPUS_JSON5_TESTS', 'the json5-tests corpus test', ('json',)),
     Corpus('yaml-test-suite', 'BQ_CORPUS_YAML_TEST_SUITE', 'the yaml-test-suite corpus test',
-           sources=('yaml_corpus.cpp',)),
-    Corpus('toml-test', 'BQ_CORPUS_TOML_TEST', 'the toml-test corpus test',
+           ('yaml',), sources=('yaml_corpus.cpp',)),
+    Corpus('toml-test', 'BQ_CORPUS_TOML_TEST', 'the toml-test corpus test', ('toml',),
            sources=('toml_corpus.cpp',), env_var='TOML_TEST_ROOT'),
     Corpus('cbor-test-vectors', 'BQ_CORPUS_CBOR_TEST_VECTORS', 'the cbor-test-vectors corpus test',
-           sources=('cbor_corpus.cpp',), env_var='CBOR_TEST_VECTORS_ROOT'),
+           ('cbor',), sources=('cbor_corpus.cpp',), env_var='CBOR_TEST_VECTORS_ROOT'),
     Corpus('msgpack-test-suite', 'BQ_CORPUS_MSGPACK_TEST_SUITE',
-           'the msgpack-test-suite corpus test', sources=('msgpack_corpus.cpp',),
+           'the msgpack-test-suite corpus test', ('msgpack',), sources=('msgpack_corpus.cpp',),
            env_var='MSGPACK_TEST_SUITE_ROOT'),
     Corpus('json_test_data', 'BQ_CORPUS_JSON_TEST_DATA', 'the json_test_data corpus test',
-           sources=('ubjson_corpus.cpp',), env_var='JSON_TEST_DATA_ROOT'),
-    Corpus('bson-corpus', 'BQ_CORPUS_BSON_CORPUS', 'the bson-corpus corpus test',
+           ('ubjson', 'bson'), sources=('ubjson_corpus.cpp',), env_var='JSON_TEST_DATA_ROOT'),
+    Corpus('bson-corpus', 'BQ_CORPUS_BSON_CORPUS', 'the bson-corpus corpus test', ('bson',),
            sources=('bson_corpus.cpp',), env_var='BSON_CORPUS_ROOT'),
-    Corpus('csv-spectrum', 'BQ_CORPUS_CSV_SPECTRUM', 'the csv-spectrum corpus test',
+    Corpus('csv-spectrum', 'BQ_CORPUS_CSV_SPECTRUM', 'the csv-spectrum corpus test', ('csv',),
            sources=('csv_corpus.cpp',), env_var='CSV_SPECTRUM_ROOT'),
     Corpus('UnrealEngine/Engine/Config', 'BQ_CORPUS_UNREAL_ENGINE_CONFIG',
-           'the Unreal INI corpus test', sources=('ue_ini_corpus.cpp',),
+           'the Unreal INI corpus test', ('ue_ini',), sources=('ue_ini_corpus.cpp',),
            env_var='UNREAL_ENGINE_ROOT', env_subfolder='Engine/Config'),
-    Corpus('xmlts', 'BQ_CORPUS_XMLTS', 'the xmlts corpus test', sources=('xml_corpus.cpp',),
-           env_var='XMLTS_ROOT', missing_dependency=None if expat_path else 'Expat'),
+    Corpus('xmlts', 'BQ_CORPUS_XMLTS', 'the xmlts corpus test', ('xml',),
+           sources=('xml_corpus.cpp',), env_var='XMLTS_ROOT'),
 )
 
 
 def find_corpora():
     for corpus in CORPORA:
-        if corpus.missing_dependency:
-            print(f'barraquito: note: {corpus.missing_dependency} not found; '
-                  f'skipping {corpus.user}')
+        if not built_formats.intersection(corpus.formats):
             continue
         folder = project.Dir('dep').Dir(corpus.folder).abspath
         fallback = os.environ.get(corpus.env_var) if corpus.env_var else None
@@ -206,22 +292,6 @@ objects = Dir(f'#/{config}/obj')
 VariantDir(objects, project.Dir('src'), duplicate=False)
 
 
-def is_xml_source(source):
-    return source.name.startswith('xml') or 'xml' in source.path.split(os.sep)
-
-
-def without_missing_expat(sources):
-    return [source for source in sources if expat_path or not is_xml_source(source)]
-
-
-def is_yaml_source(source):
-    return source.name.startswith('yaml') or 'yaml' in source.path.split(os.sep)
-
-
-def without_missing_yaml(sources):
-    return [source for source in sources if rapidyaml_path or not is_yaml_source(source)]
-
-
 yaml_libs = []
 if rapidyaml_path:
     dep_objects = Dir(f'#/{config}/dep')
@@ -261,36 +331,43 @@ if expat_path:
     env.Alias('expat', expat_library)
     xml_libs = list(expat_library)
 
+format_env = env.Clone()
+format_env.Append(CPPDEFINES=format_defines)
+
 library_sources = []
 for directory, _, files in sorted(os.walk(source_root.abspath)):
     relative = os.path.relpath(directory, project.Dir('src').abspath)
     library_sources += [objects.Dir(relative).File(name) for name in sorted(files)
                         if name.endswith('.cpp')]
-library = env.StaticLibrary(project.Dir(f'bin/{config}/lib').File('barraquito').abspath,
-                            without_missing_expat(without_missing_yaml(library_sources)))
+library = format_env.StaticLibrary(project.Dir(f'bin/{config}/lib').File('barraquito').abspath,
+                                   built_sources(library_sources))
 env.Alias('library', library)
 
-test_sources = without_missing_corpora(
-    without_missing_expat(without_missing_yaml(objects.glob('test/*.cpp'))))
+test_sources = without_missing_corpora(built_sources(objects.glob('test/*.cpp')))
 test_binary = project.Dir(f'bin/{config}/test').File('barraquito_test' + env['PROGSUFFIX'])
-test_env = env.Clone()
+test_env = format_env.Clone()
 test_env.Append(CPPDEFINES=corpus_defines)
 test_program = test_env.Program(test_binary, test_sources, LIBS=[library] + yaml_libs + xml_libs)
 
 run_tests = env.Alias('test', test_program, f'"{test_program[0].abspath}"')
 AlwaysBuild(run_tests)
 
-bench_env = env.Clone()
+
+def dependency_libs(source):
+    formats = required_formats(source)
+    return (yaml_libs if 'yaml' in formats else []) + (xml_libs if 'xml' in formats else [])
+
+
+bench_env = format_env.Clone()
 bench_env.Append(CPPDEFINES=corpus_defines)
 if toolchain == 'msvc':
     bench_env.Append(LINKFLAGS=['setargv.obj'])
 bench_dir = project.Dir(f'bin/{config}/bench')
 bench_programs = []
-for bench_source in without_missing_yaml(objects.glob('bench/*.cpp')):
+for bench_source in built_sources(objects.glob('bench/*.cpp')):
     bench_name = os.path.splitext(bench_source.name)[0]
-    bench_libs = [library] + (yaml_libs if is_yaml_source(bench_source) else [])
     bench_program = bench_env.Program(bench_dir.File(bench_name + env['PROGSUFFIX']), bench_source,
-                                      LIBS=bench_libs)
+                                      LIBS=[library] + dependency_libs(bench_source))
     env.Alias(bench_name, bench_program)
     bench_programs.append(bench_program)
 env.Alias('bench', bench_programs)

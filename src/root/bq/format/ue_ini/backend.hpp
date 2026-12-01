@@ -1,6 +1,5 @@
 #pragma once
 
-#include <bq/detail/sink.hpp>
 #include <bq/format/detail/limits.hpp>
 #include <bq/format/frontend.hpp>
 #include <bq/format/profile.hpp>
@@ -11,6 +10,7 @@
 #include <bq/format/ue_ini/error.hpp>
 #include <bq/format/ue_ini/options.hpp>
 
+#include <array>
 #include <expected>
 #include <ranges>
 #include <span>
@@ -68,6 +68,8 @@ auto read(std::string_view input, ue_ini::read_options const& options, Tree root
 namespace bq::format::ue_ini {
 
 struct backend {
+    static constexpr std::string_view name = "ue_ini";
+    static constexpr std::array<std::string_view, 1> extensions{"ini"};
     using read_options = ue_ini::read_options;
     using write_options = ue_ini::write_options;
     using read_error = ue_ini::read_error;
@@ -84,16 +86,15 @@ struct backend {
         return detail::read(input, options, std::move(root));
     }
 
-    template <class Profile, class Tree, class R>
-    static auto write(Tree const& tree, R&& out, write_options const&)
-        -> std::expected<std::ranges::borrowed_iterator_t<R>, write_error> {
-        auto sink = bq::detail::make_sink(std::ranges::begin(out), std::ranges::end(out));
+    template <class Profile, class Tree, class Sink>
+    static auto write(Tree const& tree, Sink& sink, write_options const&)
+        -> std::expected<void, write_error> {
         detail::emitter emitter(sink);
         if (!emitter.write(tree)) {
             return std::unexpected(
                 write_error{{emitter.error(), sink.written()}, emitter.failed_tree()});
         }
-        return std::move(sink).finish();
+        return {};
     }
 };
 
