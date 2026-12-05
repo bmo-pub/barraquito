@@ -599,22 +599,21 @@ BOOST_AUTO_TEST_CASE(the_allocator_constructs_the_root_and_reaches_every_entry) 
                       "list = [\"a payload too long for the inline buffer\"]\n"sv;
     bq::test::counting_resource counting;
     std::pmr::monotonic_buffer_resource arena(&counting);
-    std::optional<bq::test::pmr_doc> result;
+    std::optional<bq::pmr::doc> result;
     std::pmr::polymorphic_allocator<> const allocator(&arena);
-    result = bq::toml.read<bq::test::pmr_doc>(text, {}, allocator).value();
-    BOOST_TEST((bq::toml.read<bq::test::pmr_doc>(text, allocator).value() == *result));
-    BOOST_TEST((bq::toml.read<bq::test::pmr_doc>(text, bq::profile::native, allocator).value() ==
-                *result));
+    result = bq::toml.read<bq::pmr::doc>(text, {}, allocator).value();
+    BOOST_TEST((bq::toml.read<bq::pmr::doc>(text, allocator).value() == *result));
     BOOST_TEST(
-        (bq::toml.read<bq::test::pmr_doc>(text, bq::profile::native, {}, allocator).value() ==
-         *result));
+        (bq::toml.read<bq::pmr::doc>(text, bq::profile::native, allocator).value() == *result));
+    BOOST_TEST(
+        (bq::toml.read<bq::pmr::doc>(text, bq::profile::native, {}, allocator).value() == *result));
     BOOST_TEST(!counting.allocations.empty());
     BOOST_TEST(result->get_allocator().resource() == &arena);
     auto const& [key, table] = *result->children().begin();
     BOOST_TEST(key.get_allocator().resource() == &arena);
     BOOST_TEST(table.get_allocator().resource() == &arena);
     BOOST_TEST((*result ==
-                bq::make_tree<bq::test::pmr_doc>({
+                bq::make_tree<bq::pmr::doc>({
                     {"a key too long for the small string buffer",
                      {{"list", {{bq::append(""sv), "a payload too long for the inline buffer"}}}}},
                 })));

@@ -67,7 +67,6 @@ using number_map = bq::tree<app::number, bq::test::string_map>;
 using number_list = bq::tree<app::number>;
 using owner_tree = bq::tree<std::unique_ptr<int>>;
 using fixed_tree = bq::assoc_tree<std::string, no_default>;
-using bq::test::pmr_doc;
 using labelled_tree = bq::tree<std::string, bq::test::string_map>;
 
 template <class Tree, class... Args>
@@ -354,12 +353,15 @@ BOOST_AUTO_TEST_CASE(make_doc_matches_make_tree_of_doc) {
 BOOST_AUTO_TEST_CASE(pmr_documents_allocate_through_the_supplied_resource) {
     bq::test::counting_resource arena;
     auto const long_key = bq::test::long_text('k');
-    auto const doc = bq::make_tree<pmr_doc>(std::pmr::polymorphic_allocator<>(&arena), {
-        {bq::self, bq::test::long_text('p')},
-        {std::string_view(long_key), {
-            {std::string_view(long_key), bq::test::long_text('v')},
-        }},
-    });
+    auto const doc =
+        bq::make_tree<bq::pmr::doc>(std::pmr::polymorphic_allocator<>(&arena),
+                                    {
+                                        {bq::self, bq::test::long_text('p')},
+                                        {std::string_view(long_key),
+                                         {
+                                             {std::string_view(long_key), bq::test::long_text('v')},
+                                         }},
+                                    });
 
     BOOST_TEST(doc.get_allocator().resource() == &arena);
     BOOST_TEST(doc.payload().get_allocator().resource() == &arena);
@@ -377,12 +379,13 @@ BOOST_AUTO_TEST_CASE(failures_propagate_and_discard_the_partial_tree) {
     BOOST_CHECK_THROW((void)bq::make_tree<number_tree>({{"a", 1}, {"b", -1}}),
                       bq::conversion_error);
 
-    BOOST_CHECK_THROW((void)bq::make_tree<pmr_doc>(std::pmr::polymorphic_allocator<>(&arena), {
-                          {"a", bq::test::long_text('v')},
-                          {"a"_loc, {{"x"}}},
-                          {"a", 1},
-                          {"a"_loc, 2},
-                      }),
+    BOOST_CHECK_THROW((void)bq::make_tree<bq::pmr::doc>(std::pmr::polymorphic_allocator<>(&arena),
+                                                        {
+                                                            {"a", bq::test::long_text('v')},
+                                                            {"a"_loc, {{"x"}}},
+                                                            {"a", 1},
+                                                            {"a"_loc, 2},
+                                                        }),
                       bq::resolution_error);
     BOOST_TEST(arena.allocations.size() > 0u);
     BOOST_TEST(arena.live() == 0u);

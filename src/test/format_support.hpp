@@ -30,7 +30,7 @@
 
 namespace bq::test {
 
-using documents = boost::mpl::list<bq::doc, pmr_doc>;
+using documents = boost::mpl::list<bq::doc, bq::pmr::doc>;
 
 inline constexpr std::array all_conditions{
     bq::format::errc::syntax,       bq::format::errc::depth_limit, bq::format::errc::entry_limit,
@@ -195,7 +195,7 @@ inline constexpr std::string_view failing_input = "!";
 
 template <class Tree>
 std::pmr::memory_resource const* resource_of(Tree const& tree) {
-    if constexpr (std::same_as<Tree, pmr_doc>) {
+    if constexpr (std::same_as<Tree, bq::pmr::doc>) {
         return tree.get_allocator().resource();
     } else {
         return nullptr;

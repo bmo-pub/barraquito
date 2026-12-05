@@ -21,6 +21,7 @@
 #include <ios>
 #include <iosfwd>
 #include <memory>
+#include <memory_resource>
 #include <ranges>
 #include <span>
 #include <streambuf>
@@ -40,7 +41,8 @@ enum class errc {
     profile_mismatch,
     undetected_format,
     unknown_setting,
-    invalid_setting
+    invalid_setting,
+    unsupported_tree
 };
 
 // ADR 0047: Multiplexer codes map to no `bq::format::errc` condition.
@@ -58,6 +60,8 @@ constexpr error_info describe(errc code) noexcept {
         return {"unknown setting"};
     case errc::invalid_setting:
         return {"invalid setting"};
+    case errc::unsupported_tree:
+        return {"unsupported tree type"};
     }
     return {};
 }
@@ -102,6 +106,38 @@ struct write_request {
     bq::doc const& settings;
 };
 
+// ADR 0062: `root` already holds the caller's allocator.
+struct pmr_read_request {
+    std::variant<std::string_view, std::span<std::byte const>> input;
+    profile_base const& profile;
+    bq::doc const& settings;
+    bq::pmr::doc& root;
+};
+
+struct pmr_write_request {
+    bq::pmr::doc const& tree;
+    profile_base const& profile;
+    bq::doc const& settings;
+};
+
+// ADR 0062: `Tree` is only `bq::doc` or `bq::pmr::doc`.
+template <class Tree>
+struct requests_for;
+
+template <>
+struct requests_for<bq::doc> {
+    static constexpr bool is_pmr = false;
+    using read = read_request;
+    using write = write_request;
+};
+
+template <>
+struct requests_for<bq::pmr::doc> {
+    static constexpr bool is_pmr = true;
+    using read = pmr_read_request;
+    using write = pmr_write_request;
+};
+
 class text_sink final {
 public:
     explicit text_sink(std::streambuf& buffer) noexcept : buffer_(buffer) {}
@@ -132,7 +168,7 @@ private:
     std::streambuf& buffer_;
 };
 
-// ADR 0055: a new virtual comes only with a default body, so a derived user class stays correct.
+// ADR 0062: a new virtual comes only with a default body, so a derived user class stays correct.
 // Spec section 12, notes for backend authors:
 // - A parallel backend creates its own threads (`std::jthread`), controlled by its own options in
 //   its Sub-document (for example `threads`, default 1 = serial). No key is shared between Formats
@@ -142,7 +178,7 @@ private:
 //   wins; worker exceptions return through `std::exception_ptr`.
 // - A parallel writer writes per-worker strings and appends them in order to the sink through
 //   `put_run`.
-// - A parallel backend reads a Tree whose allocator is not `std::allocator` serially.
+// - A parallel backend always reads a `pmr` Tree serially (ADR 0062).
 class base {
 public:
     virtual ~base() = default;
@@ -158,10 +194,39 @@ public:
                                                   text_sink& sink) const = 0;
     virtual std::expected<void, mux::error> write(write_request const& request,
                                                   bytes_sink& sink) const = 0;
+    // ADR 0062: new names, so a user override of `read` or `write` hides none of them.
+    virtual std::expected<void, mux::error> read_pmr(pmr_read_request const& request) const;
+    virtual std::expected<void, mux::error> write_pmr(pmr_write_request const& request,
+                                                      text_sink& sink) const;
+    virtual std::expected<void, mux::error> write_pmr(pmr_write_request const& request,
+                                                      bytes_sink& sink) const;
 };
 
 inline std::expected<void, mux::error> base::check_settings(bq::doc const&) const {
     return {};
+}
+
+namespace detail {
+
+inline std::expected<void, mux::error> unsupported_tree(base const& format) {
+    mux::error failure{{errc::unsupported_tree, 0}};
+    failure.format = &format;
+    return std::unexpected(std::move(failure));
+}
+
+} // namespace detail
+
+inline std::expected<void, mux::error> base::read_pmr(pmr_read_request const&) const {
+    return detail::unsupported_tree(*this);
+}
+
+inline std::expected<void, mux::error> base::write_pmr(pmr_write_request const&, text_sink&) const {
+    return detail::unsupported_tree(*this);
+}
+
+inline std::expected<void, mux::error> base::write_pmr(pmr_write_request const&,
+                                                       bytes_sink&) const {
+    return detail::unsupported_tree(*this);
 }
 
 } // namespace bq::format::mux
@@ -290,6 +355,9 @@ concept byte_sink =
 
 namespace detail {
 
+template <class A>
+concept allocator_arg = std::convertible_to<A const&, std::pmr::polymorphic_allocator<>>;
+
 template <class Tag>
 concept profile_tag = std::is_class_v<Tag> && requires {
     { &Tag::name } -> std::same_as<std::string_view const*>;
@@ -372,94 +440,221 @@ private:
 #define BQ_MUX_DELETED(reason) delete
 #endif
 
-// ADR 0054: the type of `bq::mux`. Stateless; every call throws `bq::format::exception`.
-class frontend {
+// ADR 0054: the type of `bq::mux` and, for `bq::pmr::doc` (ADR 0062), of `bq::pmr::mux`.
+// Stateless; every call throws `bq::format::exception`.
+template <class Tree>
+class basic_frontend {
+    static constexpr bool is_pmr = requests_for<Tree>::is_pmr;
+
 public:
     using format_arg = detail::format_arg;
     using profile_arg = detail::profile_arg;
+    // ADR 0044: the allocator is always last; without it, the default resource is used. It is a
+    // template parameter, so `{}` selects a Profile, not an allocator.
+    using allocator_type = std::pmr::polymorphic_allocator<>;
 
     // ADR 0048: only a `std::filesystem::path` names a file; no string converts to one here.
     template <std::same_as<std::filesystem::path> Path>
-    bq::doc read(Path const& source, format_arg format = id::detect,
-                 profile_arg profile = {}) const {
-        return read_path(source, format, profile, nullptr);
+    Tree read(Path const& source, format_arg format = id::detect, profile_arg profile = {}) const {
+        return read_path(source, format, profile, nullptr, Tree());
     }
 
     template <std::same_as<std::filesystem::path> Path>
-    bq::doc read(Path const& source, format_arg format, profile_arg profile,
-                 bq::doc const& settings) const {
-        return read_path(source, format, profile, &settings);
+    Tree read(Path const& source, format_arg format, profile_arg profile,
+              bq::doc const& settings) const {
+        return read_path(source, format, profile, &settings, Tree());
     }
 
-    bq::doc read(std::istream& source, format_arg format, profile_arg profile = {}) const;
-    bq::doc read(std::istream& source, format_arg format, profile_arg profile,
-                 bq::doc const& settings) const;
-    bq::doc read(std::streambuf& source, format_arg format, profile_arg profile = {}) const;
-    bq::doc read(std::streambuf& source, format_arg format, profile_arg profile,
-                 bq::doc const& settings) const;
+    template <std::same_as<std::filesystem::path> Path, detail::allocator_arg A>
+    Tree read(Path const& source, A const& allocator) const
+        requires is_pmr
+    {
+        return read_path(source, id::detect, {}, nullptr, Tree(allocator_type(allocator)));
+    }
 
-    template <byte_source R>
-    bq::doc read(R const& source, format_arg format, profile_arg profile = {}) const {
-        return read_bytes(as_bytes(source), format, profile, nullptr);
+    template <std::same_as<std::filesystem::path> Path, detail::allocator_arg A>
+    Tree read(Path const& source, format_arg format, A const& allocator) const
+        requires is_pmr
+    {
+        return read_path(source, format, {}, nullptr, Tree(allocator_type(allocator)));
+    }
+
+    template <std::same_as<std::filesystem::path> Path, detail::allocator_arg A>
+    Tree read(Path const& source, format_arg format, profile_arg profile, A const& allocator) const
+        requires is_pmr
+    {
+        return read_path(source, format, profile, nullptr, Tree(allocator_type(allocator)));
+    }
+
+    template <std::same_as<std::filesystem::path> Path, detail::allocator_arg A>
+    Tree read(Path const& source, format_arg format, profile_arg profile, bq::doc const& settings,
+              A const& allocator) const
+        requires is_pmr
+    {
+        return read_path(source, format, profile, &settings, Tree(allocator_type(allocator)));
+    }
+
+    Tree read(std::istream& source, format_arg format, profile_arg profile = {}) const {
+        return read_istream(source, format, profile, nullptr, Tree());
+    }
+
+    Tree read(std::istream& source, format_arg format, profile_arg profile,
+              bq::doc const& settings) const {
+        return read_istream(source, format, profile, &settings, Tree());
+    }
+
+    template <detail::allocator_arg A>
+    Tree read(std::istream& source, format_arg format, A const& allocator) const
+        requires is_pmr
+    {
+        return read_istream(source, format, {}, nullptr, Tree(allocator_type(allocator)));
+    }
+
+    template <detail::allocator_arg A>
+    Tree read(std::istream& source, format_arg format, profile_arg profile,
+              A const& allocator) const
+        requires is_pmr
+    {
+        return read_istream(source, format, profile, nullptr, Tree(allocator_type(allocator)));
+    }
+
+    template <detail::allocator_arg A>
+    Tree read(std::istream& source, format_arg format, profile_arg profile, bq::doc const& settings,
+              A const& allocator) const
+        requires is_pmr
+    {
+        return read_istream(source, format, profile, &settings, Tree(allocator_type(allocator)));
+    }
+
+    Tree read(std::streambuf& source, format_arg format, profile_arg profile = {}) const {
+        return read_streambuf(source, format, profile, nullptr, Tree());
+    }
+
+    Tree read(std::streambuf& source, format_arg format, profile_arg profile,
+              bq::doc const& settings) const {
+        return read_streambuf(source, format, profile, &settings, Tree());
+    }
+
+    template <detail::allocator_arg A>
+    Tree read(std::streambuf& source, format_arg format, A const& allocator) const
+        requires is_pmr
+    {
+        return read_streambuf(source, format, {}, nullptr, Tree(allocator_type(allocator)));
+    }
+
+    template <detail::allocator_arg A>
+    Tree read(std::streambuf& source, format_arg format, profile_arg profile,
+              A const& allocator) const
+        requires is_pmr
+    {
+        return read_streambuf(source, format, profile, nullptr, Tree(allocator_type(allocator)));
+    }
+
+    template <detail::allocator_arg A>
+    Tree read(std::streambuf& source, format_arg format, profile_arg profile,
+              bq::doc const& settings, A const& allocator) const
+        requires is_pmr
+    {
+        return read_streambuf(source, format, profile, &settings, Tree(allocator_type(allocator)));
     }
 
     template <byte_source R>
-    bq::doc read(R const& source, format_arg format, profile_arg profile,
-                 bq::doc const& settings) const {
-        return read_bytes(as_bytes(source), format, profile, &settings);
+    Tree read(R const& source, format_arg format, profile_arg profile = {}) const {
+        return read_bytes(as_bytes(source), format, profile, nullptr, Tree());
+    }
+
+    template <byte_source R>
+    Tree read(R const& source, format_arg format, profile_arg profile,
+              bq::doc const& settings) const {
+        return read_bytes(as_bytes(source), format, profile, &settings, Tree());
+    }
+
+    template <byte_source R, detail::allocator_arg A>
+    Tree read(R const& source, format_arg format, A const& allocator) const
+        requires is_pmr
+    {
+        return read_bytes(as_bytes(source), format, {}, nullptr, Tree(allocator_type(allocator)));
+    }
+
+    template <byte_source R, detail::allocator_arg A>
+    Tree read(R const& source, format_arg format, profile_arg profile, A const& allocator) const
+        requires is_pmr
+    {
+        return read_bytes(as_bytes(source), format, profile, nullptr,
+                          Tree(allocator_type(allocator)));
+    }
+
+    template <byte_source R, detail::allocator_arg A>
+    Tree read(R const& source, format_arg format, profile_arg profile, bq::doc const& settings,
+              A const& allocator) const
+        requires is_pmr
+    {
+        return read_bytes(as_bytes(source), format, profile, &settings,
+                          Tree(allocator_type(allocator)));
     }
 
     // ADR 0048: content is `"..."sv`; a file is `std::filesystem::path("...")`.
     template <class... Rest>
-    bq::doc read(char const*, Rest&&...) const =
+    Tree read(char const*, Rest&&...) const =
         BQ_MUX_DELETED("a string literal is ambiguous: write \"...\"sv for content or "
                        "std::filesystem::path(\"...\") for a file");
 
     // ADR 0048: truncates and writes in place, after the checks of ADR 0051.
     template <std::same_as<std::filesystem::path> Path>
-    void write(bq::doc const& tree, Path const& sink, format_arg format = id::detect,
+    void write(Tree const& tree, Path const& sink, format_arg format = id::detect,
                profile_arg profile = {}) const {
         write_path(tree, sink, format, profile, nullptr);
     }
 
     template <std::same_as<std::filesystem::path> Path>
-    void write(bq::doc const& tree, Path const& sink, format_arg format, profile_arg profile,
+    void write(Tree const& tree, Path const& sink, format_arg format, profile_arg profile,
                bq::doc const& settings) const {
         write_path(tree, sink, format, profile, &settings);
     }
 
-    void write(bq::doc const& tree, std::ostream& sink, format_arg format,
-               profile_arg profile = {}) const;
-    void write(bq::doc const& tree, std::ostream& sink, format_arg format, profile_arg profile,
-               bq::doc const& settings) const;
-    void write(bq::doc const& tree, std::streambuf& sink, format_arg format,
-               profile_arg profile = {}) const;
-    void write(bq::doc const& tree, std::streambuf& sink, format_arg format, profile_arg profile,
-               bq::doc const& settings) const;
+    void write(Tree const& tree, std::ostream& sink, format_arg format,
+               profile_arg profile = {}) const {
+        write_ostream(tree, sink, format, profile, nullptr);
+    }
+
+    void write(Tree const& tree, std::ostream& sink, format_arg format, profile_arg profile,
+               bq::doc const& settings) const {
+        write_ostream(tree, sink, format, profile, &settings);
+    }
+
+    void write(Tree const& tree, std::streambuf& sink, format_arg format,
+               profile_arg profile = {}) const {
+        write_streambuf(tree, sink, format, profile, nullptr);
+    }
+
+    void write(Tree const& tree, std::streambuf& sink, format_arg format, profile_arg profile,
+               bq::doc const& settings) const {
+        write_streambuf(tree, sink, format, profile, &settings);
+    }
 
     // ADR 0048: appends; the container is not cleared.
     template <byte_sink C>
-    void write(bq::doc const& tree, C& sink, format_arg format, profile_arg profile = {}) const {
+    void write(Tree const& tree, C& sink, format_arg format, profile_arg profile = {}) const {
         detail::container_streambuf<C> buffer(sink);
         write_streambuf(tree, buffer, format, profile, nullptr);
     }
 
     template <byte_sink C>
-    void write(bq::doc const& tree, C& sink, format_arg format, profile_arg profile,
+    void write(Tree const& tree, C& sink, format_arg format, profile_arg profile,
                bq::doc const& settings) const {
         detail::container_streambuf<C> buffer(sink);
         write_streambuf(tree, buffer, format, profile, &settings);
     }
 
     template <byte_sink C = std::string>
-    C write(bq::doc const& tree, format_arg format, profile_arg profile = {}) const {
+    C write(Tree const& tree, format_arg format, profile_arg profile = {}) const {
         C sink{};
         write(tree, sink, format, profile);
         return sink;
     }
 
     template <byte_sink C = std::string>
-    C write(bq::doc const& tree, format_arg format, profile_arg profile,
+    C write(Tree const& tree, format_arg format, profile_arg profile,
             bq::doc const& settings) const {
         C sink{};
         write(tree, sink, format, profile, settings);
@@ -468,7 +663,7 @@ public:
 
     // ADR 0048: a file is `std::filesystem::path("...")`; a Format is `bq::format::id::...`.
     template <class... Rest>
-    void write(bq::doc const&, char const*, Rest&&...) const = BQ_MUX_DELETED(
+    void write(Tree const&, char const*, Rest&&...) const = BQ_MUX_DELETED(
         "a string literal is ambiguous: write std::filesystem::path(\"...\") for a file or "
         "bq::format::id::... for a Format");
 
@@ -478,22 +673,27 @@ private:
         return std::as_bytes(std::span(std::ranges::data(source), std::ranges::size(source)));
     }
 
-    // ADR 0051: `settings` null is `current_settings()`.
-    bq::doc read_path(std::filesystem::path const& source, format_arg format, profile_arg profile,
-                      bq::doc const* settings) const;
-    bq::doc read_bytes(std::span<std::byte const> source, format_arg format, profile_arg profile,
-                       bq::doc const* settings) const;
-    bq::doc read_istream(std::istream& source, format_arg format, profile_arg profile,
-                         bq::doc const* settings) const;
-    bq::doc read_streambuf(std::streambuf& source, format_arg format, profile_arg profile,
-                           bq::doc const* settings) const;
-    void write_path(bq::doc const& tree, std::filesystem::path const& sink, format_arg format,
+    // ADR 0051: `settings` null is `current_settings()`. `root` is empty and holds the allocator.
+    Tree read_path(std::filesystem::path const& source, format_arg format, profile_arg profile,
+                   bq::doc const* settings, Tree root) const;
+    Tree read_bytes(std::span<std::byte const> source, format_arg format, profile_arg profile,
+                    bq::doc const* settings, Tree root) const;
+    Tree read_istream(std::istream& source, format_arg format, profile_arg profile,
+                      bq::doc const* settings, Tree root) const;
+    Tree read_streambuf(std::streambuf& source, format_arg format, profile_arg profile,
+                        bq::doc const* settings, Tree root) const;
+    void write_path(Tree const& tree, std::filesystem::path const& sink, format_arg format,
                     profile_arg profile, bq::doc const* settings) const;
-    void write_streambuf(bq::doc const& tree, std::streambuf& sink, format_arg format,
+    void write_streambuf(Tree const& tree, std::streambuf& sink, format_arg format,
                          profile_arg profile, bq::doc const* settings) const;
-    void write_ostream(bq::doc const& tree, std::ostream& sink, format_arg format,
-                       profile_arg profile, bq::doc const* settings) const;
+    void write_ostream(Tree const& tree, std::ostream& sink, format_arg format, profile_arg profile,
+                       bq::doc const* settings) const;
 };
+
+extern template class basic_frontend<bq::doc>;
+extern template class basic_frontend<bq::pmr::doc>;
+
+using frontend = basic_frontend<bq::doc>;
 
 #undef BQ_MUX_DELETED
 
@@ -504,3 +704,9 @@ namespace bq {
 inline constexpr format::mux::frontend mux{};
 
 } // namespace bq
+
+namespace bq::pmr {
+
+inline constexpr format::mux::basic_frontend<bq::pmr::doc> mux{};
+
+} // namespace bq::pmr

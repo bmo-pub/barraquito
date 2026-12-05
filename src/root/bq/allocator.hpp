@@ -1,5 +1,7 @@
 #pragma once
 
+#include <bq/detail/config.hpp>
+
 #include <algorithm>
 #include <bit>
 #include <concepts>
@@ -8,7 +10,10 @@
 #include <memory>
 #include <memory_resource>
 #include <new>
+#include <string>
 #include <type_traits>
+#include <typeinfo>
+#include <vector>
 
 namespace bq {
 
@@ -230,6 +235,49 @@ private:
 };
 
 } // namespace pmr
+
+namespace detail::allocator {
+
+template <class A>
+inline constexpr bool pmr_family = false;
+
+template <class T>
+inline constexpr bool pmr_family<std::pmr::polymorphic_allocator<T>> = true;
+
+template <class T, std::size_t Alignment>
+inline constexpr bool pmr_family<pmr::aligned_allocator<T, Alignment>> = true;
+
+// ADR 0061: an exact type match, compared by address. A derived resource can override
+// `do_deallocate`, and a duplicate `type_info` only keeps the walk.
+BQ_NOINLINE inline bool ignores_deallocation(std::pmr::memory_resource* resource) noexcept {
+    return &typeid(*resource) == &typeid(std::pmr::monotonic_buffer_resource);
+}
+
+} // namespace detail::allocator
+
+namespace pmr {
+
+// ADR 0061: `true` means that destroying a `T` only returns memory to its `pmr`-family allocator.
+template <class T>
+inline constexpr bool releasable = std::is_trivially_destructible_v<T>;
+
+template <class C, class Traits, class A>
+inline constexpr bool releasable<std::basic_string<C, Traits, A>> =
+    detail::allocator::pmr_family<A>;
+
+template <class T, class A>
+inline constexpr bool releasable<std::vector<T, A>> =
+    detail::allocator::pmr_family<A> && std::is_trivially_destructible_v<T>;
+
+} // namespace pmr
+
+namespace detail {
+
+// ADR 0061: a Tree whose children are `Container` checks only its Payload (`tree.hpp`).
+template <class Element, class Container>
+inline constexpr bool releasable_element = pmr::releasable<Element>;
+
+} // namespace detail
 
 template <class T, std::size_t Alignment>
 struct allocator_traits<aligned_allocator<T, Alignment>>

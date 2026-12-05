@@ -80,15 +80,15 @@ BOOST_AUTO_TEST_CASE(the_allocator_constructs_the_root_and_reaches_every_entry) 
     bq::test::counting_resource counting;
     std::pmr::monotonic_buffer_resource arena(&counting);
     std::pmr::polymorphic_allocator<> const allocator(&arena);
-    std::optional<bq::test::pmr_doc> result;
-    result = bq::csv.read<bq::test::pmr_doc>(text, cells, allocator).value();
+    std::optional<bq::pmr::doc> result;
+    result = bq::csv.read<bq::pmr::doc>(text, cells, allocator).value();
     BOOST_TEST(!counting.allocations.empty());
     BOOST_TEST(result->get_allocator().resource() == &arena);
     auto const& [key, row] = *result->children().begin();
     BOOST_TEST(key.get_allocator().resource() == &arena);
     BOOST_TEST(row.get_allocator().resource() == &arena);
     BOOST_TEST(row.children().begin()->second.get_allocator().resource() == &arena);
-    BOOST_TEST((*result == rows_of<bq::test::pmr_doc>(
+    BOOST_TEST((*result == rows_of<bq::pmr::doc>(
                                {{"a payload too long for the inline buffer of the tree", "b"}})));
 }
 
@@ -96,7 +96,7 @@ BOOST_AUTO_TEST_CASE(the_allocator_only_overload_reads_with_default_options) {
     bq::test::counting_resource counting;
     std::pmr::monotonic_buffer_resource arena(&counting);
     std::pmr::polymorphic_allocator<> const allocator(&arena);
-    auto const result = bq::csv.read<bq::test::pmr_doc>("", allocator);
+    auto const result = bq::csv.read<bq::pmr::doc>("", allocator);
     BOOST_TEST_REQUIRE(result.has_value());
     BOOST_TEST(result->get_allocator().resource() == &arena);
     BOOST_TEST(result->children().empty());

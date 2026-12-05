@@ -211,7 +211,7 @@ BOOST_AUTO_TEST_CASE(generic_sequence_and_pmr_documents) {
     BOOST_TEST(std::get<0>(sequence.as<std::tuple<int, std::string>>()) == 5);
 
     bq::test::counting_resource resource;
-    bq::test::pmr_doc document(&resource);
+    bq::pmr::doc document(&resource);
     document.put(std::pair{11, 12});
     BOOST_TEST((document.as<std::pair<int, int>>().second == 12));
     BOOST_TEST(document.get_allocator().resource() == &resource);

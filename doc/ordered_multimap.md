@@ -228,6 +228,54 @@ container uses the default resource. Allocators with fancy pointers are not supp
 Swapping containers whose allocators compare unequal and do not propagate on swap is undefined
 behaviour, as for standard containers.
 
+## Destructor skip in a monotonic arena
+
+In a `std::pmr::monotonic_buffer_resource`, the destructor does not destroy the elements, because
+the arena ignores every `deallocate` call (ADR 0061). The container's own order array still
+deallocates normally. The destructor skips the walk when both checks pass:
+
+1. **Static check**: `bq::pmr::releasable<Key>` is true, the Mapped type is releasable, the order
+   container is releasable, and the allocator is a `std::pmr::polymorphic_allocator<T>` or a
+   `bq::pmr::aligned_allocator<T, N>`. If the Mapped type is a `bq::tree` whose children container
+   is this container, only its Payload is checked.
+2. **Run-time check**, only for a non-empty container: the dynamic type of the allocator's
+   resource is exactly `std::pmr::monotonic_buffer_resource`. A derived resource can override
+   `do_deallocate`, so it keeps the walk.
+
+This applies to every `pmr` container, not only to `bq::pmr::doc`. A container with
+`std::allocator` (for example in `bq::doc`) always destroys its elements. `std::string` Keys under
+a `pmr` allocator allocate from the heap, so they keep the walk.
+
+### `bq::pmr::releasable`
+
+```cpp
+namespace bq::pmr {
+template <class T>
+inline constexpr bool releasable = std::is_trivially_destructible_v<T>;
+}
+```
+
+`releasable<T>` is `true` when destroying a `T` only returns memory to its `pmr`-family allocator
+and has no other effect. The library sets it for:
+
+- `std::basic_string<C, Traits, A>` with a `pmr`-family `A` (so `std::pmr::string`).
+- `std::vector<T, A>`, `bq::flexarray<T, Tag, A>` and `bq::compact_vector<T, A, Options>` with a
+  `pmr`-family `A` and a trivially destructible `T`.
+- `bq::ordered_multimap` and `bq::ordered_map` when the static check above passes and the hash and
+  key-equality types are releasable.
+- `bq::tree<Payload, Children>` when the Payload and the children container are releasable.
+
+You can specialize it for your own types:
+
+```cpp
+template <>
+inline constexpr bool bq::pmr::releasable<my_payload> = true;
+```
+
+**Warning**: if you set `releasable<T>` to `true` for a type whose destructor does more than
+return memory to the arena, that destructor does not run in a monotonic arena. Its resources leak
+and its side effects are lost.
+
 ## Exception guarantees
 
 - **Strong**: single-element `emplace`, `insert`, `emplace_back`, `push_back`, `try_emplace`;

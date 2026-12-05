@@ -161,7 +161,6 @@ struct throwing_assignment {
 
 using throwing_tree = bq::assoc_tree<std::string, throwing_assignment>;
 using no_default_tree = bq::assoc_tree<std::string, bq::test::no_default>;
-using bq::test::pmr_doc;
 
 template <class Tree, class Source>
 concept mergeable = requires(Tree&& tree, Source&& source) {
@@ -394,9 +393,9 @@ BOOST_AUTO_TEST_CASE(pmr_documents_keep_the_destination_resource) {
     bq::test::counting_resource other;
     auto const long_key = bq::test::long_text('k');
     auto const long_value = bq::test::long_text('v');
-    pmr_doc destination(&arena);
+    bq::pmr::doc destination(&arena);
     destination.put(bq::single("existing"sv), long_value);
-    pmr_doc source(&other);
+    bq::pmr::doc source(&other);
     source.put(bq::single("existing"sv), long_value + "!");
     source.put(bq::single(std::string_view(long_key)) / bq::single(std::string_view(long_key)),
                long_value);

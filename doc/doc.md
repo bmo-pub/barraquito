@@ -40,21 +40,50 @@ bq::doc& server = root.at(bq::single("server"sv));               // a Sub-docume
 
 ### Allocators
 
-`bq::doc` uses `std::allocator`. For a Document in a memory resource, spell the
-`bq::pmr::assoc_tree` with the same parts. Keys, Payloads and nested Entries all allocate from the
-resource given to the root:
+`bq::doc` uses `std::allocator`. `bq::pmr::doc` is the same Document with
+`std::pmr::polymorphic_allocator<>` and `std::pmr::string` Keys. Keys, Payloads, nested Entries,
+order arrays and the index all allocate from the resource given to the root:
 
 ```cpp
-using pmr_doc = bq::pmr::assoc_tree<std::pmr::string, bq::pmr::flexarray<std::byte>,
-                                    bq::doc::children_type::hasher,
-                                    bq::doc::children_type::key_equal>;
-
 std::pmr::monotonic_buffer_resource arena;
-pmr_doc root(&arena);
+bq::pmr::doc root(&arena);
 root.put(bq::single("title"sv), "Barraquito");
+
+auto built = bq::pmr::make_doc(&arena, {{"name", "barraquito"}, {"port", 8080}});
+auto read = bq::json.read<bq::pmr::doc>(text, &arena).value();   // allocator is always last
 ```
 
-Copies, moves and lifetime follow `bq::tree`.
+`bq::pmr::doc` is meant for an arena from the caller. Without one (on the default resource) it is
+slower than `bq::doc`.
+
+In a `std::pmr::monotonic_buffer_resource`, destroying a `bq::pmr::doc` does not walk its Entries
+(see [the destructor skip](ordered_multimap.md#destructor-skip-in-a-monotonic-arena)).
+
+A `pmr` Tree with `std::string` Keys compiles, but its Keys allocate from the heap, not from the
+resource, and they turn off the destructor skip.
+
+There is no `bq::pmr::json` (or other `pmr` Format object): every static Format already reads any
+Document Tree with `read<bq::pmr::doc>(input[, profile][, options], allocator)`, and `write` takes
+any Document Tree.
+
+Copies, moves and lifetime follow `bq::tree`: a plain copy uses the default resource; use
+`bq::pmr::doc copy(root, &arena);` to copy into an arena.
+
+`bq::pmr::mux` is the Multiplexer for `bq::pmr::doc`. It has the same `read` and `write` forms as
+`bq::mux`, and Settings stay `bq::doc`. Each `read` form also takes an allocator as its last
+argument. The returned Document uses that allocator; without one, it uses the default resource:
+
+```cpp
+auto from_text = bq::pmr::mux.read(text, bq::format::id::json, &arena);
+auto from_file = bq::pmr::mux.read(std::filesystem::path("app.cbor"), &arena);
+auto limited = bq::pmr::mux.read(bytes, bq::format::id::cbor, {}, settings, &arena);
+bq::pmr::mux.write(from_text, std::filesystem::path("app.json"));
+```
+
+The built-in Formats read and write `bq::pmr::doc`. A user Format that derives from
+`bq::format::mux::base` must override `read_pmr` and both `write_pmr` functions for it. If it does
+not, `bq::pmr::mux` throws `bq::format::exception` with `bq::format::mux::errc::unsupported_tree`.
+A parallel backend always reads a `bq::pmr::doc` serially.
 
 ### Interop Documents
 

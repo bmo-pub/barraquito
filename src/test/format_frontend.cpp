@@ -93,10 +93,10 @@ concept reads_stream_in_every_overload =
         format.read(stream, {});
         format.read(stream, bq::profile::interop);
         format.read(stream, bq::profile::interop, {});
-        format.template read<bq::test::pmr_doc>(stream, allocator);
-        format.template read<bq::test::pmr_doc>(stream, {}, allocator);
-        format.template read<bq::test::pmr_doc>(stream, bq::profile::interop, allocator);
-        format.template read<bq::test::pmr_doc>(stream, bq::profile::interop, {}, allocator);
+        format.template read<bq::pmr::doc>(stream, allocator);
+        format.template read<bq::pmr::doc>(stream, {}, allocator);
+        format.template read<bq::pmr::doc>(stream, bq::profile::interop, allocator);
+        format.template read<bq::pmr::doc>(stream, bq::profile::interop, {}, allocator);
     };
 
 static_assert(reads_stream_in_every_overload<decltype(text_format), std::istream>);
@@ -153,7 +153,7 @@ private:
 };
 
 static_assert(
-    reads_into_with<decltype(text_format), bq::test::pmr_doc, std::pmr::polymorphic_allocator<>>);
+    reads_into_with<decltype(text_format), bq::pmr::doc, std::pmr::polymorphic_allocator<>>);
 static_assert(!reads_into_with<decltype(text_format), bq::doc, std::pmr::polymorphic_allocator<>>);
 
 static_assert(!std::is_constructible_v<bq::profile::native_t>);
@@ -219,37 +219,37 @@ BOOST_AUTO_TEST_CASE(read_with_a_profile_takes_empty_and_designated_options) {
 BOOST_AUTO_TEST_CASE(the_allocator_constructs_the_root_in_every_allocator_overload) {
     std::pmr::monotonic_buffer_resource arena;
     std::pmr::polymorphic_allocator<> const allocator(&arena);
-    using bq::test::pmr_doc;
 
-    BOOST_TEST(text_format.read<pmr_doc>("[]"sv, {.limit = 1}, allocator).has_value());
+    BOOST_TEST(text_format.read<bq::pmr::doc>("[]"sv, {.limit = 1}, allocator).has_value());
     BOOST_TEST((last_read.profile == profile_seen::native));
     BOOST_TEST(last_read.options.limit == 1);
     BOOST_TEST(last_read.resource == &arena);
 
     last_read = {};
-    BOOST_TEST(text_format.read<pmr_doc>("[]"sv, {}, allocator).has_value());
+    BOOST_TEST(text_format.read<bq::pmr::doc>("[]"sv, {}, allocator).has_value());
     BOOST_TEST(last_read.options.limit == 0);
     BOOST_TEST(last_read.resource == &arena);
 
     last_read = {};
-    BOOST_TEST(text_format.read<pmr_doc>("[]"sv, allocator).has_value());
+    BOOST_TEST(text_format.read<bq::pmr::doc>("[]"sv, allocator).has_value());
     BOOST_TEST((last_read.profile == profile_seen::native));
     BOOST_TEST(last_read.resource == &arena);
 
     last_read = {};
-    BOOST_TEST(text_format.read<pmr_doc>("[]"sv, bq::profile::interop, {.other = 2}, allocator)
+    BOOST_TEST(text_format.read<bq::pmr::doc>("[]"sv, bq::profile::interop, {.other = 2}, allocator)
                    .has_value());
     BOOST_TEST((last_read.profile == profile_seen::interop));
     BOOST_TEST(last_read.options.other == 2);
     BOOST_TEST(last_read.resource == &arena);
 
     last_read = {};
-    BOOST_TEST(text_format.read<pmr_doc>("[]"sv, bq::profile::interop, {}, allocator).has_value());
+    BOOST_TEST(
+        text_format.read<bq::pmr::doc>("[]"sv, bq::profile::interop, {}, allocator).has_value());
     BOOST_TEST((last_read.profile == profile_seen::interop));
     BOOST_TEST(last_read.resource == &arena);
 
     last_read = {};
-    BOOST_TEST(text_format.read<pmr_doc>("[]"sv, bq::profile::interop, allocator).has_value());
+    BOOST_TEST(text_format.read<bq::pmr::doc>("[]"sv, bq::profile::interop, allocator).has_value());
     BOOST_TEST((last_read.profile == profile_seen::interop));
     BOOST_TEST(last_read.options.other == 0);
     BOOST_TEST(last_read.resource == &arena);

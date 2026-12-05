@@ -242,20 +242,19 @@ BOOST_AUTO_TEST_CASE(the_allocator_constructs_the_root_and_reaches_every_entry) 
     bq::test::counting_resource counting;
     std::pmr::monotonic_buffer_resource arena(&counting);
     std::pmr::polymorphic_allocator<> const allocator(&arena);
-    auto const result = bq::msgpack.read<bq::test::pmr_doc>(data, {}, allocator).value();
-    BOOST_TEST((bq::msgpack.read<bq::test::pmr_doc>(data, allocator).value() == result));
-    BOOST_TEST((bq::msgpack.read<bq::test::pmr_doc>(data, bq::profile::native, allocator).value() ==
-                result));
+    auto const result = bq::msgpack.read<bq::pmr::doc>(data, {}, allocator).value();
+    BOOST_TEST((bq::msgpack.read<bq::pmr::doc>(data, allocator).value() == result));
     BOOST_TEST(
-        (bq::msgpack.read<bq::test::pmr_doc>(data, bq::profile::native, {}, allocator).value() ==
-         result));
+        (bq::msgpack.read<bq::pmr::doc>(data, bq::profile::native, allocator).value() == result));
+    BOOST_TEST((bq::msgpack.read<bq::pmr::doc>(data, bq::profile::native, {}, allocator).value() ==
+                result));
     BOOST_TEST(!counting.allocations.empty());
     BOOST_TEST(result.get_allocator().resource() == &arena);
     auto const& [read_key, list] = *result.children().begin();
     BOOST_TEST(read_key.get_allocator().resource() == &arena);
     BOOST_TEST(list.get_allocator().resource() == &arena);
     BOOST_TEST(
-        (result == bq::make_tree<bq::test::pmr_doc>({
+        (result == bq::make_tree<bq::pmr::doc>({
                        {std::string_view(key), {{bq::append(""sv), std::string_view(payload)}}},
                    })));
 }
@@ -265,8 +264,7 @@ BOOST_AUTO_TEST_CASE(allocator_exceptions_pass_through) {
     bq::test::switchable_resource failing;
     failing.failing = true;
     std::pmr::polymorphic_allocator<> const allocator(&failing);
-    BOOST_CHECK_THROW((void)bq::msgpack.read<bq::test::pmr_doc>(data, {}, allocator),
-                      std::bad_alloc);
+    BOOST_CHECK_THROW((void)bq::msgpack.read<bq::pmr::doc>(data, {}, allocator), std::bad_alloc);
 }
 
 // One case per group of kawanet/msgpack-test-suite

@@ -48,6 +48,11 @@ public:
                                           text_sink& sink) const override;
     std::expected<void, mux::error> write(write_request const& request,
                                           bytes_sink& sink) const override;
+    std::expected<void, mux::error> read_pmr(pmr_read_request const& request) const override;
+    std::expected<void, mux::error> write_pmr(pmr_write_request const& request,
+                                              text_sink& sink) const override;
+    std::expected<void, mux::error> write_pmr(pmr_write_request const& request,
+                                              bytes_sink& sink) const override;
 
 private:
     using format_type = std::remove_cvref_t<decltype(StaticFormat)>;
@@ -167,8 +172,41 @@ private:
         return failure;
     }
 
+    // ADR 0062: `bq::pmr::doc` reads with the allocator of `root`, so the move copies nothing.
+    template <class Tree>
+    std::expected<void, mux::error>
+    read_static(typename requests_for<Tree>::read const& request) const {
+        auto const options = decode_options<typename format_type::read_options>(request.settings);
+        if (!options) {
+            return std::unexpected(options.error());
+        }
+        return with_tag(request.profile, [&](auto tag) -> std::expected<void, mux::error> {
+            auto read_input = [&](auto const& input) {
+                if constexpr (requests_for<Tree>::is_pmr) {
+                    return StaticFormat.template read<Tree>(input, tag, *options,
+                                                            request.root.get_allocator());
+                } else {
+                    return StaticFormat.template read<Tree>(input, tag, *options);
+                }
+            };
+            auto result = [&] {
+                if constexpr (format_type::is_text) {
+                    return read_input(std::get<std::string_view>(request.input));
+                } else {
+                    return read_input(std::get<std::span<std::byte const>>(request.input));
+                }
+            }();
+            if (!result) {
+                return std::unexpected(copy_error(result.error(), request.profile));
+            }
+            request.root = std::move(*result);
+            return {};
+        });
+    }
+
     // ADR 0049: the static `streambuf&` write, so its 4 KiB sink is the only buffer.
-    std::expected<void, mux::error> write_streambuf(write_request const& request,
+    template <class Request>
+    std::expected<void, mux::error> write_streambuf(Request const& request,
                                                     std::streambuf& output) const {
         auto const options = decode_options<typename format_type::write_options>(request.settings);
         if (!options) {
@@ -214,26 +252,7 @@ adapter<StaticFormat>::check_settings(bq::doc const& settings) const {
 
 template <auto const& StaticFormat>
 std::expected<void, mux::error> adapter<StaticFormat>::read(read_request const& request) const {
-    auto const options = decode_options<typename format_type::read_options>(request.settings);
-    if (!options) {
-        return std::unexpected(options.error());
-    }
-    return with_tag(request.profile, [&](auto tag) -> std::expected<void, mux::error> {
-        auto result = [&] {
-            if constexpr (format_type::is_text) {
-                return StaticFormat.template read<bq::doc>(
-                    std::get<std::string_view>(request.input), tag, *options);
-            } else {
-                return StaticFormat.template read<bq::doc>(
-                    std::get<std::span<std::byte const>>(request.input), tag, *options);
-            }
-        }();
-        if (!result) {
-            return std::unexpected(copy_error(result.error(), request.profile));
-        }
-        request.root = std::move(*result);
-        return {};
-    });
+    return read_static<bq::doc>(request);
 }
 
 template <auto const& StaticFormat>
@@ -246,6 +265,26 @@ std::expected<void, mux::error> adapter<StaticFormat>::write(write_request const
 template <auto const& StaticFormat>
 std::expected<void, mux::error> adapter<StaticFormat>::write(write_request const& request,
                                                              bytes_sink& sink) const {
+    assert(!format_type::is_text);
+    return write_streambuf(request, sink.streambuf());
+}
+
+template <auto const& StaticFormat>
+std::expected<void, mux::error>
+adapter<StaticFormat>::read_pmr(pmr_read_request const& request) const {
+    return read_static<bq::pmr::doc>(request);
+}
+
+template <auto const& StaticFormat>
+std::expected<void, mux::error> adapter<StaticFormat>::write_pmr(pmr_write_request const& request,
+                                                                 text_sink& sink) const {
+    assert(format_type::is_text);
+    return write_streambuf(request, sink.streambuf());
+}
+
+template <auto const& StaticFormat>
+std::expected<void, mux::error> adapter<StaticFormat>::write_pmr(pmr_write_request const& request,
+                                                                 bytes_sink& sink) const {
     assert(!format_type::is_text);
     return write_streambuf(request, sink.streambuf());
 }

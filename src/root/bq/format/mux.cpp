@@ -240,13 +240,35 @@ call prepare(detail::format_arg format, detail::profile_arg profile,
     return chosen;
 }
 
-bq::doc read_view(call const& chosen, std::span<std::byte const> bytes) {
-    bq::doc root;
+std::expected<void, mux::error> dispatch(call const& chosen, read_request const& request) {
+    return chosen.format.read(request);
+}
+
+std::expected<void, mux::error> dispatch(call const& chosen, pmr_read_request const& request) {
+    return chosen.format.read_pmr(request);
+}
+
+template <class Sink>
+std::expected<void, mux::error> dispatch(call const& chosen, write_request const& request,
+                                         Sink& sink) {
+    return chosen.format.write(request, sink);
+}
+
+template <class Sink>
+std::expected<void, mux::error> dispatch(call const& chosen, pmr_write_request const& request,
+                                         Sink& sink) {
+    return chosen.format.write_pmr(request, sink);
+}
+
+template <class Tree>
+Tree read_view(call const& chosen, std::span<std::byte const> bytes, Tree root) {
+    using request = requests_for<Tree>::read;
     auto const input = chosen.format.kind() == data_kind::text
-                           ? decltype(read_request::input)(std::string_view(
+                           ? decltype(request::input)(std::string_view(
                                  reinterpret_cast<char const*>(bytes.data()), bytes.size()))
-                           : decltype(read_request::input)(bytes);
-    if (auto read = chosen.format.read({input, chosen.profile, chosen.sub_document, root}); !read) {
+                           : decltype(request::input)(bytes);
+    if (auto read = dispatch(chosen, request{input, chosen.profile, chosen.sub_document, root});
+        !read) {
         fail(std::move(read).error(), chosen);
     }
     return root;
@@ -304,66 +326,31 @@ auto with_name(std::filesystem::path const& name, Call&& call) {
     }
 }
 
-std::expected<void, mux::error> write_to(call const& chosen, bq::doc const& tree,
-                                         std::streambuf& output) {
-    write_request const request{tree, chosen.profile, chosen.sub_document};
+template <class Tree>
+std::expected<void, mux::error> write_by_kind(call const& chosen, Tree const& tree,
+                                              std::streambuf& output) {
+    typename requests_for<Tree>::write const request{tree, chosen.profile, chosen.sub_document};
     if (chosen.format.kind() == data_kind::text) {
         text_sink sink(output);
-        return chosen.format.write(request, sink);
+        return dispatch(chosen, request, sink);
     }
     bytes_sink sink(output);
-    return chosen.format.write(request, sink);
+    return dispatch(chosen, request, sink);
 }
 
 } // namespace
 
-bq::doc frontend::read(std::istream& source, format_arg format, profile_arg profile) const {
-    return read_istream(source, format, profile, nullptr);
-}
-
-bq::doc frontend::read(std::istream& source, format_arg format, profile_arg profile,
-                       bq::doc const& settings) const {
-    return read_istream(source, format, profile, &settings);
-}
-
-bq::doc frontend::read(std::streambuf& source, format_arg format, profile_arg profile) const {
-    return read_streambuf(source, format, profile, nullptr);
-}
-
-bq::doc frontend::read(std::streambuf& source, format_arg format, profile_arg profile,
-                       bq::doc const& settings) const {
-    return read_streambuf(source, format, profile, &settings);
-}
-
-void frontend::write(bq::doc const& tree, std::ostream& sink, format_arg format,
-                     profile_arg profile) const {
-    write_ostream(tree, sink, format, profile, nullptr);
-}
-
-void frontend::write(bq::doc const& tree, std::ostream& sink, format_arg format,
-                     profile_arg profile, bq::doc const& settings) const {
-    write_ostream(tree, sink, format, profile, &settings);
-}
-
-void frontend::write(bq::doc const& tree, std::streambuf& sink, format_arg format,
-                     profile_arg profile) const {
-    write_streambuf(tree, sink, format, profile, nullptr);
-}
-
-void frontend::write(bq::doc const& tree, std::streambuf& sink, format_arg format,
-                     profile_arg profile, bq::doc const& settings) const {
-    write_streambuf(tree, sink, format, profile, &settings);
-}
-
-bq::doc frontend::read_path(std::filesystem::path const& source, format_arg format,
-                            profile_arg profile, bq::doc const* settings) const {
+template <class Tree>
+Tree basic_frontend<Tree>::read_path(std::filesystem::path const& source, format_arg format,
+                                     profile_arg profile, bq::doc const* settings,
+                                     Tree root) const {
     auto const chosen = prepare(format, profile, settings, &source);
     return with_name(source, [&] {
         if (is_large_regular_file(source)) {
             std::error_code error;
             bq::mapped_file const mapping(source, error);
             if (!error) {
-                return read_view(chosen, mapping.bytes());
+                return read_view(chosen, mapping.bytes(), std::move(root));
             }
         }
         std::filebuf file;
@@ -371,18 +358,22 @@ bq::doc frontend::read_path(std::filesystem::path const& source, format_arg form
         open_file(file, source, std::ios_base::in, chosen);
         format::detail::stream_buffer_lease lease;
         read_file_to_end(file, lease.buffer(), chosen);
-        return read_view(chosen, lease.buffer().bytes());
+        return read_view(chosen, lease.buffer().bytes(), std::move(root));
     });
 }
 
-bq::doc frontend::read_bytes(std::span<std::byte const> source, format_arg format,
-                             profile_arg profile, bq::doc const* settings) const {
-    return read_view(prepare(format, profile, settings), source);
+template <class Tree>
+Tree basic_frontend<Tree>::read_bytes(std::span<std::byte const> source, format_arg format,
+                                      profile_arg profile, bq::doc const* settings,
+                                      Tree root) const {
+    return read_view(prepare(format, profile, settings), source, std::move(root));
 }
 
 // ADR 0050: an unformatted input function, as the static frontends.
-bq::doc frontend::read_istream(std::istream& source, format_arg format, profile_arg profile,
-                               bq::doc const* settings) const {
+template <class Tree>
+Tree basic_frontend<Tree>::read_istream(std::istream& source, format_arg format,
+                                        profile_arg profile, bq::doc const* settings,
+                                        Tree root) const {
     auto const chosen = prepare(format, profile, settings);
     std::istream::sentry const sentry(source, true);
     if (!sentry) {
@@ -397,24 +388,28 @@ bq::doc frontend::read_istream(std::istream& source, format_arg format, profile_
         fail_read(lease.buffer().size(), chosen);
     }
     source.setstate(std::ios_base::eofbit);
-    return read_view(chosen, lease.buffer().bytes());
+    return read_view(chosen, lease.buffer().bytes(), std::move(root));
 }
 
-bq::doc frontend::read_streambuf(std::streambuf& source, format_arg format, profile_arg profile,
-                                 bq::doc const* settings) const {
+template <class Tree>
+Tree basic_frontend<Tree>::read_streambuf(std::streambuf& source, format_arg format,
+                                          profile_arg profile, bq::doc const* settings,
+                                          Tree root) const {
     auto const chosen = prepare(format, profile, settings);
     format::detail::stream_buffer_lease lease;
     lease.buffer().read_to_end(source);
-    return read_view(chosen, lease.buffer().bytes());
+    return read_view(chosen, lease.buffer().bytes(), std::move(root));
 }
 
-void frontend::write_path(bq::doc const& tree, std::filesystem::path const& sink, format_arg format,
-                          profile_arg profile, bq::doc const* settings) const {
+template <class Tree>
+void basic_frontend<Tree>::write_path(Tree const& tree, std::filesystem::path const& sink,
+                                      format_arg format, profile_arg profile,
+                                      bq::doc const* settings) const {
     auto const chosen = prepare(format, profile, settings, &sink);
     with_name(sink, [&] {
         std::filebuf file;
         open_file(file, sink, std::ios_base::out | std::ios_base::trunc, chosen);
-        auto written = write_to(chosen, tree, file);
+        auto written = write_by_kind(chosen, tree, file);
         clear_system_error();
         bool const closed = file.close() != nullptr;
         int const close_error = last_system_error();
@@ -427,29 +422,35 @@ void frontend::write_path(bq::doc const& tree, std::filesystem::path const& sink
     });
 }
 
-void frontend::write_streambuf(bq::doc const& tree, std::streambuf& sink, format_arg format,
-                               profile_arg profile, bq::doc const* settings) const {
+template <class Tree>
+void basic_frontend<Tree>::write_streambuf(Tree const& tree, std::streambuf& sink,
+                                           format_arg format, profile_arg profile,
+                                           bq::doc const* settings) const {
     auto const chosen = prepare(format, profile, settings);
-    if (auto written = write_to(chosen, tree, sink); !written) {
+    if (auto written = write_by_kind(chosen, tree, sink); !written) {
         fail(std::move(written).error(), chosen);
     }
 }
 
 // ADR 0049: an unformatted output function; only the sentry may flush (`unitbuf`).
-void frontend::write_ostream(bq::doc const& tree, std::ostream& sink, format_arg format,
-                             profile_arg profile, bq::doc const* settings) const {
+template <class Tree>
+void basic_frontend<Tree>::write_ostream(Tree const& tree, std::ostream& sink, format_arg format,
+                                         profile_arg profile, bq::doc const* settings) const {
     auto const chosen = prepare(format, profile, settings);
     std::ostream::sentry const sentry(sink);
     if (!sentry) {
         sink.setstate(std::ios_base::badbit);
         fail_write(0, chosen);
     }
-    if (auto written = write_to(chosen, tree, *sink.rdbuf()); !written) {
+    if (auto written = write_by_kind(chosen, tree, *sink.rdbuf()); !written) {
         if (written.error().code == format::errc::sink_full) {
             sink.setstate(std::ios_base::badbit);
         }
         fail(std::move(written).error(), chosen);
     }
 }
+
+template class basic_frontend<bq::doc>;
+template class basic_frontend<bq::pmr::doc>;
 
 } // namespace bq::format::mux

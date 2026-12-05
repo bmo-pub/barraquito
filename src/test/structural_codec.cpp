@@ -28,7 +28,7 @@ using namespace std::string_view_literals;
 
 template <class Tree>
 concept document = std::same_as<std::remove_cvref_t<Tree>, bq::doc> ||
-                   std::same_as<std::remove_cvref_t<Tree>, bq::test::pmr_doc>;
+                   std::same_as<std::remove_cvref_t<Tree>, bq::pmr::doc>;
 
 inline auto failure(bq::conversion_reason reason) {
     return std::unexpected(bq::conversion_failure{reason});
@@ -643,7 +643,7 @@ BOOST_AUTO_TEST_CASE(atomic_codecs_leave_the_target_unchanged_on_failure) {
 
 BOOST_AUTO_TEST_CASE(atomic_codecs_survive_allocation_failure_during_staging) {
     bq::test::switchable_resource resource;
-    bq::test::pmr_doc root{std::pmr::polymorphic_allocator<>(&resource)};
+    bq::pmr::doc root{std::pmr::polymorphic_allocator<>(&resource)};
     root.put(bq::single("kept"sv), 1);
     auto const original = root;
     resource.failing = true;
@@ -676,7 +676,7 @@ BOOST_AUTO_TEST_CASE(pmr_documents_keep_the_destination_resource) {
     bq::test::counting_resource arena;
     bq::test::switchable_resource failing_default(true);
     bq::test::default_resource_scope scope(&failing_default);
-    bq::test::pmr_doc root{std::pmr::polymorphic_allocator<>(&arena)};
+    bq::pmr::doc root{std::pmr::polymorphic_allocator<>(&arena)};
     auto const long_key = bq::test::long_text('k');
     root.put(bq::single("pose"sv),
              app::pose{bq::test::long_text('f'), {1, 2, 3}, {app::vec3{0, 0, 1}}});

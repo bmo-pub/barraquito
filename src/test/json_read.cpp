@@ -446,13 +446,13 @@ BOOST_AUTO_TEST_CASE(the_allocator_constructs_the_root_and_reaches_every_entry) 
     bq::test::counting_resource counting;
     std::pmr::monotonic_buffer_resource arena(&counting);
     bq::test::switchable_resource failing(true);
-    std::optional<bq::test::pmr_doc> direct;
-    std::optional<bq::test::pmr_doc> streamed;
+    std::optional<bq::pmr::doc> direct;
+    std::optional<bq::pmr::doc> streamed;
     {
         bq::test::default_resource_scope scope(&failing);
         std::pmr::polymorphic_allocator<> const allocator(&arena);
-        direct = bq::json.read<bq::test::pmr_doc>(text, {}, allocator).value();
-        streamed = bq::json.read<bq::test::pmr_doc>(input_only(text), allocator).value();
+        direct = bq::json.read<bq::pmr::doc>(text, {}, allocator).value();
+        streamed = bq::json.read<bq::pmr::doc>(input_only(text), allocator).value();
     }
     BOOST_TEST(!counting.allocations.empty());
     for (auto const* result : {&*direct, &*streamed}) {
@@ -461,7 +461,7 @@ BOOST_AUTO_TEST_CASE(the_allocator_constructs_the_root_and_reaches_every_entry) 
         BOOST_TEST(key.get_allocator().resource() == &arena);
         BOOST_TEST(list.get_allocator().resource() == &arena);
     }
-    BOOST_TEST((*direct == bq::make_tree<bq::test::pmr_doc>({
+    BOOST_TEST((*direct == bq::make_tree<bq::pmr::doc>({
                                {"a key too long for the small string buffer",
                                 {{bq::append(""sv), "a payload too long for the inline buffer"},
                                  {bq::append(""sv), "\x00\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0A"
@@ -475,8 +475,8 @@ BOOST_AUTO_TEST_CASE(allocator_exceptions_pass_through) {
     auto const text = R"({"a key too long for the small string buffer":"v"})"sv;
     bq::test::switchable_resource failing(true);
     std::pmr::polymorphic_allocator<> const allocator(&failing);
-    BOOST_CHECK_THROW((void)bq::json.read<bq::test::pmr_doc>(text, {}, allocator), std::bad_alloc);
-    BOOST_CHECK_THROW((void)bq::json.read<bq::test::pmr_doc>(input_only(text), {}, allocator),
+    BOOST_CHECK_THROW((void)bq::json.read<bq::pmr::doc>(text, {}, allocator), std::bad_alloc);
+    BOOST_CHECK_THROW((void)bq::json.read<bq::pmr::doc>(input_only(text), {}, allocator),
                       std::bad_alloc);
 }
 

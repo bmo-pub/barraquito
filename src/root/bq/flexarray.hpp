@@ -1138,6 +1138,14 @@ using flexarray_ref = bq::flexarray_ref<T, Tag, aligned_allocator<std::remove_co
 
 } // namespace pmr
 
+namespace pmr {
+
+template <class T, class Tag, class Allocator>
+inline constexpr bool releasable<bq::flexarray<T, Tag, Allocator>> =
+    bq::detail::allocator::pmr_family<Allocator> && std::is_trivially_destructible_v<T>;
+
+} // namespace pmr
+
 } // namespace bq
 
 template <class T, class Tag>

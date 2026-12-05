@@ -78,16 +78,16 @@ BOOST_AUTO_TEST_CASE(the_allocator_constructs_the_root_and_reaches_every_entry) 
     bq::test::counting_resource counting;
     std::pmr::monotonic_buffer_resource arena(&counting);
     std::pmr::polymorphic_allocator<> const allocator(&arena);
-    std::optional<bq::test::pmr_doc> result;
-    result = bq::ue_ini.read<bq::test::pmr_doc>(text, {}, allocator).value();
-    BOOST_TEST((bq::ue_ini.read<bq::test::pmr_doc>(text, allocator).value() == *result));
+    std::optional<bq::pmr::doc> result;
+    result = bq::ue_ini.read<bq::pmr::doc>(text, {}, allocator).value();
+    BOOST_TEST((bq::ue_ini.read<bq::pmr::doc>(text, allocator).value() == *result));
     BOOST_TEST(!counting.allocations.empty());
     BOOST_TEST(result->get_allocator().resource() == &arena);
     auto const& [name, section] = *result->children().begin();
     BOOST_TEST(name.get_allocator().resource() == &arena);
     BOOST_TEST(section.get_allocator().resource() == &arena);
     BOOST_TEST(
-        (*result == bq::make_tree<bq::test::pmr_doc>(
+        (*result == bq::make_tree<bq::pmr::doc>(
                         {{"a section name too long for the small string buffer",
                           {{"K", "a payload too long for the inline buffer of the tree"}}}})));
 }

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <bq/allocator.hpp>
 #include <bq/compact_vector.hpp>
 #include <bq/detail/config.hpp>
 
@@ -110,6 +111,18 @@ struct hash_index {
 template <class T>
 concept transparent = requires { typename T::is_transparent; };
 
+template <class Allocator, template <class, class> class OrderContainer>
+using order_of =
+    OrderContainer<slot, typename std::allocator_traits<Allocator>::template rebind_alloc<slot>>;
+
+// ADR 0061: the static check of the destructor skip.
+template <class Key, class Mapped, class Allocator, template <class, class> class OrderContainer,
+          class Self>
+consteval bool releases_elements() {
+    return pmr::releasable<Key> && releasable_element<Mapped, Self> &&
+           pmr::releasable<order_of<Allocator, OrderContainer>> && allocator::pmr_family<Allocator>;
+}
+
 template <class Key, class Mapped, class Hash, class KeyEqual, class Allocator,
           template <class, class> class OrderContainer, std::size_t IndexThreshold, bool UniqueKeys>
 class table {
@@ -138,7 +151,7 @@ private:
     using node = detail::ordered::node<value_type>;
     using index_type = hash_index<node>;
     using bucket_type = typename index_type::bucket_type;
-    using order_type = OrderContainer<slot, typename alloc_traits::template rebind_alloc<slot>>;
+    using order_type = order_of<Allocator, OrderContainer>;
 
     static_assert(order_container<order_type>,
                   "OrderContainer<slot, Allocator> must satisfy bq::order_container");
@@ -389,7 +402,14 @@ public:
         return *this = table(init, hash_, key_eq_, get_allocator());
     }
 
-    ~table() { clear(); }
+    ~table() {
+        if constexpr (releases_elements<Key, Mapped, Allocator, OrderContainer, table>()) {
+            if (!empty() && allocator::ignores_deallocation(get_allocator().resource())) {
+                return;
+            }
+        }
+        clear();
+    }
 
     [[nodiscard]] allocator_type get_allocator() const noexcept {
         return allocator_type(order_.get_allocator());
@@ -1163,6 +1183,20 @@ private:
 };
 
 } // namespace detail::ordered
+
+namespace pmr {
+
+template <class Key, class Mapped, class Hash, class KeyEqual, class Allocator,
+          template <class, class> class OrderContainer, std::size_t IndexThreshold, bool UniqueKeys>
+inline constexpr bool releasable<bq::detail::ordered::table<
+    Key, Mapped, Hash, KeyEqual, Allocator, OrderContainer, IndexThreshold, UniqueKeys>> =
+    bq::detail::ordered::releases_elements<
+        Key, Mapped, Allocator, OrderContainer,
+        bq::detail::ordered::table<Key, Mapped, Hash, KeyEqual, Allocator, OrderContainer,
+                                   IndexThreshold, UniqueKeys>>() &&
+    releasable<Hash> && releasable<KeyEqual>;
+
+} // namespace pmr
 
 template <class Key, class Mapped, class Hash = std::hash<Key>, class KeyEqual = std::equal_to<Key>,
           class Allocator = std::allocator<std::pair<Key const, Mapped>>,

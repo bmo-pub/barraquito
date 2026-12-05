@@ -439,26 +439,24 @@ BOOST_AUTO_TEST_CASE(the_allocator_constructs_the_root_and_reaches_every_entry) 
     auto const data = ub("{i<2a>") + key + ub("[Si<28>") + payload + "]}";
     bq::test::counting_resource counting;
     std::pmr::monotonic_buffer_resource arena(&counting);
-    std::optional<bq::test::pmr_doc> result;
+    std::optional<bq::pmr::doc> result;
     std::pmr::polymorphic_allocator<> const allocator(&arena);
-    result = bq::ubjson.read<bq::test::pmr_doc>(data, {}, allocator).value();
-    BOOST_TEST((bq::ubjson.read<bq::test::pmr_doc>(data, allocator).value() == *result));
-    BOOST_TEST((bq::ubjson.read<bq::test::pmr_doc>(data, bq::profile::native, allocator).value() ==
+    result = bq::ubjson.read<bq::pmr::doc>(data, {}, allocator).value();
+    BOOST_TEST((bq::ubjson.read<bq::pmr::doc>(data, allocator).value() == *result));
+    BOOST_TEST(
+        (bq::ubjson.read<bq::pmr::doc>(data, bq::profile::native, allocator).value() == *result));
+    BOOST_TEST((bq::ubjson.read<bq::pmr::doc>(data, bq::profile::native, {}, allocator).value() ==
                 *result));
+    BOOST_TEST(bq::ubjson.read<bq::pmr::doc>(data, bq::profile::interop, allocator).has_value());
     BOOST_TEST(
-        (bq::ubjson.read<bq::test::pmr_doc>(data, bq::profile::native, {}, allocator).value() ==
-         *result));
-    BOOST_TEST(
-        bq::ubjson.read<bq::test::pmr_doc>(data, bq::profile::interop, allocator).has_value());
-    BOOST_TEST(
-        bq::ubjson.read<bq::test::pmr_doc>(data, bq::profile::interop, {}, allocator).has_value());
+        bq::ubjson.read<bq::pmr::doc>(data, bq::profile::interop, {}, allocator).has_value());
     BOOST_TEST(!counting.allocations.empty());
     BOOST_TEST(result->get_allocator().resource() == &arena);
     auto const& [read_key, list] = *result->children().begin();
     BOOST_TEST(read_key.get_allocator().resource() == &arena);
     BOOST_TEST(list.get_allocator().resource() == &arena);
     BOOST_TEST(
-        (*result == bq::make_tree<bq::test::pmr_doc>({
+        (*result == bq::make_tree<bq::pmr::doc>({
                         {std::string_view(key), {{bq::append(""sv), std::string_view(payload)}}},
                     })));
 }
@@ -469,8 +467,7 @@ BOOST_AUTO_TEST_CASE(allocator_exceptions_pass_through) {
     bq::test::switchable_resource failing;
     failing.failing = true;
     std::pmr::polymorphic_allocator<> const allocator(&failing);
-    BOOST_CHECK_THROW((void)bq::ubjson.read<bq::test::pmr_doc>(data, {}, allocator),
-                      std::bad_alloc);
+    BOOST_CHECK_THROW((void)bq::ubjson.read<bq::pmr::doc>(data, {}, allocator), std::bad_alloc);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <bq/allocator.hpp>
 #include <bq/detail/config.hpp>
 
 #include <boost/container/options.hpp>
@@ -832,5 +833,13 @@ template <std::ranges::input_range R,
           class Allocator = std::allocator<std::ranges::range_value_t<R>>>
 compact_vector(std::from_range_t, R&&, Allocator = Allocator())
     -> compact_vector<std::ranges::range_value_t<R>, Allocator>;
+
+namespace pmr {
+
+template <class T, class Allocator, class Options>
+inline constexpr bool releasable<bq::compact_vector<T, Allocator, Options>> =
+    bq::detail::allocator::pmr_family<Allocator> && std::is_trivially_destructible_v<T>;
+
+} // namespace pmr
 
 } // namespace bq

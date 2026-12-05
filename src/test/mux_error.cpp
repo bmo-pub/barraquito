@@ -192,6 +192,11 @@ BOOST_AUTO_TEST_CASE(the_multiplexer_category_is_bq_mux_and_maps_to_no_condition
     for (auto const condition : bq::test::all_conditions) {
         BOOST_TEST((code != condition));
     }
+    auto const unsupported = make_error_code(mux::errc::unsupported_tree);
+    BOOST_TEST(unsupported.message() == "unsupported tree type");
+    for (auto const condition : bq::test::all_conditions) {
+        BOOST_TEST((unsupported != condition));
+    }
 }
 
 BOOST_AUTO_TEST_CASE(the_error_keeps_every_field) {

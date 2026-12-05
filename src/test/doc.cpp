@@ -19,15 +19,14 @@ namespace {
 
 using namespace std::string_view_literals;
 
-using bq::test::pmr_doc;
 
 static_assert(std::is_same_v<bq::doc, bq::assoc_tree<std::string, bq::flexarray<std::byte>,
                                                      bq::doc::children_type::hasher,
                                                      bq::doc::children_type::key_equal>>);
 static_assert(std::is_same_v<bq::doc::children_type::mapped_type, bq::doc>);
-static_assert(std::is_same_v<pmr_doc::children_type::mapped_type, pmr_doc>);
+static_assert(std::is_same_v<bq::pmr::doc::children_type::mapped_type, bq::pmr::doc>);
 static_assert(std::is_nothrow_move_constructible_v<bq::doc>);
-static_assert(std::uses_allocator_v<pmr_doc, std::pmr::polymorphic_allocator<>>);
+static_assert(std::uses_allocator_v<bq::pmr::doc, std::pmr::polymorphic_allocator<>>);
 
 using config_tree = bq::assoc_tree<std::string, int>;
 using pmr_config_tree = bq::pmr::assoc_tree<std::pmr::string, std::pmr::string>;
@@ -124,7 +123,7 @@ BOOST_AUTO_TEST_CASE(children_may_share_a_key) {
 
 BOOST_AUTO_TEST_CASE(arena_reaches_keys_and_payloads) {
     bq::test::counting_resource arena;
-    pmr_doc root(&arena);
+    bq::pmr::doc root(&arena);
     root.put(bq::single("a long key that does not fit in a small string"sv), 42);
     auto const used = arena.live();
     BOOST_TEST(used >= 3u);
@@ -137,7 +136,7 @@ BOOST_AUTO_TEST_CASE(arena_reaches_keys_and_payloads) {
 BOOST_AUTO_TEST_CASE(lookup_by_text_does_not_allocate) {
     auto const long_key = bq::test::long_text('k');
     std::pmr::monotonic_buffer_resource arena;
-    pmr_doc root(&arena);
+    bq::pmr::doc root(&arena);
     root.put(bq::single(std::string_view(long_key)) / bq::single("port"sv), 8080);
 
     bq::test::counting_resource fallback;

@@ -764,25 +764,23 @@ BOOST_AUTO_TEST_CASE(the_allocator_constructs_the_root_and_reaches_every_entry) 
     bq::test::counting_resource counting;
     std::pmr::monotonic_buffer_resource arena(&counting);
     bq::test::switchable_resource failing(true);
-    std::optional<bq::test::pmr_doc> result;
+    std::optional<bq::pmr::doc> result;
     {
         bq::test::default_resource_scope scope(&failing);
         std::pmr::polymorphic_allocator<> const allocator(&arena);
-        result = bq::yaml.read<bq::test::pmr_doc>(text, {}, allocator).value();
-        BOOST_TEST((bq::yaml.read<bq::test::pmr_doc>(text, allocator).value() == *result));
+        result = bq::yaml.read<bq::pmr::doc>(text, {}, allocator).value();
+        BOOST_TEST((bq::yaml.read<bq::pmr::doc>(text, allocator).value() == *result));
         BOOST_TEST(
-            (bq::yaml.read<bq::test::pmr_doc>(text, bq::profile::native, allocator).value() ==
-             *result));
-        BOOST_TEST(
-            (bq::yaml.read<bq::test::pmr_doc>(text, bq::profile::native, {}, allocator).value() ==
-             *result));
+            (bq::yaml.read<bq::pmr::doc>(text, bq::profile::native, allocator).value() == *result));
+        BOOST_TEST((bq::yaml.read<bq::pmr::doc>(text, bq::profile::native, {}, allocator).value() ==
+                    *result));
     }
     BOOST_TEST(!counting.allocations.empty());
     BOOST_TEST(result->get_allocator().resource() == &arena);
     auto const& [key, list] = *result->children().begin();
     BOOST_TEST(key.get_allocator().resource() == &arena);
     BOOST_TEST(list.get_allocator().resource() == &arena);
-    BOOST_TEST((*result == bq::make_tree<bq::test::pmr_doc>({
+    BOOST_TEST((*result == bq::make_tree<bq::pmr::doc>({
                                {"a key too long for the small string buffer",
                                 {{bq::append(""sv), "a payload too long for the inline buffer"},
                                  {bq::append(""sv), "\x00\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0A"
@@ -795,7 +793,7 @@ BOOST_AUTO_TEST_CASE(allocator_exceptions_pass_through) {
     auto const text = "a key too long for the small string buffer: v\n"sv;
     bq::test::switchable_resource failing(true);
     std::pmr::polymorphic_allocator<> const allocator(&failing);
-    BOOST_CHECK_THROW((void)bq::yaml.read<bq::test::pmr_doc>(text, {}, allocator), std::bad_alloc);
+    BOOST_CHECK_THROW((void)bq::yaml.read<bq::pmr::doc>(text, {}, allocator), std::bad_alloc);
 }
 
 BOOST_AUTO_TEST_CASE(any_tree_with_string_keys_and_byte_payloads_can_be_read) {

@@ -113,8 +113,8 @@ BOOST_AUTO_TEST_CASE(the_allocator_constructs_the_root_and_reaches_every_entry) 
     bq::test::counting_resource counting;
     std::pmr::monotonic_buffer_resource arena(&counting);
     std::pmr::polymorphic_allocator<> const allocator(&arena);
-    std::optional<bq::test::pmr_doc> result;
-    result = bq::xml.read<bq::test::pmr_doc>(text, {}, allocator).value();
+    std::optional<bq::pmr::doc> result;
+    result = bq::xml.read<bq::pmr::doc>(text, {}, allocator).value();
     BOOST_TEST(!counting.allocations.empty());
     BOOST_TEST(result->get_allocator().resource() == &arena);
     auto const& [key, element] = *result->children().begin();
@@ -123,7 +123,7 @@ BOOST_AUTO_TEST_CASE(the_allocator_constructs_the_root_and_reaches_every_entry) 
     auto const& attribute = element.children().begin()->second.children().begin()->second;
     BOOST_TEST(attribute.get_allocator().resource() == &arena);
     BOOST_TEST((*result ==
-                bq::make_tree<bq::test::pmr_doc>(
+                bq::make_tree<bq::pmr::doc>(
                     {{"element",
                       {{bq::self, "text too long for the inline buffer of the tree"},
                        {"@", {{"x", "a value too long for the inline buffer of the tree"}}}}}})));
@@ -134,21 +134,20 @@ BOOST_AUTO_TEST_CASE(an_allocator_exception_propagates) {
     auto const text = "<a>a payload too long for the inline buffer of the tree</a>"sv;
     bq::test::switchable_resource failing(true);
     std::pmr::polymorphic_allocator<> const allocator(&failing);
-    BOOST_CHECK_THROW((void)bq::xml.read<bq::test::pmr_doc>(text, {}, allocator), std::bad_alloc);
+    BOOST_CHECK_THROW((void)bq::xml.read<bq::pmr::doc>(text, {}, allocator), std::bad_alloc);
 }
 
 BOOST_AUTO_TEST_CASE(every_allocator_overload_reads) {
     std::pmr::monotonic_buffer_resource arena;
     std::pmr::polymorphic_allocator<> const allocator(&arena);
-    using bq::test::pmr_doc;
-    auto const expected = bq::make_tree<pmr_doc>({{"a", "x"}});
+    auto const expected = bq::make_tree<bq::pmr::doc>({{"a", "x"}});
     auto const text = "<a>x</a>"sv;
-    for (auto const& result :
-         {bq::xml.read<pmr_doc>(text, allocator), bq::xml.read<pmr_doc>(text, {}, allocator),
-          bq::xml.read<pmr_doc>(text, bq::profile::native, allocator),
-          bq::xml.read<pmr_doc>(text, bq::profile::native, {}, allocator),
-          bq::xml.read<pmr_doc>(text, interop, allocator),
-          bq::xml.read<pmr_doc>(text, interop, {}, allocator)}) {
+    for (auto const& result : {bq::xml.read<bq::pmr::doc>(text, allocator),
+                               bq::xml.read<bq::pmr::doc>(text, {}, allocator),
+                               bq::xml.read<bq::pmr::doc>(text, bq::profile::native, allocator),
+                               bq::xml.read<bq::pmr::doc>(text, bq::profile::native, {}, allocator),
+                               bq::xml.read<bq::pmr::doc>(text, interop, allocator),
+                               bq::xml.read<bq::pmr::doc>(text, interop, {}, allocator)}) {
         BOOST_TEST_REQUIRE(result.has_value());
         BOOST_TEST((*result == expected));
         BOOST_TEST(result->get_allocator().resource() == &arena);

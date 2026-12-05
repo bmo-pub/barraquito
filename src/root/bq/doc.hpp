@@ -94,4 +94,17 @@ make_doc(std::initializer_list<detail::tree_init_operation<doc>> operations) {
     return make_tree<doc>(operations);
 }
 
+namespace pmr {
+
+using doc = pmr::assoc_tree<std::pmr::string, pmr::flexarray<std::byte>, bq::detail::doc::key_hash,
+                            bq::detail::doc::key_equal>;
+
+[[nodiscard]] inline doc
+make_doc(std::pmr::polymorphic_allocator<> allocator,
+         std::initializer_list<bq::detail::tree_init_operation<doc>> operations) {
+    return make_tree<doc>(allocator, operations);
+}
+
+} // namespace pmr
+
 } // namespace bq

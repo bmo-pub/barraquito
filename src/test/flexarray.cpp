@@ -2723,7 +2723,7 @@ BOOST_AUTO_TEST_CASE(stateless_byte_owner_keeps_its_size_and_stays_smaller_than_
     static_assert(sizeof(bq::flexarray<std::byte>) < sizeof(bq::pmr::flexarray<std::byte>));
     static_assert(sizeof(bq::pmr::flexarray<std::byte>) ==
                   sizeof(void*) + sizeof(std::size_t) + sizeof(std::pmr::memory_resource*));
-    static_assert(sizeof(bq::doc) < sizeof(bq::test::pmr_doc));
+    static_assert(sizeof(bq::doc) < sizeof(bq::pmr::doc));
 }
 
 BOOST_AUTO_TEST_CASE(short_byte_arrays_allocate_nothing) {

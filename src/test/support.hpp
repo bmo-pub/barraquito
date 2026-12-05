@@ -29,9 +29,39 @@
 
 namespace bq::test {
 
-using pmr_doc =
-    bq::pmr::assoc_tree<std::pmr::string, bq::pmr::flexarray<std::byte>,
-                        bq::doc::children_type::hasher, bq::doc::children_type::key_equal>;
+// Counts calls to the global `operator new` and `operator delete` that `allocator.cpp` replaces.
+struct operator_new_calls {
+    std::size_t plain_new = 0;
+    std::size_t aligned_new = 0;
+    std::size_t plain_delete = 0;
+    std::size_t aligned_delete = 0;
+    std::size_t last_alignment = 0;
+
+    friend bool operator==(operator_new_calls const&, operator_new_calls const&) = default;
+};
+
+extern thread_local operator_new_calls global_new_calls;
+
+class new_calls_scope {
+public:
+    new_calls_scope() noexcept : before_(global_new_calls) {}
+
+    operator_new_calls calls() const noexcept {
+        return {global_new_calls.plain_new - before_.plain_new,
+                global_new_calls.aligned_new - before_.aligned_new,
+                global_new_calls.plain_delete - before_.plain_delete,
+                global_new_calls.aligned_delete - before_.aligned_delete,
+                global_new_calls.last_alignment};
+    }
+
+    std::size_t news() const noexcept {
+        auto const counted = calls();
+        return counted.plain_new + counted.aligned_new;
+    }
+
+private:
+    operator_new_calls before_;
+};
 
 struct resource_call {
     std::size_t bytes;

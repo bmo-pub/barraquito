@@ -61,7 +61,6 @@
 namespace {
 
 using namespace std::string_view_literals;
-using bq::test::pmr_doc;
 using bq::test::read_direct_and_streamed;
 
 struct reader_limits {
@@ -129,7 +128,7 @@ struct subject {
 };
 
 template <class Adapter>
-using subjects_of = std::tuple<subject<Adapter, bq::doc>, subject<Adapter, pmr_doc>>;
+using subjects_of = std::tuple<subject<Adapter, bq::doc>, subject<Adapter, bq::pmr::doc>>;
 
 template <class Tuple>
 struct all_subjects;

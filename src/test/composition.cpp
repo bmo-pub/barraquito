@@ -90,7 +90,6 @@ using counter_tree = bq::assoc_tree<std::string, app::counter>;
 
 using note_tree = bq::assoc_tree<std::string, app::note>;
 
-using bq::test::pmr_doc;
 
 using owner_tree = bq::tree<std::unique_ptr<int>>;
 
@@ -241,12 +240,12 @@ BOOST_AUTO_TEST_CASE(pmr_replacement_keeps_the_destination_resources) {
     bq::test::counting_resource source_arena;
     bq::test::counting_resource destination_arena;
     auto const long_key = bq::test::long_text('k');
-    pmr_doc source(&source_arena);
+    bq::pmr::doc source(&source_arena);
     source(bq::self, bq::test::long_text('p'))(
         bq::single(std::string_view(long_key)) / bq::single(std::string_view(long_key)),
         bq::test::long_text('v'));
 
-    pmr_doc root(&destination_arena);
+    bq::pmr::doc root(&destination_arena);
     root(bq::single("server"sv), source)(bq::single("copy"sv), std::move(source));
 
     for (auto const* key : {"server", "copy"}) {
@@ -399,11 +398,11 @@ BOOST_AUTO_TEST_CASE(pmr_replacement_through_a_pointer_keeps_the_destination_res
     bq::test::counting_resource source_arena;
     bq::test::counting_resource destination_arena;
     auto const long_key = bq::test::long_text('k');
-    pmr_doc source(&source_arena);
+    bq::pmr::doc source(&source_arena);
     source(bq::self, bq::test::long_text('p'))(bq::single(std::string_view(long_key)),
                                                bq::test::long_text('v'));
 
-    pmr_doc root(&destination_arena);
+    bq::pmr::doc root(&destination_arena);
     root(bq::single("server"sv), &source);
 
     auto const& replaced = root.at(bq::single("server"sv));

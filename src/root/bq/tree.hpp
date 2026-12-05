@@ -1,5 +1,6 @@
 #pragma once
 
+#include <bq/allocator.hpp>
 #include <bq/codec.hpp>
 #include <bq/detail/codec.hpp>
 #include <bq/detail/config.hpp>
@@ -298,6 +299,34 @@ private:
     BQ_NO_UNIQUE_ADDRESS Payload payload_{};
     children_type children_;
 };
+
+namespace pmr {
+
+template <class Payload, template <class> class Children>
+inline constexpr bool releasable<bq::tree<Payload, Children>> =
+    releasable<Payload> && releasable<typename bq::tree<Payload, Children>::children_type>;
+
+} // namespace pmr
+
+namespace detail {
+
+// ADR 0061: the children check of a Tree inside its own children container is the check being
+// computed, so only the Payload is checked.
+template <class Payload, template <class> class Children, class Container>
+consteval bool releasable_tree_element() {
+    using element = tree<Payload, Children>;
+    if constexpr (std::is_same_v<typename element::children_type, Container>) {
+        return pmr::releasable<Payload>;
+    } else {
+        return pmr::releasable<element>;
+    }
+}
+
+template <class Payload, template <class> class Children, class Container>
+inline constexpr bool releasable_element<tree<Payload, Children>, Container> =
+    releasable_tree_element<Payload, Children, Container>();
+
+} // namespace detail
 
 } // namespace bq
 
