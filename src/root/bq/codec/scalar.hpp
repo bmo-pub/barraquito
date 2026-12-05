@@ -75,9 +75,8 @@ std::optional<std::expected<T, conversion_failure>> parse_nonfinite(std::string_
     return invalid_text;
 }
 
-template <numeric_text T, class Tag, class Allocator>
-std::expected<T, conversion_failure>
-parse(bq::flexarray<std::byte, Tag, Allocator> const& payload) {
+template <numeric_text T, flexarray_codec::byte_payload Payload>
+std::expected<T, conversion_failure> parse(Payload const& payload) {
     auto const text =
         std::string_view(reinterpret_cast<char const*>(payload.data()), payload.size());
     if constexpr (std::same_as<T, bool>) {
@@ -128,7 +127,7 @@ void format(bq::flexarray<std::byte, Tag, Allocator>& payload, T value) {
 
 namespace bq {
 
-template <detail::flexarray_codec::byte_tree Tree, detail::scalar_codec::numeric_text T>
+template <detail::flexarray_codec::byte_source_tree Tree, detail::scalar_codec::numeric_text T>
 auto decode_tree(Tree&& source, type_tag<T>) -> std::expected<T, conversion_failure> {
     return detail::scalar_codec::parse<T>(source.payload());
 }

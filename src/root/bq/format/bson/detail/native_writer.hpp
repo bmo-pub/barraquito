@@ -20,7 +20,7 @@ class native_writer {
 public:
     explicit native_writer(Output& out) : out_(out) {}
 
-    template <format::detail::document Tree>
+    template <format::detail::source_document Tree>
     bool write(Tree const& tree) {
         auto const elements = format::detail::native::native_form(tree);
         if (!out_.begin_document()) {
@@ -48,7 +48,9 @@ public:
     }
 
     // Only the measure pass fails here: a document, string or binary size above `max_size`.
-    bq::format::bson::write_errc failure() const noexcept { return bq::format::bson::write_errc::invalid_value; }
+    bq::format::bson::write_errc failure() const noexcept {
+        return bq::format::bson::write_errc::invalid_value;
+    }
 
     void const* failed_tree() const noexcept { return failed_tree_; }
 

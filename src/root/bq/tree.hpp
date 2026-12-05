@@ -9,8 +9,10 @@
 
 #include <concepts>
 #include <cstddef>
+#include <iterator>
 #include <memory>
 #include <optional>
+#include <ranges>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -25,15 +27,23 @@ using children_of = std::remove_reference_t<decltype(std::declval<Tree&>().child
 template <class Tree>
 using payload_of = decltype(std::declval<Tree>().payload());
 
+template <class Children>
+concept read_only_children = std::is_const_v<
+    std::remove_reference_t<std::iter_reference_t<std::ranges::iterator_t<Children&>>>>;
+
 template <class P, class Tree>
 concept path_for_tree = path_for<P, children_of<Tree>>;
 
 template <class P, class Tree>
 concept creating_path_for_tree = creating_path_for<P, children_of<Tree>>;
 
+template <class Tree>
+concept mutable_tree =
+    !std::is_const_v<std::remove_reference_t<Tree>> && !read_only_children<children_of<Tree>>;
+
 template <class P, class Tree>
 concept subscript_path_for_tree =
-    creating_path_for_tree<P, Tree> && !std::is_const_v<std::remove_reference_t<Tree>> &&
+    creating_path_for_tree<P, Tree> && mutable_tree<Tree> &&
     (empty_path<P> || std::default_initializable<std::remove_cvref_t<payload_of<Tree>>>);
 
 template <class T>
@@ -65,11 +75,73 @@ constexpr decltype(auto) present_value(Source&& source) {
 
 template <class Payload, template <class> class Children = std::vector>
     requires std::is_object_v<Payload>
+class tree;
+
+namespace detail {
+
+template <class Payload, template <class> class Children>
+tree<Payload, Children> const& tree_base(tree<Payload, Children> const&);
+
+template <class Source>
+using tree_base_t = std::remove_cvref_t<decltype(detail::tree_base(std::declval<Source const&>()))>;
+
+template <class Source, class Tree>
+concept other_tree =
+    requires { typename tree_base_t<Source>; } && (!std::same_as<tree_base_t<Source>, Tree>);
+
+template <class T, class Alloc, class Arg>
+consteval bool constructs_using() {
+    if constexpr (std::same_as<Alloc, void>) {
+        return std::constructible_from<T, Arg>;
+    } else if constexpr (std::uses_allocator_v<T, Alloc>) {
+        return std::constructible_from<T, std::allocator_arg_t, Alloc const&, Arg> ||
+               std::constructible_from<T, Arg, Alloc const&>;
+    } else {
+        return std::constructible_from<T, Arg>;
+    }
+}
+
+template <class Children>
+concept appendable_children =
+    (map_like<Children> && requires(Children& children, typename Children::key_type&& key) {
+        children.emplace_back(std::move(key));
+    }) || (!map_like<Children> && requires(Children& children) { children.emplace_back(); });
+
+template <class Tree, class Source, class Alloc = void>
+concept converts_from =
+    constructs_using<typename Tree::payload_type, Alloc,
+                     typename tree_base_t<Source>::payload_type const&>() &&
+    appendable_children<typename Tree::children_type> &&
+    (map_like<typename Tree::children_type> ==
+     map_like<typename tree_base_t<Source>::children_type>) &&
+    (!map_like<typename Tree::children_type> ||
+     constructs_using<typename Tree::children_type::key_type, Alloc,
+                      typename tree_base_t<Source>::children_type::key_type const&>());
+
+} // namespace detail
+
+template <class Payload, template <class> class Children>
+    requires std::is_object_v<Payload>
 class tree {
 public:
     using payload_type = Payload;
     using children_type = Children<tree>;
 
+private:
+    // The Tree that Resolution walks: `tree` with `Self`'s constness, and `const` for read-only
+    // Children, whose Entries are `const`.
+    template <class Self>
+    using resolution_tree =
+        std::conditional_t<std::is_const_v<std::remove_reference_t<Self>> ||
+                               detail::read_only_children<detail::children_of<Self>>,
+                           tree const, tree>;
+
+    template <class Self>
+    static constexpr resolution_tree<Self>& upcast(std::remove_reference_t<Self>& self) noexcept {
+        return self;
+    }
+
+public:
     tree()
         requires std::default_initializable<Payload>
     = default;
@@ -110,6 +182,21 @@ public:
     tree(tree&& other, Alloc const& alloc)
         : payload_(std::make_obj_using_allocator<Payload>(alloc, std::move(other.payload_))),
           children_(std::move(other.children_), alloc) {}
+
+    template <class Source>
+        requires detail::other_tree<Source, tree> && detail::converts_from<tree, Source>
+    explicit tree(Source const& source) : payload_(source.payload()) {
+        append_copies_of(source.children());
+    }
+
+    template <class Source, class Alloc>
+        requires detail::other_tree<Source, tree> && detail::converts_from<tree, Source, Alloc> &&
+                     std::uses_allocator_v<children_type, Alloc>
+    tree(Source const& source, Alloc const& alloc)
+        : payload_(std::make_obj_using_allocator<Payload>(alloc, source.payload())),
+          children_(alloc) {
+        append_copies_of(source.children());
+    }
 
     tree& operator=(tree const&) = default;
     tree& operator=(tree&&) = default;
@@ -179,8 +266,8 @@ public:
                 }
     [[nodiscard]] auto as(this Self&& self, Path const& p, Policy&& policy)
         -> decltype(std::forward<Self>(self).template as<T>(std::forward<Policy>(policy))) {
-        if (auto const found =
-                detail::resolve<detail::resolution_mode::read>(self, detail::segments_of(p))) {
+        if (auto const found = detail::resolve<detail::resolution_mode::read>(
+                upcast<Self>(self), detail::segments_of(p))) {
             return std::forward_like<Self>(**found).template as<T>(std::forward<Policy>(policy));
         }
         return std::forward<Policy>(policy);
@@ -238,8 +325,8 @@ public:
 
     template <class Self, detail::path_for_tree<Self> Path>
     [[nodiscard]] auto&& at(this Self&& self, Path const& p) {
-        auto const found =
-            detail::resolve<detail::resolution_mode::read>(self, detail::segments_of(p));
+        auto const found = detail::resolve<detail::resolution_mode::read>(upcast<Self>(self),
+                                                                          detail::segments_of(p));
         if (!found) {
             throw resolution_error(found.error());
         }
@@ -247,10 +334,10 @@ public:
     }
 
     template <class Self, detail::path_for_tree<Self> Path>
-    [[nodiscard]] std::remove_reference_t<Self>*
-    find(this Self&& self, Path const& p,
-         std::type_identity_t<std::remove_reference_t<Self>>* fallback = nullptr) {
-        return detail::resolve<detail::resolution_mode::read>(self, detail::segments_of(p))
+    [[nodiscard]] resolution_tree<Self>* find(this Self&& self, Path const& p,
+                                              resolution_tree<Self>* fallback = nullptr) {
+        return detail::resolve<detail::resolution_mode::read>(upcast<Self>(self),
+                                                              detail::segments_of(p))
             .value_or(fallback);
     }
 
@@ -261,7 +348,7 @@ public:
     }
 
     template <class Self, detail::path_for_tree<Self> Path>
-        requires(!std::is_const_v<std::remove_reference_t<Self>> && !detail::empty_path<Path>)
+        requires detail::mutable_tree<Self> && (!detail::empty_path<Path>)
     bool erase(this Self&& self, Path const& p) {
         return detail::resolve<detail::resolution_mode::erase>(self, detail::segments_of(p));
     }
@@ -275,9 +362,8 @@ public:
 
     template <class Self, detail::path_for_tree<Self> Path>
         requires(!std::is_lvalue_reference_v<Self>)
-    std::remove_reference_t<Self>*
-    find(this Self&&, Path const&,
-         std::type_identity_t<std::remove_reference_t<Self>>* = nullptr) = delete;
+    resolution_tree<Self>* find(this Self&&, Path const&,
+                                resolution_tree<Self>* = nullptr) = delete;
 
     [[nodiscard]] auto get_allocator() const
         requires requires(children_type const& children) { children.get_allocator(); }
@@ -296,6 +382,20 @@ public:
     friend bool operator==(tree const&, tree const&) = default;
 
 private:
+    template <class SourceChildren>
+    void append_copies_of(SourceChildren const& source) {
+        if constexpr (requires { children_.reserve(source.size()); }) {
+            children_.reserve(source.size());
+        }
+        for (auto const& entry : source) {
+            if constexpr (detail::map_like<children_type>) {
+                children_.emplace_back(entry.first, entry.second);
+            } else {
+                children_.emplace_back(entry);
+            }
+        }
+    }
+
     BQ_NO_UNIQUE_ADDRESS Payload payload_{};
     children_type children_;
 };

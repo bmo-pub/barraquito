@@ -32,7 +32,7 @@ bool has_duplicate_keys(Children const& children) {
     }
 }
 
-template <document Tree>
+template <source_document Tree>
 form_elements container_form(Tree const& tree) {
     auto const& children = tree.children();
     bool const payload_member = !tree.payload().empty();
@@ -51,7 +51,7 @@ form_elements container_form(Tree const& tree) {
     return {form::mapping, payload_member, false, {}};
 }
 
-template <document Tree>
+template <source_document Tree>
 form_elements native_form(Tree const& tree) {
     return tree.children().empty() ? form_elements{} : container_form(tree);
 }

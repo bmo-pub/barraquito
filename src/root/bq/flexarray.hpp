@@ -138,9 +138,9 @@ T* start_lifetimes(void* storage, std::size_t count) noexcept {
 }
 
 template <class T>
-concept byte_like = std::same_as<std::remove_cv_t<T>, std::byte> ||
-                    std::same_as<std::remove_cv_t<T>, unsigned char> ||
-                    std::same_as<std::remove_cv_t<T>, char>;
+concept byte_like =
+    std::same_as<std::remove_cv_t<T>, std::byte> ||
+    std::same_as<std::remove_cv_t<T>, unsigned char> || std::same_as<std::remove_cv_t<T>, char>;
 
 template <class T, class S>
 T* typed_pointer(S* address) noexcept {
@@ -748,6 +748,10 @@ concept comparable_elements =
 
 } // namespace detail::flexarray
 
+template <class T, class Tag = void>
+    requires detail::flexarray::element<std::remove_const_t<T>>
+class flexarray_view;
+
 template <class T, class Tag = void, class Allocator = aligned_allocator<T>>
     requires detail::flexarray::element<T> && type_agnostic_allocator<Allocator> &&
              std::same_as<typename Allocator::value_type, T>
@@ -776,11 +780,25 @@ public:
 
     flexarray(flexarray const& other)
         : flexarray(other, std::allocator_traits<Allocator>::select_on_container_copy_construction(
-                              other.get_allocator())) {}
+                               other.get_allocator())) {}
 
     flexarray(flexarray const& other, std::type_identity_t<Allocator> const& allocator)
         : flexarray(allocator) {
         storage_.template copy_from<T>(other.storage_);
+    }
+
+    explicit flexarray(flexarray_view<T const, Tag> source,
+                       Allocator const& allocator = Allocator())
+        : flexarray(allocator) {
+        storage_.template assign_elements<T>(source.data(), source.size());
+    }
+
+    template <class OtherAllocator>
+        requires(!std::same_as<OtherAllocator, Allocator>)
+    explicit flexarray(flexarray<T, Tag, OtherAllocator> const& source,
+                       Allocator const& allocator = Allocator())
+        : flexarray(allocator) {
+        storage_.template copy_from<T>(detail::flexarray::access::storage_of(source));
     }
 
     flexarray(flexarray&& other) noexcept = default;
@@ -886,7 +904,7 @@ private:
     storage_type* storage_;
 };
 
-template <class T, class Tag = void>
+template <class T, class Tag>
     requires detail::flexarray::element<std::remove_const_t<T>>
 class flexarray_view : public detail::flexarray::element_access<T, Tag> {
 public:
@@ -919,7 +937,8 @@ public:
 
     flexarray_view subspan(std::size_t offset,
                            std::size_t count = std::dynamic_extent) const noexcept {
-        return flexarray_view(data_ + offset, count == std::dynamic_extent ? size_ - offset : count);
+        return flexarray_view(data_ + offset,
+                              count == std::dynamic_extent ? size_ - offset : count);
     }
 
 private:
@@ -941,8 +960,8 @@ template <class T, class Tag>
 constexpr bool is_view<flexarray_view<T, Tag>> = true;
 
 template <class A, class B>
-concept same_tag_flexarrays =
-    any_flexarray<A> && any_flexarray<B> && std::same_as<typename A::tag_type, typename B::tag_type>;
+concept same_tag_flexarrays = any_flexarray<A> && any_flexarray<B> &&
+                              std::same_as<typename A::tag_type, typename B::tag_type>;
 
 template <class R>
 using range_element_t = std::remove_reference_t<std::ranges::range_reference_t<R>>;
@@ -1020,8 +1039,9 @@ template <class Source>
 using storage_t = std::remove_cvref_t<decltype(access::storage_of(std::declval<Source&>()))>;
 
 template <class Target, class Source>
-concept shares_storage = has_storage<Source> &&
-                        std::same_as<storage_t<Source>, storage_for<typename Target::allocator_type>>;
+concept shares_storage =
+    has_storage<Source> &&
+    std::same_as<storage_t<Source>, storage_for<typename Target::allocator_type>>;
 
 template <class Target, class Source>
 concept keeps_owner_granularity =
@@ -1041,8 +1061,8 @@ concept transfer_cast =
     !std::is_const_v<Source> && shares_storage<Target, Source>;
 
 template <class Target, class Source>
-concept copy_cast =
-    is_owner<Target> && any_flexarray<std::remove_cvref_t<Source>> && !transfer_cast<Target, Source>;
+concept copy_cast = is_owner<Target> && any_flexarray<std::remove_cvref_t<Source>> &&
+                    !transfer_cast<Target, Source>;
 
 template <class Source>
 std::size_t byte_size(Source& source) noexcept {

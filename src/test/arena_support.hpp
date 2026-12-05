@@ -22,11 +22,11 @@ public:
 private:
     void* do_allocate(std::size_t bytes, std::size_t alignment) override {
         ++allocations;
-        return std::pmr::new_delete_resource()->allocate(bytes, alignment);
+        return bq::test::global_new()->allocate(bytes, alignment);
     }
 
     void do_deallocate(void* p, std::size_t bytes, std::size_t alignment) override {
-        std::pmr::new_delete_resource()->deallocate(p, bytes, alignment);
+        bq::test::global_new()->deallocate(p, bytes, alignment);
     }
 
     bool do_is_equal(memory_resource const& other) const noexcept override {

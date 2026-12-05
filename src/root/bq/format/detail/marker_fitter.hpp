@@ -84,7 +84,7 @@ private:
     std::string binary_key_;
 };
 
-template <document Tree>
+template <source_document Tree>
 constexpr value_kind mapping_value(Tree const& mapping) noexcept {
     return mapping.children().size() == 1 ? value_kind::single_member : value_kind::other;
 }
@@ -118,7 +118,7 @@ public:
         return only_single_members_ ? value_kind::sequence_of_single_members : value_kind::sequence;
     }
 
-    template <document Tree>
+    template <source_document Tree>
     value_kind fit(Tree& mapping) {
         if (fit_binary(mapping)) {
             return value_kind::payload;

@@ -224,6 +224,40 @@ To use a container from the last two rows, write your own `Children` template th
 - **Preferably move without throwing.** The tree's move constructor is `noexcept` exactly when both
   the Payload's and the children's are (see below).
 
+## Resolution on derived and read-only trees
+
+- Members that resolve Paths (`at`, `find`, `as(p)`, `as(p, policy)` and the conditional forms)
+  resolve on the `bq::tree` base of the object, with the object's constness and value category.
+  So a class derived from `bq::tree`, such as `bq::doc_view`, has them too. `at` and `find`
+  return the base type: `view.at(p)` is a `bq::doc_view_node const&`.
+- **Read-only Children** are Children whose iterator gives `const` Entries (`bq::view_children`).
+  Resolution on them gives `const` Trees, also on a non-`const` tree, and the members that
+  create, write or erase (`t[p]`, `erase`, `put(p, v)`, `t(p, …)`) do not compile.
+
+## Converting between tree types
+
+A tree converts exactly into a tree of another type through explicit constructors:
+
+```cpp
+bq::doc copy(view);                              // bq::doc_view -> bq::doc
+bq::doc part(view.at(bq::locator("server")));    // a subtree
+bq::pmr::doc in_arena(doc, &arena);              // bq::doc -> bq::pmr::doc, all in the arena
+bq::doc back(in_arena);                          // bq::pmr::doc -> bq::doc
+```
+
+- `explicit tree(source)` and `tree(source, alloc)` take any `bq::tree` of another type, or a class
+  derived from one (such as `bq::doc_view`).
+- **Requirements.** The Payload constructs explicitly from the source Payload. Both Children types
+  are map-like, and the Key constructs explicitly from the source Key, or both are sequences. The
+  target Children have `emplace_back`, so a view is never a destination:
+  `bq::doc_view_node(doc)` does not compile.
+- **Copy.** The constructor copies the Payload, then each level in sequence order. It keeps repeated
+  Keys and the Payload bytes, and reserves each level exactly when the Children have `reserve`.
+  With an allocator, every Key, Payload and child is built by uses-allocator construction.
+- `children.emplace_back(key, node)` with a node of another tree type is a deep copy, like a
+  same-type copy.
+- The copy recurses once per level, like a same-type copy.
+
 ## Allocators
 
 When `Children` is allocator-aware, so is the tree, following `std::stack`: constructors take the

@@ -6,6 +6,7 @@
 #include <boost/core/demangle.hpp>
 #include <boost/test/unit_test.hpp>
 
+#include <concepts>
 #include <forward_list>
 #include <list>
 #include <map>
@@ -192,6 +193,27 @@ BOOST_AUTO_TEST_CASE(compact_vector_children_nest_in_braced_initialization) {
     compact_tree tree{1, {compact_tree{2}, compact_tree{3, {compact_tree{4}}}}};
     BOOST_TEST(tree.children().size() == 2u);
     BOOST_TEST(tree.children()[1].children()[0].payload() == 4);
+}
+
+BOOST_AUTO_TEST_CASE(sequence_trees_convert_in_order_with_exact_reserve) {
+    using source_tree = bq::tree<int>;
+    using target_tree = bq::tree<long>;
+    source_tree const source{1, {source_tree{2}, source_tree{3, {source_tree{4}}}, source_tree{5}}};
+    target_tree const converted(source);
+    target_tree const expected{1,
+                               {target_tree{2}, target_tree{3, {target_tree{4}}}, target_tree{5}}};
+    BOOST_TEST((converted == expected));
+    BOOST_TEST(converted.children().capacity() == 3u);
+    static_assert(!std::is_convertible_v<source_tree const&, target_tree>);
+    static_assert(!std::constructible_from<bq::tree<int, string_map>, source_tree const&>);
+    static_assert(!std::constructible_from<source_tree, bq::tree<int, string_map> const&>);
+
+    std::pmr::monotonic_buffer_resource arena;
+    using pmr_tree = bq::tree<long, pmr_vector>;
+    pmr_tree const in_arena(source, std::pmr::polymorphic_allocator<>(&arena));
+    BOOST_TEST(in_arena.children().get_allocator().resource() == &arena);
+    BOOST_TEST(in_arena.children()[1].children().get_allocator().resource() == &arena);
+    BOOST_TEST(in_arena.children()[1].children()[0].payload() == 4);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

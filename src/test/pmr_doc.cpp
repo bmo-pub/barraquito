@@ -1,4 +1,7 @@
 #include <bq/doc.hpp>
+#if BQ_FORMAT_BQD
+#include <bq/format/bqd.hpp>
+#endif
 #if BQ_FORMAT_CBOR
 #include <bq/format/cbor.hpp>
 #endif
@@ -19,6 +22,7 @@
 
 #include <cstddef>
 #include <memory_resource>
+#include <span>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -60,6 +64,21 @@ void check_static_read() {
         },
         bq::test::transient_heap::allowed);
     check_sample(tree, &arena.resource);
+}
+
+template <class Tree>
+Tree with_repeated_keys(Tree root) {
+    auto add = [](Tree& node, std::string_view key, std::string_view text) -> Tree& {
+        auto& child = node.children().emplace_back(key).second;
+        child.payload().assign_range(std::as_bytes(std::span(text)));
+        return child;
+    };
+    auto& list = add(root, "list", "");
+    add(list, "x", "first");
+    add(add(list, "y", "middle"), "", "nested");
+    add(list, "x", "second");
+    add(list, "", "");
+    return root;
 }
 
 } // namespace
@@ -145,6 +164,20 @@ BOOST_AUTO_TEST_CASE(a_codec_write_into_an_arena_document_stays_in_the_arena) {
                     bq::single(std::string_view(key))) == value));
 }
 
+BOOST_AUTO_TEST_CASE(a_doc_converts_into_the_arena_and_back_exactly) {
+    auto const source = with_repeated_keys(sample());
+    bq::test::arena arena;
+    auto const converted = arena.reach([&] { return bq::pmr::doc(source, arena.allocator()); });
+    bq::test::check_resource(converted, &arena.resource);
+    std::pmr::monotonic_buffer_resource expected_arena;
+    BOOST_TEST((converted == with_repeated_keys(sample(&expected_arena))));
+
+    BOOST_TEST((bq::doc(converted) == source));
+    BOOST_TEST((bq::doc(bq::pmr::doc(source)) == source));
+    static_assert(!std::is_convertible_v<bq::doc const&, bq::pmr::doc>);
+    static_assert(!std::is_convertible_v<bq::pmr::doc const&, bq::doc>);
+}
+
 #if BQ_FORMAT_JSON
 BOOST_AUTO_TEST_CASE(a_json_read_allocates_only_from_the_arena) {
     check_static_read<bq::json>();
@@ -157,6 +190,12 @@ BOOST_AUTO_TEST_CASE(a_static_read_accepts_a_resource_pointer) {
     auto const tree = bq::json.read<bq::pmr::doc>(R"({"title":"Barraquito"})"sv, &arena).value();
     BOOST_TEST(tree.get_allocator().resource() == &arena);
     BOOST_TEST(tree.as<std::string>(bq::single("title"sv)) == "Barraquito");
+}
+#endif
+
+#if BQ_FORMAT_BQD
+BOOST_AUTO_TEST_CASE(a_bqd_read_allocates_only_from_the_arena) {
+    check_static_read<bq::bqd>();
 }
 #endif
 

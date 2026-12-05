@@ -20,6 +20,9 @@
 
 namespace bq {
 
+template <class Node>
+class view_children;
+
 class locator_syntax_error : public std::invalid_argument {
 public:
     explicit locator_syntax_error(std::size_t offset)
@@ -124,21 +127,32 @@ inline constexpr bool locator_text<std::basic_string<CharT, std::char_traits<Cha
     true;
 
 template <class Key, class CharT>
-inline constexpr bool string_key_of = false;
+inline constexpr bool owned_string_key_of = false;
 
 template <class CharT, class Allocator>
 inline constexpr bool
-    string_key_of<std::basic_string<CharT, std::char_traits<CharT>, Allocator>, CharT> = true;
+    owned_string_key_of<std::basic_string<CharT, std::char_traits<CharT>, Allocator>, CharT> = true;
+
+template <class Key, class CharT>
+inline constexpr bool string_key_of = owned_string_key_of<Key, CharT>;
+
+template <class CharT>
+inline constexpr bool string_key_of<std::basic_string_view<CharT>, CharT> = true;
 
 template <class Children, class CharT>
 inline constexpr bool locator_forest = false;
 
+// Creating Children must own their Keys: a borrowed Key would point into the Locator text.
 template <class Key, class Mapped, class Hash, class KeyEqual, class Allocator,
           template <class, class> class OrderContainer, std::size_t IndexThreshold, bool UniqueKeys,
           class CharT>
 inline constexpr bool locator_forest<ordered::table<Key, Mapped, Hash, KeyEqual, Allocator,
                                                     OrderContainer, IndexThreshold, UniqueKeys>,
-                                     CharT> = string_key_of<Key, CharT>;
+                                     CharT> = owned_string_key_of<Key, CharT>;
+
+template <class Node, class CharT>
+inline constexpr bool locator_forest<view_children<Node>, CharT> =
+    string_key_of<typename view_children<Node>::key_type, CharT>;
 
 template <class CharT, class Visitor>
 constexpr decltype(auto) visit_locator_component(std::basic_string_view<CharT> text,

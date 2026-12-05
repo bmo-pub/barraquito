@@ -42,6 +42,36 @@ struct operator_new_calls {
 
 extern thread_local operator_new_calls global_new_calls;
 
+// Like `std::pmr::new_delete_resource()`, but its calls reach the replaced `operator new`.
+// MSVC's resource lives in the STL DLL, which does not see the replacement.
+class global_new_resource final : public std::pmr::memory_resource {
+    static constexpr bool over_aligned(std::size_t alignment) noexcept {
+        return alignment > __STDCPP_DEFAULT_NEW_ALIGNMENT__;
+    }
+
+    void* do_allocate(std::size_t bytes, std::size_t alignment) override {
+        return over_aligned(alignment) ? ::operator new(bytes, std::align_val_t{alignment})
+                                       : ::operator new(bytes);
+    }
+
+    void do_deallocate(void* p, std::size_t bytes, std::size_t alignment) override {
+        if (over_aligned(alignment)) {
+            ::operator delete(p, bytes, std::align_val_t{alignment});
+        } else {
+            ::operator delete(p, bytes);
+        }
+    }
+
+    bool do_is_equal(memory_resource const& other) const noexcept override {
+        return this == &other;
+    }
+};
+
+inline std::pmr::memory_resource* global_new() noexcept {
+    static global_new_resource resource;
+    return &resource;
+}
+
 class new_calls_scope {
 public:
     new_calls_scope() noexcept : before_(global_new_calls) {}

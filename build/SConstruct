@@ -27,6 +27,7 @@ class Format:
 # ADR 0056: one entry per Format. A source belongs to the Format whose name is a path component
 # or starts its file name (`<name>_`, `<name>.`), or that lists it in `extras`.
 FORMATS = (
+    Format('bqd'),
     Format('json', extras=('json5_read.cpp', 'interop_queries.cpp')),
     Format('yaml', dependency='rapidyaml'),
     Format('toml'),
@@ -43,6 +44,7 @@ FORMAT_NAMES = [format.name for format in FORMATS]
 # Sources that use Formats besides their owner; each builds only when all of them are built.
 USES = {
     'json_bench.cpp': ('json',),
+    'bqd_bench.cpp': ('json', 'cbor', 'msgpack', 'ubjson', 'bson'),
     'cbor_bench.cpp': ('cbor', 'json'),
     'yaml_bench.cpp': ('yaml', 'json'),
     'bson_corpus.cpp': ('json',),
@@ -93,6 +95,25 @@ def find_expat():
     root = os.environ.get('EXPAT_ROOT')
     if root and os.path.isfile(os.path.join(root, 'lib', 'xmlparse.c')):
         return os.path.abspath(root), 'EXPAT_ROOT'
+    return None, None
+
+
+# Benchmark-only dependencies (doc/bench.md): (name, dep folder, environment variable, file that
+# marks the include folder, include subfolder, define). The library and tests never see them.
+BENCH_DEPENDENCIES = (
+    ('FlexBuffers', 'flatbuffers', 'FLATBUFFERS_ROOT', 'include/flatbuffers/flexbuffers.h',
+     'include', 'BQ_BENCH_FLEXBUFFERS'),
+    ('zpp_bits', 'zpp_bits', 'ZPP_BITS_ROOT', 'zpp_bits.h', '', 'BQ_BENCH_ZPP_BITS'),
+)
+
+
+def find_bench_dependency(folder, env_var, marker):
+    bundled = project.Dir('dep').Dir(folder).abspath
+    if os.path.isfile(os.path.join(bundled, marker)):
+        return bundled, f'dep/{folder}'
+    root = os.environ.get(env_var)
+    if root and os.path.isfile(os.path.join(root, marker)):
+        return os.path.abspath(root), env_var
     return None, None
 
 
@@ -154,6 +175,19 @@ def is_built(source):
 
 def built_sources(sources):
     return [source for source in sources if is_built(source)]
+
+
+bench_includes = []
+bench_defines = []
+for name, folder, env_var, marker, subfolder, define in BENCH_DEPENDENCIES:
+    path, origin = find_bench_dependency(folder, env_var, marker)
+    if path:
+        print(f'barraquito: bench dependency {name} from {origin} ({path})')
+        bench_includes.append(os.path.join(path, subfolder) if subfolder else path)
+        bench_defines.append((define, 1))
+    else:
+        print(f'barraquito: note: {name} not found in dep/{folder} or {env_var}; '
+              f'skipping its bqd_bench rows')
 
 
 class Corpus:
@@ -347,19 +381,32 @@ test_sources = without_missing_corpora(built_sources(objects.glob('test/*.cpp'))
 test_binary = project.Dir(f'bin/{config}/test').File('barraquito_test' + env['PROGSUFFIX'])
 test_env = format_env.Clone()
 test_env.Append(CPPDEFINES=corpus_defines)
+if toolchain == 'msvc':
+    # C4702 comes from the optimizer after inlining; tests instantiate codecs that always fail,
+    # and /external:W0 does not reach it inside Boost.Test.
+    test_env.Append(CXXFLAGS=['/wd4702'])
 test_program = test_env.Program(test_binary, test_sources, LIBS=[library] + yaml_libs + xml_libs)
 
 run_tests = env.Alias('test', test_program, f'"{test_program[0].abspath}"')
 AlwaysBuild(run_tests)
 
 
+# Sources that use the Multiplexer, which registers every built Format.
+MULTIPLEXER_USERS = {'bqd_bench.cpp'}
+
+
 def dependency_libs(source):
-    formats = required_formats(source)
+    formats = built_formats if source.name in MULTIPLEXER_USERS else required_formats(source)
     return (yaml_libs if 'yaml' in formats else []) + (xml_libs if 'xml' in formats else [])
 
 
 bench_env = format_env.Clone()
-bench_env.Append(CPPDEFINES=corpus_defines)
+bench_env.Append(CPPDEFINES=corpus_defines + bench_defines)
+for include in bench_includes:
+    if toolchain == 'msvc':
+        bench_env.Append(CXXFLAGS=[f'/external:I{include}', '/external:W0'])
+    else:
+        bench_env.Append(CXXFLAGS=['-isystem', include])
 if toolchain == 'msvc':
     bench_env.Append(LINKFLAGS=['setargv.obj'])
 bench_dir = project.Dir(f'bin/{config}/bench')

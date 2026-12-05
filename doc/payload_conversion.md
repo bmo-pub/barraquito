@@ -17,6 +17,13 @@ The built-in payload codecs accept `bq::flexarray<std::byte, Tag, Allocator>`, i
 runtime type, encoding or semantic tag. A read supplies the interpretation; a write erases
 the source array's tag without changing the Payload's compile-time tag.
 
+Reads also accept a `const` byte-view Payload, `bq::flexarray_view<std::byte const, Tag>`, as in
+[`bq::doc_view`](doc_view.md). Such a Payload is read-only: writes do not compile, borrows must
+be `const` (`std::span<T const>`, `T const&`), and `bq::flexarray_ref` reads do not compile
+because there is no owner. The bytes may be misaligned for `T`. Then a borrow fails with
+`insufficient_alignment`, and a copy (`bq::bin<T>`, `bq::flexarray<T>`, strings, numeric text)
+copies the bytes and succeeds.
+
 ## Tree API
 
 ```cpp

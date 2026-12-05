@@ -20,6 +20,9 @@ using list_pointer = std::shared_ptr<list const>;
 // ADR 0058: the start list follows the Format table; a Format that is not built is absent.
 list_pointer built_formats() {
     auto formats = std::make_shared<list>();
+#if BQ_FORMAT_BQD
+    formats->push_back(&bqd::mux_base());
+#endif
 #if BQ_FORMAT_JSON
     formats->push_back(&json::mux_base());
 #endif

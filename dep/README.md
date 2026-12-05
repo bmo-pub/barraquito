@@ -73,6 +73,42 @@ source (`lib/random_getrandom.c` on Linux, `lib/random_arc4random_buf.c` on macO
 Barraquito's toolchain, variant and flags, the config header `dep/expat_config.h` (tracked in git)
 and `XML_STATIC`. No CMake or configure step is needed. Code that uses XML links this library.
 
+## Benchmark baselines: FlexBuffers and zpp_bits
+
+`bqd_bench` compares with two external libraries (doc/bench.md). They are benchmark-only: the
+library and the tests never include them. Both are optional. Without one, the build prints a note
+and `bqd_bench` builds without its rows. Both are header-only, so there is no build step.
+Fetch-only: do not commit them.
+
+| Folder | Library | Version | Tarball sha256 | License |
+|---|---|---|---|---|
+| `dep/flatbuffers` | [FlatBuffers](https://github.com/google/flatbuffers) (only `include/flatbuffers/flexbuffers.h` and the headers it includes) | **25.12.19** | `f81c3162b1046fe8b84b9a0dbdd383e24fdbcf88583b9cb6028f90d04d90696a` | Apache-2.0 |
+| `dep/zpp_bits` | [zpp_bits](https://github.com/eyalz800/zpp_bits) (`zpp_bits.h`) | **4.7.7** | `cb813308e51ad1922c6578759202927c3efa4588227fd9f182934bf1f38ecd4c` | MIT |
+
+To get them:
+
+```sh
+curl -L -o flatbuffers-25.12.19.tar.gz \
+  https://github.com/google/flatbuffers/archive/refs/tags/v25.12.19.tar.gz
+mkdir -p dep/flatbuffers
+tar xzf flatbuffers-25.12.19.tar.gz -C dep/flatbuffers --strip-components=1
+curl -L -o zpp_bits-4.7.7.tar.gz \
+  https://github.com/eyalz800/zpp_bits/archive/refs/tags/v4.7.7.tar.gz
+mkdir -p dep/zpp_bits
+tar xzf zpp_bits-4.7.7.tar.gz -C dep/zpp_bits --strip-components=1
+```
+
+The build looks for each in this order and prints which one it used:
+
+1. `dep/flatbuffers/include/flatbuffers/flexbuffers.h`, else `$FLATBUFFERS_ROOT/include/flatbuffers/flexbuffers.h`
+2. `dep/zpp_bits/zpp_bits.h`, else `$ZPP_BITS_ROOT/zpp_bits.h`
+
+SCons adds the include folder (`include/` for FlatBuffers, the root for zpp_bits) as a system
+include of the bench programs only, and defines `BQ_BENCH_FLEXBUFFERS=1` or `BQ_BENCH_ZPP_BITS=1`.
+
+zpp_bits has no MSVC in its upstream CI. If it does not build with `msvc-release`, replace it with
+[bitsery](https://github.com/fraillt/bitsery) 5.2.5 (MIT, MSVC in CI).
+
 ## Test corpora
 
 Optional. Each Format's standing unit tests are self-contained; when a corpus below is present,

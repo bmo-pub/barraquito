@@ -15,7 +15,7 @@ struct bin {
 template <class T>
 bin(T) -> bin<T>;
 
-template <detail::flexarray_codec::byte_tree Tree, detail::flexarray::element T>
+template <detail::flexarray_codec::byte_source_tree Tree, detail::flexarray::element T>
 auto decode_tree(Tree&& source, type_tag<bin<T>>) -> std::expected<T, conversion_failure> {
     auto&& payload = std::forward<Tree>(source).payload();
     if (payload.size() != sizeof(T)) {
@@ -64,7 +64,7 @@ auto decode_tree(Tree&& source, type_tag<flexarray_ref<T, Tag, Allocator>>)
     return detail::flexarray_codec::cast<flexarray_ref<T, Tag, Allocator>>(source.payload());
 }
 
-template <detail::flexarray_codec::byte_tree Tree, class T, class Tag, class Allocator>
+template <detail::flexarray_codec::byte_source_tree Tree, class T, class Tag, class Allocator>
 auto decode_tree(Tree&& source, type_tag<bq::flexarray<T, Tag, Allocator>>)
     -> std::expected<bq::flexarray<T, Tag, Allocator>, conversion_failure> {
     return detail::flexarray_codec::cast<bq::flexarray<T, Tag, Allocator>>(

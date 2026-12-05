@@ -32,7 +32,7 @@ class interop_writer {
 public:
     explicit interop_writer(Output& out) : out_(out) {}
 
-    template <format::detail::document Tree>
+    template <format::detail::source_document Tree>
     bool write(Tree const& tree) {
         if (bq::format::annotation::kind(tree) != node_kind::mapping || !is_plain_mapping(tree)) {
             return fail(tree);

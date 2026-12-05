@@ -90,7 +90,7 @@ public:
 
     explicit emitter(Sink& sink) noexcept : sink_(sink) {}
 
-    template <class Tree>
+    template <format::detail::source_document Tree>
     bool write(Tree const& root) {
         return check(root) && emit(root);
     }

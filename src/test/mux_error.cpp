@@ -59,8 +59,8 @@ private:
 fake_format const format("fake");
 fake_profile const profile(format);
 
-fake_format const other("other");
-fake_profile const other_profile(other);
+fake_format const other_format("other");
+fake_profile const other_profile(other_format);
 
 // A user Format whose calls throw `Exception`.
 template <class Exception>

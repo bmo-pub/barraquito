@@ -27,6 +27,9 @@ struct built_format {
 // Each built Format with a Document that it can round-trip.
 inline std::vector<built_format> built_formats() {
     std::vector<built_format> formats;
+#if BQ_FORMAT_BQD
+    formats.push_back({bq::format::bqd::mux_base(), section_document()});
+#endif
 #if BQ_FORMAT_JSON
     formats.push_back({bq::format::json::mux_base(), section_document()});
 #endif

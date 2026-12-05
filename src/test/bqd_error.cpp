@@ -1,0 +1,185 @@
+#include <bq/doc.hpp>
+#include <bq/format/bqd.hpp>
+#include <bq/format/bqd/error.hpp>
+#include <bq/format/error.hpp>
+
+#include "binary_support.hpp"
+#include "bqd_support.hpp"
+#include "format_support.hpp"
+
+#include <boost/test/unit_test.hpp>
+
+#include <cstddef>
+#include <initializer_list>
+#include <span>
+#include <string>
+#include <string_view>
+#include <type_traits>
+
+namespace {
+
+using namespace std::string_view_literals;
+
+using condition = bq::format::errc;
+using errc = bq::format::bqd::read_errc;
+
+using bq::test::documents;
+using bq::test::matches_none;
+using bq::test::matches_only;
+using bq::test::binary::bytes;
+
+struct malformed {
+    std::string_view hex;
+    errc expected;
+    std::size_t offset;
+};
+
+template <class Tree>
+void check_failures(std::initializer_list<malformed> cases,
+                    bq::format::bqd::read_options options = {}) {
+    for (auto const& [hex, expected, offset] : cases) {
+        BOOST_TEST_INFO("input " << hex);
+        auto const data = bytes(hex);
+        auto const result = bq::test::read_direct_and_streamed<Tree>(
+            bq::bqd, std::as_bytes(std::span(data)), options);
+        bq::test::check_view_matches_read(std::as_bytes(std::span(data)), result, options);
+        BOOST_TEST_REQUIRE(!result.has_value());
+        BOOST_TEST((result.error().code == expected));
+        BOOST_TEST(result.error().offset == offset);
+    }
+}
+
+std::string nested(std::size_t depth) {
+    return std::string(depth, '{') + std::string(depth, '}');
+}
+
+} // namespace
+
+static_assert(std::is_same_v<bq::format::bqd::read_error, bq::format::error>);
+static_assert(std::is_same_v<bq::format::bqd::write_error, bq::format::write_error>);
+static_assert(bq::format::bqd::read_options{}.max_depth == 64);
+static_assert(bq::format::bqd::read_options{}.max_entries == 4194304);
+static_assert(bq::format::bqd::write_options{}.max_alignment == 64);
+static_assert(bq::format::bqd::write_options{}.max_run == 16);
+static_assert(bq::bqd.name == "bqd");
+static_assert(bq::bqd.extensions.size() == 2 && bq::bqd.extensions[0] == "bqd" &&
+              bq::bqd.extensions[1] == "bqdoc");
+static_assert(!bq::bqd.is_text);
+static_assert(std::is_base_of_v<bq::format::frontend<bq::format::bqd::backend>,
+                                std::remove_cvref_t<decltype(bq::bqd)>>);
+static_assert(
+    std::is_same_v<bq::format::bqd::backend::profiles::default_profile, bq::profile::native_t> &&
+    bq::format::bqd::backend::profiles::size == 1);
+
+BOOST_AUTO_TEST_SUITE(bqd_error)
+
+BOOST_AUTO_TEST_CASE(categories_have_the_format_names) {
+    BOOST_TEST(std::string_view(bq::format::category<errc>().name()) == "bq.bqd.read");
+    BOOST_TEST(std::string_view(bq::format::category<bq::format::bqd::write_errc>().name()) ==
+               "bq.bqd.write");
+}
+
+BOOST_AUTO_TEST_CASE(invalid_value_has_a_general_message) {
+    BOOST_TEST(make_error_code(bq::format::bqd::write_errc::invalid_value).message() ==
+               "value cannot be written as bqd");
+}
+
+BOOST_AUTO_TEST_CASE(each_code_maps_to_its_condition) {
+    BOOST_TEST(matches_only(errc::syntax, condition::syntax));
+    BOOST_TEST(matches_only(errc::unexpected_end, condition::syntax));
+    BOOST_TEST(matches_only(errc::trailing_data, condition::syntax));
+    BOOST_TEST(matches_only(errc::depth_limit, condition::depth_limit));
+    BOOST_TEST(matches_only(errc::entry_limit, condition::entry_limit));
+    BOOST_TEST(matches_none(std::error_code(99, bq::format::category<errc>())));
+    using bq::format::bqd::write_errc;
+    BOOST_TEST(matches_only(write_errc::sink_full, condition::sink_full));
+    BOOST_TEST(matches_only(write_errc::invalid_value, condition::invalid_value));
+}
+
+// Spec "Errors" row `syntax`: an unknown or unused reserved byte where a lead byte is expected,
+// `}` outside `{`, a class byte where it cannot start a Key, a first byte that is not a root lead.
+BOOST_AUTO_TEST_CASE_TEMPLATE(syntax_errors, Tree, documents) {
+    check_failures<Tree>({
+        {"08", errc::syntax, 0},
+        {"00 0a 7f", errc::syntax, 2},
+        {"5e 01 0b", errc::syntax, 2},
+        {"7b 61 0e 7d", errc::syntax, 2},
+        {"7b 14", errc::syntax, 1},
+        {"5e 01 61 1f", errc::syntax, 3},
+        {"7d", errc::syntax, 0},
+        {"5e 01 7d", errc::syntax, 2},
+        {"7b 5e 01 61 7d 7d", errc::syntax, 5},
+        {"7e 61 7d", errc::syntax, 2},
+        {"61", errc::syntax, 0},
+        {"01 01 61", errc::syntax, 0},
+        {"7e 0a", errc::syntax, 1},
+        {"7b 7d 7d", errc::syntax, 2},
+        {"7e 61 0a 08", errc::syntax, 3},
+    });
+}
+
+// Spec "Errors" row `unexpected_end`: a field, length or count past the input; `{` without `}`.
+BOOST_AUTO_TEST_CASE_TEMPLATE(unexpected_end_errors, Tree, documents) {
+    check_failures<Tree>({
+        {"60", errc::unexpected_end, 1},
+        {"60 03 61 62", errc::unexpected_end, 4},
+        {"04 01 00 00", errc::unexpected_end, 4},
+        {"05 ff ff ff ff ff ff ff ff 61", errc::unexpected_end, 10},
+        {"5e 02 61", errc::unexpected_end, 3},
+        {"5e 03 61 62", errc::unexpected_end, 4},
+        {"07 00 00 00 00 00 00 00 40", errc::unexpected_end, 9},
+        {"5e 01 03 05 00 00 00 00 00 00 00 61", errc::unexpected_end, 12},
+        {"11", errc::unexpected_end, 1},
+        {"13 00 00", errc::unexpected_end, 3},
+        {"7b 61", errc::unexpected_end, 2},
+        {"7b 61 7e 62 00 00", errc::unexpected_end, 6},
+        {"7e", errc::unexpected_end, 1},
+    });
+}
+
+// Spec "Errors" row `trailing_data`: non-filler bytes after the root.
+BOOST_AUTO_TEST_CASE_TEMPLATE(trailing_data_errors, Tree, documents) {
+    check_failures<Tree>({
+        {"7e 61 7e 62", errc::trailing_data, 2},
+        {"5e 00 0a 7e 62", errc::trailing_data, 3},
+        {"7b 7d 00 7b 7d", errc::trailing_data, 3},
+        {"7b 7d 11 00", errc::trailing_data, 2},
+        {"5e 01 61 7e 62 7e 63", errc::trailing_data, 5},
+        {"7b 7d 01 00", errc::trailing_data, 2},
+        {"5e 01 61 0a 62", errc::trailing_data, 4},
+        {"7b 7d 62", errc::trailing_data, 2},
+        {"7e 61 0a 62", errc::trailing_data, 3},
+        {"7b 7d 0a 80", errc::trailing_data, 3},
+    });
+}
+
+// Spec "Errors" rows `depth_limit` and `entry_limit`, with ADR 0052's `0` for no limit.
+BOOST_AUTO_TEST_CASE_TEMPLATE(limits, Tree, documents) {
+    auto const read = [](std::string const& data, bq::format::bqd::read_options options = {}) {
+        auto result = bq::test::read_direct_and_streamed<Tree>(
+            bq::bqd, std::as_bytes(std::span(data)), options);
+        bq::test::check_view_matches_read(std::as_bytes(std::span(data)), result, options);
+        return result;
+    };
+    BOOST_TEST(read(nested(64)).has_value());
+    auto const deep = read(nested(65));
+    BOOST_TEST_REQUIRE(!deep.has_value());
+    BOOST_TEST((deep.error().code == errc::depth_limit));
+    BOOST_TEST(deep.error().offset == 64u);
+    BOOST_TEST(read(nested(200), {.max_depth = 0}).has_value());
+    check_failures<Tree>({{"7b 5e 00 7d", errc::depth_limit, 1}}, {.max_depth = 1});
+    check_failures<Tree>({{"5e 01 5e 00", errc::depth_limit, 2}}, {.max_depth = 1});
+
+    BOOST_TEST(read(bytes("5e 02 61 0a 62"), {.max_entries = 3}).has_value());
+    BOOST_TEST(read(bytes("7b 61 0a 62 7d"), {.max_entries = 3}).has_value());
+    BOOST_TEST(read(bytes("7b 61 0a 62 0a 63 7d"), {.max_entries = 0}).has_value());
+    check_failures<Tree>(
+        {
+            {"5e 03 61 0a 62 0a 63", errc::entry_limit, 6},
+            {"7b 61 0a 62 0a 63 7d", errc::entry_limit, 5},
+            {"5e 01 61 5e 02 62 0a 63", errc::entry_limit, 7},
+        },
+        {.max_entries = 3});
+}
+
+BOOST_AUTO_TEST_SUITE_END()

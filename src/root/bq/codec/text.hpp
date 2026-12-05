@@ -19,12 +19,12 @@ std::basic_string_view<C> array_text(C const (&value)[N]) noexcept {
 
 namespace bq {
 
-template <detail::flexarray_codec::byte_tree Tree, detail::character C>
+template <detail::flexarray_codec::byte_source_tree Tree, detail::character C>
 auto decode_tree(Tree&& source, type_tag<C>) -> std::expected<C, conversion_failure> {
     return decode_tree(std::forward<Tree>(source), type_tag<bin<C>>{});
 }
 
-template <detail::flexarray_codec::byte_tree Tree, class C, class Traits, class Allocator>
+template <detail::flexarray_codec::byte_source_tree Tree, class C, class Traits, class Allocator>
     requires detail::character<C> && std::default_initializable<Allocator>
 auto decode_tree(Tree&& source, type_tag<std::basic_string<C, Traits, Allocator>>)
     -> std::expected<std::basic_string<C, Traits, Allocator>, conversion_failure> {

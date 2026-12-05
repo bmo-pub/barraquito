@@ -9,7 +9,7 @@
 
 namespace bq::format::yaml {
 
-template <bq::format::detail::document Tree>
+template <bq::format::detail::source_document Tree>
 std::string_view anchor(Tree const& tree) {
     namespace names = bq::format::detail::interop;
     if (bq::format::annotation::kind(tree) == bq::format::annotation::node_kind::scalar) {
@@ -25,7 +25,7 @@ constexpr std::string_view alias(std::string_view key) noexcept {
     return bq::format::detail::interop::alias_name(key);
 }
 
-template <bq::format::detail::document Tree>
+template <bq::format::detail::source_document Tree>
 std::string_view alias(Tree const& tree) {
     if (!std::ranges::empty(tree.children())) {
         return {};

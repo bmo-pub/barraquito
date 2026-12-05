@@ -159,28 +159,28 @@ public:
         return read_as<Profile>(std::forward<I>(input), {}, Tree(allocator));
     }
 
-    template <detail::document Tree, class R>
+    template <detail::source_document Tree, class R>
         requires detail::writable<Backend, R>
     auto write(Tree const& tree, R&& out, write_options const& options = {}) const
         -> std::expected<std::ranges::borrowed_iterator_t<R>, write_error> {
         return write_range<default_profile, R>(tree, out, options);
     }
 
-    template <detail::document Tree, class R, class Profile>
+    template <detail::source_document Tree, class R, class Profile>
         requires detail::writable<Backend, R> && detail::has_profile<Backend, Profile>
     auto write(Tree const& tree, R&& out, Profile, write_options const& options = {}) const
         -> std::expected<std::ranges::borrowed_iterator_t<R>, write_error> {
         return write_range<Profile, R>(tree, out, options);
     }
 
-    template <detail::document Tree>
+    template <detail::source_document Tree>
     auto write(Tree const& tree, std::streambuf& out, write_options const& options = {}) const
         -> std::expected<void, write_error> {
         streambuf_sink sink(out);
         return write_stream<default_profile>(tree, sink, options);
     }
 
-    template <detail::document Tree, class Profile>
+    template <detail::source_document Tree, class Profile>
         requires detail::has_profile<Backend, Profile>
     auto write(Tree const& tree, std::streambuf& out, Profile,
                write_options const& options = {}) const -> std::expected<void, write_error> {
@@ -188,13 +188,13 @@ public:
         return write_stream<Profile>(tree, sink, options);
     }
 
-    template <detail::document Tree>
+    template <detail::source_document Tree>
     auto write(Tree const& tree, std::ostream& out, write_options const& options = {}) const
         -> std::expected<void, write_error> {
         return write_ostream<default_profile>(tree, out, options);
     }
 
-    template <detail::document Tree, class Profile>
+    template <detail::source_document Tree, class Profile>
         requires detail::has_profile<Backend, Profile>
     auto write(Tree const& tree, std::ostream& out, Profile,
                write_options const& options = {}) const -> std::expected<void, write_error> {
@@ -206,6 +206,12 @@ private:
 
     using streambuf_sink = typename Backend::output::streambuf_sink;
 
+    // A derived root (`doc_view`) is written as its `bq::tree` base, the type of its Children.
+    template <class Tree>
+    static auto node_of(Tree const& tree) noexcept -> bq::detail::tree_base_t<Tree> const& {
+        return tree;
+    }
+
     static write_error sink_full_at(std::size_t offset) {
         return write_error{{Backend::write_errc::sink_full, offset}};
     }
@@ -214,7 +220,8 @@ private:
     static auto write_range(Tree const& tree, R& out, write_options const& options)
         -> std::expected<std::ranges::borrowed_iterator_t<R>, write_error> {
         auto sink = Backend::output::make_sink(std::ranges::begin(out), std::ranges::end(out));
-        if (auto written = Backend::template write<Profile>(tree, sink, options); !written) {
+        if (auto written = Backend::template write<Profile>(node_of(tree), sink, options);
+            !written) {
             return std::unexpected(std::move(written).error());
         }
         return std::move(sink).finish();
@@ -223,7 +230,7 @@ private:
     template <class Profile, class Tree>
     static auto write_stream(Tree const& tree, streambuf_sink& sink, write_options const& options)
         -> std::expected<void, write_error> {
-        auto written = Backend::template write<Profile>(tree, sink, options);
+        auto written = Backend::template write<Profile>(node_of(tree), sink, options);
         if (written && !sink.finish()) {
             return std::unexpected(sink_full_at(sink.written()));
         }

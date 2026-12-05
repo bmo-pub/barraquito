@@ -52,7 +52,7 @@ constexpr bool may_repeat(attribute_kind kind) noexcept {
     return kind == attribute_kind::extension;
 }
 
-template <document Tree>
+template <source_document Tree>
 std::string_view attribute(Tree const& tree, std::string_view key) {
     for (auto const& [name, child] : tree.children()) {
         if (std::string_view(name) == key) {
@@ -92,10 +92,10 @@ constexpr node_kind kind_of(std::string_view payload, children_shape children) n
         return node_kind::scalar;
     }
     return descriptor_kind(payload).value_or(children == children_shape::none ? node_kind::scalar
-                                                                               : node_kind::mapping);
+                                                                              : node_kind::mapping);
 }
 
-template <document Tree>
+template <source_document Tree>
 struct annotation_info {
     node_kind kind;
     Tree const* type = nullptr;
@@ -105,7 +105,7 @@ struct annotation_info {
 };
 
 // `rejects(kind, position, child)`: `position` counts the earlier `$bq:x` Children.
-template <document Tree, class Rejects>
+template <source_document Tree, class Rejects>
 annotation_info<Tree> scan_annotations(Tree const& tree, Rejects const& rejects) {
     auto const& children = tree.children();
     auto const payload = payload_text(tree.payload());
@@ -142,16 +142,15 @@ annotation_info<Tree> scan_annotations(Tree const& tree, Rejects const& rejects)
                 slot = child;
             }
         }
-        if (info.rejected == nullptr &&
-            (repeated || !std::ranges::empty(child->children()) ||
-             rejects(*attribute, position, *child))) {
+        if (info.rejected == nullptr && (repeated || !std::ranges::empty(child->children()) ||
+                                         rejects(*attribute, position, *child))) {
             info.rejected = child;
         }
     }
     return info;
 }
 
-template <document Tree>
+template <source_document Tree>
 bool valid_attribute(Tree const& attribute) {
     auto const value = payload_text(attribute.payload());
     return std::ranges::empty(attribute.children()) && !value.empty() && is_text(value);

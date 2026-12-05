@@ -100,14 +100,14 @@ class native_writer {
 public:
     explicit native_writer(Emitter& emitter) noexcept : emitter_(emitter) {}
 
-    template <format::detail::document Tree>
+    template <format::detail::source_document Tree>
     bool write(Tree const& root) {
         marker_probe probe;
         declares_markers_ = !native_writer<marker_probe>(probe).write_root(root);
         return write_root(root);
     }
 
-    template <format::detail::document Tree>
+    template <format::detail::source_document Tree>
     bool write_root(Tree const& root) {
         if (root.payload().empty() && std::ranges::distance(root.children()) == 1) {
             auto const& [key, child] = *std::ranges::begin(root.children());

@@ -13,7 +13,7 @@
 // Untrusted text needs `escaped` before a raw `put`.
 namespace bq::format::annotation {
 
-template <bq::format::detail::document Tree>
+template <bq::format::detail::source_document Tree>
 node_kind kind(Tree const& tree) {
     namespace interop = bq::format::detail::interop;
     auto const& children = tree.children();
@@ -29,7 +29,7 @@ node_kind kind(Tree const& tree) {
     return interop::kind_of(bq::format::detail::payload_text(tree.payload()), shape);
 }
 
-template <bq::format::detail::document Tree>
+template <bq::format::detail::source_document Tree>
 std::string_view qualifier(Tree const& tree) {
     namespace interop = bq::format::detail::interop;
     if (kind(tree) == node_kind::scalar) {

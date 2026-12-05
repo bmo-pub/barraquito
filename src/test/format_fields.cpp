@@ -1,3 +1,6 @@
+#if BQ_FORMAT_BQD
+#include <bq/format/bqd/detail/fields.hpp>
+#endif
 #if BQ_FORMAT_BSON
 #include <bq/format/bson/detail/fields.hpp>
 #endif
@@ -222,6 +225,18 @@ BOOST_AUTO_TEST_CASE(bson_fields_cover_every_member) {
     BOOST_TEST(limits_decode<bson::read_options>(limit_settings, 5, 7));
     static_assert(has_no_fields<bson::write_options>());
     BOOST_TEST(rejects_every_key<bson::write_options>());
+}
+#endif
+
+#if BQ_FORMAT_BQD
+BOOST_AUTO_TEST_CASE(bqd_fields_cover_every_member) {
+    namespace bqd = bq::format::bqd;
+    BOOST_TEST(limits_decode<bqd::read_options>(limit_settings, 5, 7));
+    auto const write = decode_options<bqd::write_options>(
+        bq::make_doc({{"max_alignment", "8"}, {"max_run", "0"}}));
+    BOOST_TEST_REQUIRE(write.has_value());
+    BOOST_TEST(write->max_alignment == 8u);
+    BOOST_TEST(write->max_run == 0u);
 }
 #endif
 

@@ -22,18 +22,32 @@ inline constexpr bool is_byte_owner<bq::flexarray<std::byte, Tag, Allocator>> = 
 template <class P>
 concept byte_owner = is_byte_owner<std::remove_cvref_t<P>>;
 
+template <class P>
+inline constexpr bool is_const_byte_view = false;
+
+template <class Tag>
+inline constexpr bool is_const_byte_view<bq::flexarray_view<std::byte const, Tag>> = true;
+
+template <class P>
+concept byte_payload = byte_owner<P> || is_const_byte_view<std::remove_cvref_t<P>>;
+
 template <class Tree>
 concept byte_tree = requires { typename std::remove_cvref_t<Tree>::payload_type; } &&
                     byte_owner<typename std::remove_cvref_t<Tree>::payload_type>;
 
+template <class Tree>
+concept byte_source_tree = requires { typename std::remove_cvref_t<Tree>::payload_type; } &&
+                           byte_payload<typename std::remove_cvref_t<Tree>::payload_type>;
+
 template <class P, class T>
 concept borrowable_as =
-    byte_owner<P> && std::is_lvalue_reference_v<P> && flexarray::element<std::remove_const_t<T>> &&
-    (std::is_const_v<T> || !std::is_const_v<std::remove_reference_t<P>>);
+    byte_payload<P> && std::is_lvalue_reference_v<P> &&
+    flexarray::element<std::remove_const_t<T>> &&
+    (std::is_const_v<T> || (byte_owner<P> && !std::is_const_v<std::remove_reference_t<P>>));
 
 template <class Tree, class T>
 concept borrowable_tree_as =
-    byte_tree<Tree> && borrowable_as<decltype(std::declval<Tree>().payload()), T>;
+    byte_source_tree<Tree> && borrowable_as<decltype(std::declval<Tree>().payload()), T>;
 
 inline conversion_failure failure_of(flexarray_cast_failure failure) noexcept {
     return {failure.reason == flexarray_cast_errc::insufficient_alignment

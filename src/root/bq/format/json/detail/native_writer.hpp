@@ -17,7 +17,7 @@ class native_writer {
 public:
     explicit native_writer(Emitter& emitter) : emitter_(emitter) {}
 
-    template <format::detail::document Tree>
+    template <format::detail::source_document Tree>
     bool write(Tree const& tree) {
         auto const elements = format::detail::native::native_form(tree);
         switch (elements.kind) {

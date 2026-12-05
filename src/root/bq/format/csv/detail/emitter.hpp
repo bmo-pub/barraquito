@@ -34,7 +34,7 @@ public:
 
     emitter(Sink& sink, emit_style style) noexcept : sink_(sink), style_(style) {}
 
-    template <class Tree>
+    template <format::detail::source_document Tree>
     bool write(Tree const& root) {
         if (!check(root)) {
             return false;

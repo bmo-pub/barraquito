@@ -1,6 +1,8 @@
 #pragma once
 
+#include <bq/detail/binary.hpp>
 #include <bq/doc.hpp>
+#include <bq/format/bqd/mux.hpp>
 #include <bq/format/bson/mux.hpp>
 #include <bq/format/cbor/mux.hpp>
 #include <bq/format/csv/mux.hpp>
@@ -253,6 +255,7 @@ struct profile_id {
 
 namespace id {
 inline constexpr format_id detect{std::string_view()};
+inline constexpr format_id bqd{std::string_view("bqd")};
 inline constexpr format_id json{std::string_view("json")};
 inline constexpr format_id yaml{std::string_view("yaml")};
 inline constexpr format_id toml{std::string_view("toml")};
@@ -560,27 +563,28 @@ public:
 
     template <byte_source R>
     Tree read(R const& source, format_arg format, profile_arg profile = {}) const {
-        return read_bytes(as_bytes(source), format, profile, nullptr, Tree());
+        return read_bytes(bq::detail::byte_span(source), format, profile, nullptr, Tree());
     }
 
     template <byte_source R>
     Tree read(R const& source, format_arg format, profile_arg profile,
               bq::doc const& settings) const {
-        return read_bytes(as_bytes(source), format, profile, &settings, Tree());
+        return read_bytes(bq::detail::byte_span(source), format, profile, &settings, Tree());
     }
 
     template <byte_source R, detail::allocator_arg A>
     Tree read(R const& source, format_arg format, A const& allocator) const
         requires is_pmr
     {
-        return read_bytes(as_bytes(source), format, {}, nullptr, Tree(allocator_type(allocator)));
+        return read_bytes(bq::detail::byte_span(source), format, {}, nullptr,
+                          Tree(allocator_type(allocator)));
     }
 
     template <byte_source R, detail::allocator_arg A>
     Tree read(R const& source, format_arg format, profile_arg profile, A const& allocator) const
         requires is_pmr
     {
-        return read_bytes(as_bytes(source), format, profile, nullptr,
+        return read_bytes(bq::detail::byte_span(source), format, profile, nullptr,
                           Tree(allocator_type(allocator)));
     }
 
@@ -589,7 +593,7 @@ public:
               A const& allocator) const
         requires is_pmr
     {
-        return read_bytes(as_bytes(source), format, profile, &settings,
+        return read_bytes(bq::detail::byte_span(source), format, profile, &settings,
                           Tree(allocator_type(allocator)));
     }
 
@@ -668,11 +672,6 @@ public:
         "bq::format::id::... for a Format");
 
 private:
-    template <byte_source R>
-    static std::span<std::byte const> as_bytes(R const& source) noexcept {
-        return std::as_bytes(std::span(std::ranges::data(source), std::ranges::size(source)));
-    }
-
     // ADR 0051: `settings` null is `current_settings()`. `root` is empty and holds the allocator.
     Tree read_path(std::filesystem::path const& source, format_arg format, profile_arg profile,
                    bq::doc const* settings, Tree root) const;

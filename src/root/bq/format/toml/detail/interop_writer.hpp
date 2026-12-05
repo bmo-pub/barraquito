@@ -26,7 +26,7 @@ class interop_writer {
 public:
     explicit interop_writer(Emitter& emitter) : emitter_(emitter) {}
 
-    template <format::detail::document Tree>
+    template <format::detail::source_document Tree>
     bool write(Tree const& root) {
         if (std::ranges::empty(root.children()) && root.payload().empty()) {
             return true;

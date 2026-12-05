@@ -125,6 +125,7 @@ BOOST_AUTO_TEST_CASE(every_built_format_round_trips_through_its_base_with_each_p
 }
 
 BOOST_AUTO_TEST_CASE(every_format_identifier_names_its_format) {
+    BOOST_TEST(fid::bqd.name == "bqd"sv);
     BOOST_TEST(fid::json.name == "json"sv);
     BOOST_TEST(fid::yaml.name == "yaml"sv);
     BOOST_TEST(fid::toml.name == "toml"sv);

@@ -19,7 +19,7 @@ class interop_writer {
 public:
     explicit interop_writer(Emitter& emitter) : emitter_(emitter) {}
 
-    template <format::detail::document Tree>
+    template <format::detail::source_document Tree>
     bool write(Tree const& tree) {
         auto const info = format::detail::interop::scan_annotations(tree, rejects);
         switch (info.kind) {

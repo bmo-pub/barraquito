@@ -1,4 +1,7 @@
 #include <bq/doc.hpp>
+#if BQ_FORMAT_BQD
+#include <bq/format/bqd.hpp>
+#endif
 #if BQ_FORMAT_BSON
 #include <bq/format/bson.hpp>
 #endif
@@ -69,6 +72,7 @@ struct reader_limits {
 };
 
 // ADR 0052: default reader limits by Format tier.
+inline constexpr reader_limits bqd_data{.max_depth = 64, .max_entries = 4194304};
 inline constexpr reader_limits configuration{.max_depth = 32, .max_entries = 16384};
 inline constexpr reader_limits text_data{.max_depth = 64, .max_entries = 1048576};
 inline constexpr reader_limits binary_data{.max_depth = 64, .max_entries = 4194304};
@@ -81,6 +85,9 @@ struct adapter {
 };
 
 using adapters = decltype(std::tuple_cat(
+#if BQ_FORMAT_BQD
+    std::tuple<adapter<bq::bqd, false, bqd_data>>(),
+#endif
 #if BQ_FORMAT_JSON
     std::tuple<adapter<bq::json, true, text_data>>(),
 #endif
@@ -207,6 +214,16 @@ void for_each_profile(Visit visit) {
     [&]<class... Profile>(std::type_identity<std::tuple<Profile...>>) {
         (visit(bq::test::profile_value<Profile>()), ...);
     }(std::type_identity<typename profile_list<typename S::profiles>::type>());
+}
+
+// bqd has no Interop Profile.
+template <class S>
+constexpr auto const& interop_if_any() noexcept {
+    if constexpr (S::profiles::template contains<bq::profile::interop_t>) {
+        return bq::profile::interop;
+    } else {
+        return bq::test::profile_value<typename S::profiles::default_profile>();
+    }
 }
 
 template <class S, class Profile>
@@ -454,7 +471,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(a_stream_read_error_counts_from_the_stream_start_p
                               subjects) {
     using Tree = typename S::tree;
     auto const [written, out] =
-        write_all<S>(documents_of<S>::template sink_full<Tree>(), bq::profile::interop);
+        write_all<S>(documents_of<S>::template sink_full<Tree>(), interop_if_any<S>());
     BOOST_TEST_REQUIRE(written);
     auto trailing = out;
     for (char const garbage : "\x01\xFF{"sv) {

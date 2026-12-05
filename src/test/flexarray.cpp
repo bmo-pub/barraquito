@@ -17,6 +17,7 @@
 #include <memory>
 #include <memory_resource>
 #include <new>
+#include <numeric>
 #include <ranges>
 #include <span>
 #include <stdexcept>
@@ -1390,6 +1391,60 @@ BOOST_AUTO_TEST_CASE(supports_uses_allocator_construction_and_pmr_containers) {
     BOOST_TEST(nested[0].get_allocator().resource() == &resource);
     BOOST_TEST(nested[1].get_allocator().resource() == &resource);
     BOOST_TEST((elements(nested[1]) == std::vector<int>{7, 7, 7}));
+}
+
+BOOST_AUTO_TEST_CASE(construction_from_a_const_view_copies_into_aligned_storage) {
+    counting_resource resource;
+    std::vector<std::uint32_t> source(heap_ints, 0);
+    std::iota(source.begin(), source.end(), 1u);
+    bq::flexarray_view<std::uint32_t const> const view(source.data(), source.size());
+
+    bq::pmr::flexarray<std::uint32_t> copy(view, pmr_allocator<std::uint32_t>(&resource));
+    BOOST_TEST((elements(copy) == source));
+    BOOST_TEST(copy.data() != source.data());
+    BOOST_TEST(aligned_to(copy.data(), block_alignment(heap_ints * sizeof(std::uint32_t))));
+    BOOST_TEST(resource.allocations.size() == 1u);
+
+    bq::flexarray<std::uint32_t> defaulted(view);
+    BOOST_TEST((elements(defaulted) == source));
+
+    bq::flexarray<std::uint32_t> empty(bq::flexarray_view<std::uint32_t const>{});
+    BOOST_TEST(empty.empty());
+
+    static_assert(std::constructible_from<bq::flexarray<std::uint32_t>,
+                                          bq::flexarray_view<std::uint32_t const>>);
+    static_assert(!std::convertible_to<bq::flexarray_view<std::uint32_t const>,
+                                       bq::flexarray<std::uint32_t>>);
+    static_assert(std::uses_allocator_v<bq::pmr::flexarray<std::uint32_t>,
+                                        std::pmr::polymorphic_allocator<>>);
+    auto const built = std::make_obj_using_allocator<bq::pmr::flexarray<std::uint32_t>>(
+        std::pmr::polymorphic_allocator<>(&resource), view);
+    BOOST_TEST(built.get_allocator().resource() == &resource);
+    BOOST_TEST((elements(built) == source));
+}
+
+BOOST_AUTO_TEST_CASE(copy_construction_across_allocator_types_copies_elements) {
+    counting_resource resource;
+    constexpr std::size_t heap_shorts = bq::test::heap_count<std::uint16_t>;
+    bq::flexarray<std::uint16_t> source(heap_shorts, std::uint16_t{9});
+    source[0] = 1;
+
+    bq::pmr::flexarray<std::uint16_t> into_pmr(source, pmr_allocator<std::uint16_t>(&resource));
+    BOOST_TEST((elements(into_pmr) == elements(source)));
+    BOOST_TEST(into_pmr.get_allocator().resource() == &resource);
+    BOOST_TEST(resource.allocations.size() == 1u);
+    BOOST_TEST(aligned_to(into_pmr.data(), block_alignment(heap_shorts * sizeof(std::uint16_t))));
+
+    bq::flexarray<std::uint16_t> back(into_pmr);
+    BOOST_TEST((elements(back) == elements(source)));
+    BOOST_TEST(back.data() != into_pmr.data());
+
+    static_assert(!std::convertible_to<bq::flexarray<std::uint16_t> const&,
+                                       bq::pmr::flexarray<std::uint16_t>>);
+    auto const built = std::make_obj_using_allocator<bq::pmr::flexarray<std::uint16_t>>(
+        std::pmr::polymorphic_allocator<>(&resource), source);
+    BOOST_TEST(built.get_allocator().resource() == &resource);
+    BOOST_TEST((elements(built) == elements(source)));
 }
 
 BOOST_AUTO_TEST_CASE(over_aligned_elements_need_suitably_aligned_allocators) {

@@ -17,7 +17,7 @@ class native_writer {
 public:
     explicit native_writer(Emitter& emitter) : emitter_(emitter) {}
 
-    template <document Tree>
+    template <source_document Tree>
     bool write(Tree const& tree) {
         auto const elements = native::native_form(tree);
         auto const counts = native::element_counts_of(elements, tree.children().size());

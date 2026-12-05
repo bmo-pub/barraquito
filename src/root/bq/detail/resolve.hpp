@@ -42,8 +42,8 @@ concept inserts_in = requires(Segment const& segment, Children& children,
 
 template <class Segment, class Children>
 concept subscripts_in =
-    creates_in<Segment, Children> ||
-    (resolves_in<Segment, Children> && (!creates_on_miss<Segment> || inserts_in<Segment, Children>));
+    creates_in<Segment, Children> || (resolves_in<Segment, Children> &&
+                                      (!creates_on_miss<Segment> || inserts_in<Segment, Children>));
 
 template <class Segments, class Children>
 inline constexpr bool subscripts_all_in = false;
@@ -55,7 +55,8 @@ inline constexpr bool subscripts_all_in<std::tuple<Segments...>, Children> =
 template <class P, class Children>
 concept creating_path_for =
     path_like<P> &&
-    subscripts_all_in<std::remove_cvref_t<decltype(segments_of(std::declval<P const&>()))>, Children>;
+    subscripts_all_in<std::remove_cvref_t<decltype(segments_of(std::declval<P const&>()))>,
+                      Children>;
 
 template <class P>
 concept empty_path =
@@ -130,11 +131,12 @@ constexpr auto resolve(Tree& root, std::tuple<Segments...> const& p) {
                             }
                             return false;
                         }
-                        if constexpr (Mode == resolution_mode::erase &&
-                                      I + 1 == sizeof...(Segments)) {
-                            if (next == no_component) {
-                                children.erase(*selected);
-                                return true;
+                        if constexpr (Mode == resolution_mode::erase) {
+                            if constexpr (I + 1 == sizeof...(Segments)) {
+                                if (next == no_component) {
+                                    children.erase(*selected);
+                                    return true;
+                                }
                             }
                         }
                         current = &entry_tree<Tree>(*selected);

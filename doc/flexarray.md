@@ -71,7 +71,7 @@ explicitly.
 
 - Construction: default (empty), `flexarray(alloc)`, `flexarray(n, alloc = {})` (uninitialized),
   `flexarray(n, value, alloc = {})`, `flexarray(std::from_range, range, alloc = {})`, copy, move,
-  and allocator-extended copy and move.
+  allocator-extended copy and move, and the two explicit copies below.
 - Access: `operator[]`, `at` (throws `std::out_of_range`), `front`, `back`, `data`, `begin`/`end`,
   `cbegin`/`cend`, `rbegin`/`rend`, `crbegin`/`crend`. `data()` always returns `T*`, also with
   fancy-pointer allocators, and returns `nullptr` when the owner is empty.
@@ -183,6 +183,16 @@ No numeric or endianness conversion takes place. Refs stay bound to their own ow
   transfer without allocating, but the operation is not `noexcept`.
 - `assign_storage` accepts owners only. For refs, views and spans, use `assign_range` with
   `std::as_bytes`. `assign`, `operator=` and `flexarray_cast` are unchanged.
+
+### Copies from views and other allocators
+
+- `explicit flexarray(flexarray_view<T const, Tag> source, alloc = {})` copies the viewed elements.
+- `explicit flexarray(flexarray<T, Tag, OtherAllocator> const& source, alloc = {})` copies an owner
+  with another allocator type, for example a `bq::flexarray<T>` into a `bq::pmr::flexarray<T>`.
+
+Both copy the representation of `source.size()` elements into new storage, aligned as every owner
+is, and allocate only from `alloc`. The tags must match. Uses-allocator construction works with
+both.
 
 ### Range construction and assignment
 
