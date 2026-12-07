@@ -28,6 +28,46 @@ config[bq::any("server") / bq::any("host")].payload() = "localhost";   // create
 config.erase(bq::any("server") / bq::any("port"));
 ```
 
+## Children at a Path
+
+| Call | Result | On a miss |
+|---|---|---|
+| `t.children(p)` | `children_type&` (`const&` on a const Tree) | throws `bq::resolution_error` |
+| `t.children(p, bq::empty)` | `children_type const&` | a static empty Children object |
+| `t.children(p, fallback)` | `children_type const&` | `fallback` |
+| `t.find(p, bq::empty)` | `Tree const*` | a static empty Tree |
+
+```cpp
+for (auto const& sink : profile.children("Sinks"_loc, bq::empty) | std::views::values) …
+```
+
+- `bq::empty` is a tag object. Only the fallback positions above accept it.
+- There is one static empty object per type. It is `const` and shared, so it is safe to read from
+  many threads. `pmr` types use the default resource; nothing allocates into the object.
+- The fallback forms return `const` even on a mutable Tree, so that a caller cannot change the
+  shared empty object or `fallback`.
+- These members do not compile on a temporary Tree, or with a temporary `fallback`, because the
+  result would dangle. Name the Tree and the fallback first.
+
+## Keys and Children as ranges
+
+Entries are `std::pair<Key const, Tree>`, so `std::views::keys` and `std::views::values` work on
+Children, on read-only Children and on the result of `equal_range`:
+
+```cpp
+for (bq::doc& sub : d.children() | std::views::values) …
+for (auto const& key : d.children() | std::views::keys) …
+for (auto& sub : d.children().equal_range("item") | std::views::values) …
+for (auto& [key, sub] : d.children()) …
+```
+
+Read the Payloads of a Tree range as typed values with
+[`bq::views::as<T>`](views.md#typed-payloads-bqviewsast):
+
+```cpp
+for (int port : d.children("ports"_loc, bq::empty) | std::views::values | bq::views::as<int>) …
+```
+
 Read or replace a Payload with `as<T>()` and `put()`, at the root or at a Path.
 See [Payload conversion](payload_conversion.md) for read policies, built-in binary/text
 codecs and ownership, and [Codecs](structural_conversion.md) for custom codecs and
@@ -226,10 +266,10 @@ To use a container from the last two rows, write your own `Children` template th
 
 ## Resolution on derived and read-only trees
 
-- Members that resolve Paths (`at`, `find`, `as(p)`, `as(p, policy)` and the conditional forms)
-  resolve on the `bq::tree` base of the object, with the object's constness and value category.
-  So a class derived from `bq::tree`, such as `bq::doc_view`, has them too. `at` and `find`
-  return the base type: `view.at(p)` is a `bq::doc_view_node const&`.
+- Members that resolve Paths (`at`, `find`, `children(p)`, `as(p)`, `as(p, policy)` and the
+  conditional forms) resolve on the `bq::tree` base of the object, with the object's constness
+  and value category. So a class derived from `bq::tree`, such as `bq::doc_view`, has them too.
+  `at` and `find` return the base type: `view.at(p)` is a `bq::doc_view_node const&`.
 - **Read-only Children** are Children whose iterator gives `const` Entries (`bq::view_children`).
   Resolution on them gives `const` Trees, also on a non-`const` tree, and the members that
   create, write or erase (`t[p]`, `erase`, `put(p, v)`, `t(p, …)`) do not compile.

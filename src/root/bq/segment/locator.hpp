@@ -8,6 +8,7 @@
 #include <bq/segment/single.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <expected>
 #include <limits>
@@ -66,19 +67,29 @@ constexpr std::ptrdiff_t locator_index(std::basic_string_view<CharT> digits, std
     return static_cast<std::ptrdiff_t>(value);
 }
 
+// ADR 0006: `~0`, `~1`, `~2` and `~3` escape these characters in a Locator Key.
+template <class CharT>
+inline constexpr std::array<CharT, 4> escaped_characters{CharT('~'), CharT('/'), CharT('$'),
+                                                         CharT('#')};
+
 template <class CharT>
 constexpr CharT decoded_escape(CharT code, std::size_t offset) {
-    switch (code) {
-    case CharT('0'):
-        return CharT('~');
-    case CharT('1'):
-        return CharT('/');
-    case CharT('2'):
-        return CharT('$');
-    case CharT('3'):
-        return CharT('#');
-    default:
+    if (code < CharT('0') || code > CharT('3')) {
         throw locator_syntax_error(offset);
+    }
+    return escaped_characters<CharT>[static_cast<std::size_t>(code - CharT('0'))];
+}
+
+template <class CharT, class Key>
+constexpr void append_escaped_key(std::basic_string<CharT>& text, Key const& key) {
+    auto const& escaped = escaped_characters<CharT>;
+    for (CharT const c : key) {
+        if (auto const found = std::ranges::find(escaped, c); found != escaped.end()) {
+            text += CharT('~');
+            text += static_cast<CharT>(CharT('0') + (found - escaped.begin()));
+        } else {
+            text += c;
+        }
     }
 }
 
@@ -233,6 +244,8 @@ private:
         return static_cast<std::size_t>(
             std::ranges::count(text().substr(0, offset), char_type('/')));
     }
+
+    constexpr std::size_t length() const { return depth_at(text().size()) + 1; }
 
     Text text_;
 };

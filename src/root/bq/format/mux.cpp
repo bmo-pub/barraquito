@@ -221,9 +221,9 @@ profile_base const& resolve_profile(base const& format, detail::profile_arg prof
 }
 
 bq::doc const& sub_document(bq::doc const& settings, std::string_view format_name) {
-    static bq::doc const empty;
+    static bq::doc const no_settings;
     auto const found = settings.children().find(format_name);
-    return found == settings.children().end() ? empty : found->second;
+    return found == settings.children().end() ? no_settings : found->second;
 }
 
 call prepare(detail::format_arg format, detail::profile_arg profile,

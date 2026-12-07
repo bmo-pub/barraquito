@@ -26,6 +26,8 @@ class segment_base {
     }
 
     static constexpr std::size_t depth_at(std::size_t) noexcept { return 0; }
+
+    static constexpr std::size_t length() noexcept { return 1; }
 };
 
 template <class T>
@@ -47,6 +49,11 @@ struct segment_access {
     template <class Segment>
     static constexpr std::size_t depth_at(Segment const& segment, std::size_t offset) {
         return segment.depth_at(offset);
+    }
+
+    template <class Segment>
+    static constexpr std::size_t length(Segment const& segment) {
+        return segment.length();
     }
 };
 

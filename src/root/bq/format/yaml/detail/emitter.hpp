@@ -169,16 +169,16 @@ private:
                (tag.empty() ? anchor_property() : anchor_then_space() && tag_name(tag));
     }
 
-    bool end_container(std::string_view empty) {
+    bool end_container(std::string_view empty_form) {
         auto const closed = frames_.back();
         frames_.pop_back();
         if (closed.has_entries) {
             return true;
         }
         if (closed.tagged) {
-            return put(' ') && run(empty) && end_line();
+            return put(' ') && run(empty_form) && end_line();
         }
-        return value_separator() && run(empty) && end_line();
+        return value_separator() && run(empty_form) && end_line();
     }
 
     std::size_t value_indent() const {

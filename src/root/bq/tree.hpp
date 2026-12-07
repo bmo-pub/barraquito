@@ -71,7 +71,19 @@ constexpr decltype(auto) present_value(Source&& source) {
     }
 }
 
+template <class T>
+T const& empty_instance() noexcept {
+    static T const instance;
+    return instance;
+}
+
 } // namespace detail
+
+struct empty_t {
+    explicit constexpr empty_t() = default;
+};
+
+inline constexpr empty_t empty{};
 
 template <class Payload, template <class> class Children = std::vector>
     requires std::is_object_v<Payload>
@@ -341,6 +353,31 @@ public:
             .value_or(fallback);
     }
 
+    template <class Self, detail::path_for_tree<Self> Path>
+    [[nodiscard]] tree const* find(this Self const& self, Path const& p, empty_t) {
+        return self.find(p, std::addressof(detail::empty_instance<tree>()));
+    }
+
+    template <class Self, detail::path_for_tree<Self> Path>
+    [[nodiscard]] auto& children(this Self& self, Path const& p) {
+        return self.at(p).children();
+    }
+
+    template <class Self, detail::path_for_tree<Self> Path>
+    [[nodiscard]] children_type const& children(this Self const& self, Path const& p, empty_t) {
+        return self.children(p, detail::empty_instance<children_type>());
+    }
+
+    template <class Self, detail::path_for_tree<Self> Path>
+    [[nodiscard]] children_type const& children(this Self const& self, Path const& p,
+                                                children_type const& fallback) {
+        auto const* const found = self.find(p);
+        return found ? found->children() : fallback;
+    }
+
+    template <class Self, detail::path_for_tree<Self> Path>
+    void children(this Self const&, Path const&, children_type const&&) = delete;
+
     template <class Self, detail::subscript_path_for_tree<Self> Path>
     auto&& operator[](this Self&& self, Path const& p) {
         return std::forward_like<Self>(
@@ -364,6 +401,22 @@ public:
         requires(!std::is_lvalue_reference_v<Self>)
     resolution_tree<Self>* find(this Self&&, Path const&,
                                 resolution_tree<Self>* = nullptr) = delete;
+
+    template <class Self, detail::path_for_tree<Self> Path>
+        requires(!std::is_lvalue_reference_v<Self>)
+    tree const* find(this Self&&, Path const&, empty_t) = delete;
+
+    template <class Self, detail::path_for_tree<Self> Path>
+        requires(!std::is_lvalue_reference_v<Self>)
+    void children(this Self&&, Path const&) = delete;
+
+    template <class Self, detail::path_for_tree<Self> Path>
+        requires(!std::is_lvalue_reference_v<Self>)
+    void children(this Self&&, Path const&, empty_t) = delete;
+
+    template <class Self, detail::path_for_tree<Self> Path>
+        requires(!std::is_lvalue_reference_v<Self>)
+    void children(this Self&&, Path const&, children_type const&) = delete;
 
     [[nodiscard]] auto get_allocator() const
         requires requires(children_type const& children) { children.get_allocator(); }

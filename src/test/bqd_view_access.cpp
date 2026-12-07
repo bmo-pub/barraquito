@@ -4,6 +4,7 @@
 #include <bq/make_tree.hpp>
 #include <bq/path.hpp>
 #include <bq/segment/locator.hpp>
+#include <bq/traversal.hpp>
 
 #include "bqd_support.hpp"
 #include "support.hpp"
@@ -110,6 +111,20 @@ static_assert(!creates<bq::doc_view&, key_segment> && !creates<bq::doc_view&, bq
 static_assert(!creates<bq::doc_view&, append_segment> && !creates<bq::doc_view&, locator_segment>);
 static_assert(!creates<bq::doc_view_node&, key_segment> &&
               !creates<bq::doc_view_node&, bq::nth_segment>);
+template <class Tree, class... Args>
+concept children_at =
+    requires(Tree&& tree, Args const&... args) { std::forward<Tree>(tree).children(args...); };
+
+template <class Tree, class Path>
+concept finds_or_empty =
+    requires(Tree&& tree, Path const& p) { std::forward<Tree>(tree).find(p, bq::empty); };
+
+static_assert(children_at<bq::doc_view&, key_segment> &&
+              children_at<bq::doc_view&, key_segment, bq::empty_t> &&
+              finds_or_empty<bq::doc_view&, key_segment>);
+static_assert(!children_at<bq::doc_view&&, key_segment> &&
+              !children_at<bq::doc_view&&, key_segment, bq::empty_t> &&
+              !finds_or_empty<bq::doc_view&&, key_segment>);
 static_assert(!creates<bq::doc_view&&, bq::nth_segment> &&
               !creates<bq::doc_view const&, bq::nth_segment>);
 
@@ -137,6 +152,28 @@ BOOST_AUTO_TEST_CASE(find_returns_a_const_node_or_the_fallback_on_a_view) {
     BOOST_TEST(view->find(bq::single("tag"sv)) == nullptr);
     bq::doc_view_node const fallback;
     BOOST_TEST(view->find(bq::single("missing"sv), &fallback) == &fallback);
+}
+
+BOOST_AUTO_TEST_CASE(children_at_a_path_and_empty_fallbacks_work_on_a_view) {
+    auto const input = encoded(sample_tree);
+    auto view = bq::bqd.view(input);
+    BOOST_TEST_REQUIRE(view.has_value());
+    using children_type = bq::doc_view_node::children_type;
+    auto const server = bq::single("server"sv);
+    auto const missing = bq::single("missing"sv);
+    static_assert(std::is_same_v<decltype(view->children(server)), children_type const&>);
+    static_assert(
+        std::is_same_v<decltype(view->find(server, bq::empty)), bq::doc_view_node const*>);
+    BOOST_TEST(&view->children(server) == &view->at(server).children());
+    BOOST_CHECK_THROW(std::ignore = view->children(missing), bq::resolution_error);
+    BOOST_TEST(&view->children(server, bq::empty) == &view->at(server).children());
+    BOOST_TEST(view->children(missing, bq::empty).empty());
+    children_type const fallback;
+    BOOST_TEST(&view->children(missing, fallback) == &fallback);
+    BOOST_TEST(view->find(server, bq::empty) == &view->at(server));
+    BOOST_TEST(view->find(missing, bq::empty)->children().empty());
+    BOOST_TEST(std::ranges::equal(view->children(server) | std::views::keys,
+                                  std::vector<std::string_view>{"host", "port"}));
 }
 
 BOOST_AUTO_TEST_CASE(locators_resolve_on_a_const_view_and_on_a_node) {
@@ -275,6 +312,23 @@ BOOST_AUTO_TEST_CASE(a_base_offset_by_one_byte_borrows_only_when_aligned) {
     auto const view = bq::bqd.view(place(storage, input, 1));
     BOOST_TEST_REQUIRE(view.has_value());
     check_misaligned_floats(*view);
+}
+
+BOOST_AUTO_TEST_CASE(traversal_walks_a_view_with_const_nodes) {
+    auto const input = encoded(sample_tree);
+    auto view = bq::bqd.view(input);
+    BOOST_TEST_REQUIRE(view.has_value());
+    std::vector<std::string> locators;
+    auto const* const hit = bq::traversal::pre(*view, [&](auto const& node) {
+        static_assert(std::is_same_v<decltype(node.tree()), bq::doc_view_node const&>);
+        static_assert(std::is_same_v<decltype(node.key()), std::string_view const*>);
+        BOOST_TEST(&view->at(node.to_path()) == &node.tree());
+        locators.push_back(node.to_locator());
+    });
+    static_assert(std::is_same_v<decltype(hit), bq::doc_view_node const* const>);
+    BOOST_TEST(hit == nullptr);
+    BOOST_TEST((locators == std::vector<std::string>{"", "name#0", "server#0", "server#0/host#0",
+                                                     "server#0/port#0", "tag#0", "tag#1"}));
 }
 
 BOOST_AUTO_TEST_SUITE_END()

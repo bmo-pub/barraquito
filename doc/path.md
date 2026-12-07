@@ -79,6 +79,8 @@ order.
   `t.find(p, fallback)` returns `fallback` instead; `&fallback` and (for a const tree)
   `&const_fallback` work. `find` is deleted for a temporary tree, because the pointer would
   dangle; name the tree first.
+- `t.find(p, bq::empty)` returns `T const*`: a static empty Tree on a miss. See `tree.md`
+  ("Children at a Path") for this form and for `t.children(p)`.
 - Constness follows the tree. A Path that has a Segment the Children cannot do does not compile.
 
 ## `t[p]`: resolve or create
@@ -119,7 +121,9 @@ default-constructible Payload unless the Path is empty (an empty Path creates no
 at any depth (`missing`, `ambiguous`, `out_of_range`) it returns `false` and does not throw. With
 `any(k)` and duplicates it removes one of them (which one is unspecified). To remove every Entry
 with a key, use `children().erase(k)`. It does not compile on a const tree, or with an empty
-Path: the receiving Tree has no owning Entry. `t.erase(p / bq::self)` is `t.erase(p)`.
+Path: the receiving Tree has no owning Entry. A Path whose length is known only at run time and
+is empty (the root's [`to_path()`](traversal.md#to_path)) erases nothing and returns `false`.
+`t.erase(p / bq::self)` is `t.erase(p)`.
 
 ## References and copies
 

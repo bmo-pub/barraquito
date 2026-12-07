@@ -63,15 +63,10 @@ concept empty_path =
     path_like<P> &&
     std::tuple_size_v<std::remove_cvref_t<decltype(segments_of(std::declval<P const&>()))>> == 0;
 
-template <class Segment>
-constexpr std::size_t logical_length(Segment const& s) {
-    return segment_access::depth_at(s, no_component) + 1;
-}
-
 template <std::size_t Index, class... Segments>
 constexpr std::size_t logical_depth(std::tuple<Segments...> const& p) {
     return [&]<std::size_t... Before>(std::index_sequence<Before...>) {
-        return (std::size_t{0} + ... + logical_length(std::get<Before>(p)));
+        return (std::size_t{0} + ... + segment_access::length(std::get<Before>(p)));
     }(std::make_index_sequence<Index>{});
 }
 
@@ -114,6 +109,7 @@ template <resolution_mode Mode, class Tree, class... Segments>
 constexpr auto resolve(Tree& root, std::tuple<Segments...> const& p) {
     Tree* current = &root;
     [[maybe_unused]] resolution_failure failure{};
+    [[maybe_unused]] bool erased = false;
     bool const reached = [&]<std::size_t... Index>(std::index_sequence<Index...>) {
         [[maybe_unused]] auto resolve_segment = [&]<std::size_t I>() {
             return for_each_selection<I>(
@@ -135,6 +131,7 @@ constexpr auto resolve(Tree& root, std::tuple<Segments...> const& p) {
                             if constexpr (I + 1 == sizeof...(Segments)) {
                                 if (next == no_component) {
                                     children.erase(*selected);
+                                    erased = true;
                                     return true;
                                 }
                             }
@@ -150,7 +147,7 @@ constexpr auto resolve(Tree& root, std::tuple<Segments...> const& p) {
         return reached ? std::expected<Tree*, resolution_failure>(current)
                        : std::expected<Tree*, resolution_failure>(std::unexpect, failure);
     } else if constexpr (Mode == resolution_mode::erase) {
-        return reached;
+        return reached && erased;
     } else {
         return current;
     }
