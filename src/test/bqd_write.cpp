@@ -17,6 +17,7 @@
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <vector>
 
 namespace {
@@ -51,7 +52,8 @@ Tree small_document() {
     });
 }
 
-// Records the size of every allocation.
+// Records the size of every element allocation. Rebound copies (MSVC debug allocates a container
+// proxy through one) are not recorded.
 template <class T>
 struct recording_allocator {
     using value_type = T;
@@ -62,7 +64,9 @@ struct recording_allocator {
     recording_allocator(recording_allocator<U> const& other) noexcept : sizes(other.sizes) {}
 
     T* allocate(std::size_t count) {
-        sizes->push_back(count);
+        if constexpr (std::is_same_v<T, std::byte>) {
+            sizes->push_back(count);
+        }
         return std::allocator<T>().allocate(count);
     }
 

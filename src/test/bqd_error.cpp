@@ -1,6 +1,7 @@
 #include <bq/doc.hpp>
 #include <bq/format/bqd.hpp>
 #include <bq/format/bqd/error.hpp>
+#include <bq/format/bqd/detail/tree_builder.hpp>
 #include <bq/format/error.hpp>
 
 #include "binary_support.hpp"
@@ -9,8 +10,12 @@
 
 #include <boost/test/unit_test.hpp>
 
+#include <algorithm>
 #include <cstddef>
+#include <cstdint>
+#include <cstring>
 #include <initializer_list>
+#include <memory_resource>
 #include <span>
 #include <string>
 #include <string_view>
@@ -47,6 +52,37 @@ void check_failures(std::initializer_list<malformed> cases,
         BOOST_TEST((result.error().code == expected));
         BOOST_TEST(result.error().offset == offset);
     }
+}
+
+class largest_request : public std::pmr::memory_resource {
+public:
+    std::size_t bytes = 0;
+
+private:
+    void* do_allocate(std::size_t size, std::size_t alignment) override {
+        bytes = std::max(bytes, size);
+        return std::pmr::new_delete_resource()->allocate(size, alignment);
+    }
+
+    void do_deallocate(void* p, std::size_t size, std::size_t alignment) override {
+        std::pmr::new_delete_resource()->deallocate(p, size, alignment);
+    }
+
+    bool do_is_equal(memory_resource const& other) const noexcept override {
+        return this == &other;
+    }
+};
+
+// A counted container of `count` Entries "a", with the 8-byte count form, followed by the Entries.
+std::string counted_keys(std::size_t count) {
+    std::string data = bytes("07");
+    for (int shift = 0; shift < 64; shift += 8) {
+        data.push_back(static_cast<char>((std::uint64_t(count) >> shift) & 0xFF));
+    }
+    for (std::size_t n = 0; n < count; ++n) {
+        data += "a\n";
+    }
+    return data;
 }
 
 std::string nested(std::size_t depth) {
@@ -180,6 +216,46 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(limits, Tree, documents) {
             {"5e 01 61 5e 02 62 0a 63", errc::entry_limit, 7},
         },
         {.max_entries = 3});
+}
+
+// Spec "Limits", "Reserve cap": a counted container reserves at most the Entries left.
+BOOST_AUTO_TEST_CASE(a_huge_count_fails_without_a_large_reservation) {
+    auto const data = counted_keys(1'000'000);
+    auto const input = std::as_bytes(std::span(data));
+    bq::format::bqd::read_options const options{.max_entries = 4};
+
+    largest_request tree_resource;
+    auto const tree = bq::bqd.read<bq::pmr::doc>(input, options,
+                                                 std::pmr::polymorphic_allocator<>(&tree_resource));
+    BOOST_TEST_REQUIRE(!tree.has_value());
+    BOOST_TEST((tree.error().code == errc::entry_limit));
+    BOOST_TEST(tree_resource.bytes < 4096u);
+
+    largest_request view_resource;
+    auto const view = bq::bqd.view(input, options, &view_resource);
+    BOOST_TEST_REQUIRE(!view.has_value());
+    BOOST_TEST((view.error().code == errc::entry_limit));
+    BOOST_TEST(view_resource.bytes < 4096u);
+}
+
+BOOST_AUTO_TEST_CASE(a_count_up_to_the_entries_left_reads) {
+    auto const data = counted_keys(3);
+    auto const tree = bq::bqd.read(std::as_bytes(std::span(data)), {.max_entries = 4});
+    BOOST_TEST_REQUIRE(tree.has_value());
+    BOOST_TEST(tree->children().size() == 3u);
+    auto const view = bq::bqd.view(std::as_bytes(std::span(data)), {.max_entries = 4});
+    BOOST_TEST_REQUIRE(view.has_value());
+    BOOST_TEST(bq::bqd.read(std::as_bytes(std::span(data)), {.max_entries = 0}).has_value());
+}
+
+BOOST_AUTO_TEST_CASE_TEMPLATE(payload_alloc_sizes_the_payload_and_returns_its_bytes, Tree,
+                              documents) {
+    Tree root;
+    bq::format::bqd::detail::tree_builder<Tree> builder(root);
+    auto* const data = builder.payload_alloc(5);
+    std::memcpy(data, "hello", 5);
+    BOOST_TEST(root.payload().size() == 5u);
+    BOOST_TEST(std::memcmp(root.payload().data(), "hello", 5) == 0);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

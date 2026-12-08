@@ -11,6 +11,7 @@ bulk character runs of the JSON emitter).
 | `yaml_bench` | `src/bench/yaml_bench.cpp` | [YAML binary read report](yaml_bench.md), against `bq::json` |
 | `cbor_bench` | `src/bench/cbor_bench.cpp` | Native CBOR write of each file of the JSON bench corpus (or of the files given as arguments), one Document per file, in MiB/s (median of 5 runs of 0.3 s), to three outputs: a `back_inserter` of `std::vector<std::byte>` (buffered), and sized `std::vector<std::byte>` and `std::vector<std::uint8_t>` (both one element at a time). A `back_inserter` of `std::vector<std::uint8_t>` is not an accepted output (ADR 0019) |
 | `bqd_bench` | `src/bench/bqd_bench.cpp` | Save and load of Documents built in code, in three shape families (`large`: one or a few random binary Payloads of 1 KiB to 64 MiB; `small`: 1 and 7 Entries; `many`: 64 Ki and 147 Ki Entries, a 299 Ki-Entry tree and a 60-level chain), for every library Format that can represent them (bqd, JSON, CBOR, MessagePack, UBJSON, BSON; Native Profile, no limits) and a `memcpy` floor (the Payload bytes copied into new memory with no structure). External baselines, when their benchmark-only dependency is present (`dep/README.md`): `zpp_bits` and `flexbuf` save from the `bq::doc` and load into a `bq::doc` (FlexBuffers runs its `Verifier` first); `zpp_bits-view` and `flexbuf-view` load in place and read every Key and Payload size (bounds-checked); `flexbuf-trust` is the same view without the `Verifier`. The view rows share the save of the row above and report only a load. The bqd rows come first: `bqd` (save, then load into `bq::doc`), its `pmr` rows, `bqd-view` (a `doc_view` built over the saved bytes as a borrowed span, see [doc_view](doc_view.md)) and `bqd-view-doc` (the view, then converted into a `bq::doc`); the view rows share the save of `bqd`. The `pmr` rows (`bqd-`, `json-` and `cbor-` `pmr-new`, `pmr-mono`, `mux-pmr-mono`) also share the save of the Format row and load into a `bq::pmr::doc`: `pmr-new` with the default resource, `pmr-mono` with a new `monotonic_buffer_resource` per load (the Document is destroyed before the arena), and `mux-pmr-mono` the same through `bq::pmr::mux` (Settings with no limits). Each node is stored as Key bytes, Payload bytes and a child list, with no schema. Save writes to a new `back_inserter` buffer; load reads into a `bq::doc` and destroys it. Reports ns per Document (median of 3 runs of 0.1 s after 0.5 s of warm-up), ns per Entry, GiB/s of Payload and the ratio to the floor; checks each round trip once. Run it through `bqd_bench.py` (see [bqd_bench runs](#bqd_bench-runs)). New Formats and prototypes are rows in `make_rows` |
+| `compress_bench` | `src/bench/compress_bench.cpp` | Corpus and baseline of the compressed Documents effort: generates synthetic bqd Documents (`--generate`) and times their loads into `bq::doc` and `doc_view`, from a buffer and from a path, and their bqd save; with bqz built, the same loads and a save in bqz at 1 and several threads (`--rows`, `--executor`), and `--check` of `lz4` CLI frames. Run it through `src/bench/compress_bench.py`, which adds the pinned `lz4` CLI baseline and the CLI checks ([compress_bench runs](#compress_bench-runs)) |
 | `stream_buffer_bench` | `src/bench/stream_buffer_bench.cpp` | `std::filebuf::sgetn` into the thread-local stream buffer (ADR 0050) against a direct `read` (`ReadFile` on Windows) into the same buffer, for files of 4 KiB to 16 MiB, in MiB/s (median of 7 runs of 0.3 s), with a buffered and an unbuffered `std::filebuf`. The last lines give the worst cost and whether it is below 10% |
 
 ## Build
@@ -85,6 +86,174 @@ python3 ../src/bench/bqd_bench.py ../bin/gcc-release/bench/bqd_bench --cpu=3 \
   (`blob-16MiB`: 19% median spread at 3 × 0.1 s, 4% at 5 × 0.3 s): use `--preset=large` for those.
   Builds differ by about ±10% from code placement alone, so do not read differences below a few
   percent between builds.
+
+## compress_bench runs
+
+`compress_bench.py` builds the corpus if a file is missing, then measures each file in its own
+processes, 3 rounds, and prints the median:
+
+```sh
+python3 ../src/bench/compress_bench.py ../bin/gcc-release/bench/compress_bench --shape=all --cpu=3 \
+    > ../bin/gcc-release/bench/compress_bench.txt
+```
+
+- **Corpus.** `compress_bench --generate=FOLDER [--shape=...]` writes one `<shape>.bqd` per shape,
+  with default write options. The generator is deterministic: the same shape gives the same bytes.
+  `compress_bench --list` prints the shapes; `scene-1GiB` is an extra shape (only with
+  `--shape=all` or its name).
+
+  | Shape | Content |
+  |---|---|
+  | `scene-4KiB` … `scene-1GiB` | mesh-like objects under `objects`: `mesh_NNNNNN` names, `u32` triangle indices near a walking base, RGBA8 gradient colors, `float` weights 99% zero, a 4×4 transform, small text attributes with repeated Keys |
+  | `sparse90/99/999-16MiB` | `float` arrays with 90%, 99% or 99.9% zero elements, in 1 MiB Payloads |
+  | `index-random-16MiB`, `index-local-16MiB` | `u32` in `[0, 1000000)`: uniform, or mesh-like (near a walking base) |
+  | `color-16MiB`, `color-flat-16MiB` | RGBA8: gradients with noise of ±4, or a 16-color palette in runs of 1–64 |
+  | `keys-1MiB`, `keys-16MiB` | many small Entries: similar names (`node_left_00042`), repeated Keys, short text Payloads |
+
+- **Real samples.** Put real Documents as `dep/bqd-samples/*.bqd` (fetch-only, not committed).
+  The script copies them into `<corpus>/samples/` and measures them after the synthetic shapes.
+- **Corpus folder.** The default is `<temp>/barraquito-compress-corpus`, on a local file system.
+  On a WSL2 drvfs mount (a Windows folder), opening a file costs about 1–3 ms, so path loads of
+  small files are 100× slower there (`scene-4KiB`: 2.8 ms against 17 µs). Generating the
+  default corpus takes about 10 s.
+- **lz4 baseline.** `lz4` v1.11.1 from `dep/lz4` (dep/README.md), or `--lz4=PATH` or `LZ4`.
+  Flags: `-1 -B7 -BI -T1` (level 1, 4 MiB independent blocks, content checksum, one thread). The
+  defaults change to `-B5 -BD` in v1.12.0, so the flags are always explicit. Columns: the frame
+  size; `comp`/`dec (mem)`, the in-memory speed of `lz4 -b1 -B7 -BI -T1 -i1` (fastest run,
+  MB = 10^6 bytes); `cli comp`/`cli dec`, the wall time of the CLI from file to file (`dec` writes
+  to the null device), with process start.
+- **Loads.** `doc-buffer`: `bq::bqd.read` of the file bytes in memory; `doc-path`:
+  `bq::mux.read(path, id::bqd)`; `view-buffer`: `bq::bqd.view` of the bytes; `view-path`:
+  `bq::bqd.view(bq::mapped_file(path))`. No limits. The file is in the page cache.
+  `bqd-save`: `bq::bqd.write` of the loaded `bq::doc` into a new `back_inserter` buffer (the bqd
+  writer reserves the exact size; a sized `std::span` is about 8× slower on Payload-heavy Documents,
+  because the generic sink copies byte by byte).
+- **bqz rows** (only when bqz is built; `#if BQ_FORMAT_BQZ`). `compress_bench` writes the file as
+  bqz with the default write options (LZ4 level 1, 1 MiB independent blocks, content size and
+  checksum) to `<file>.bqz` beside it, checks that every bqz load below gives the bqd Document,
+  then times:
+
+  | Column | Call | Threads |
+  |---|---|---|
+  | `bqz-doc-buffer/T` | `bq::bqz.read` of the frame bytes in memory | 1, 4 |
+  | `bqz-doc-path/T` | `bq::mux.read(path)` (detected by the `.bqz` extension, Settings `threads`) | 1, 4 |
+  | `bqz-view-buffer/T` | `bq::bqz.view` of the frame bytes | 1, 8 |
+  | `bqz-view-path/T` | `bq::bqz.view(bq::mapped_file(path))` | 1, 8 |
+  | `bqz-save/T` | `bq::bqz.write` of the loaded `bq::doc` into a sized `std::span` | 1, 4 |
+
+  No limits (`max_size = 0`). `--executor=pool` (default) installs a `bq::thread_pool()` (hardware
+  count) as the process default; `--executor=none` installs nothing, so each parallel call starts
+  and joins its own threads (inside the timed call). `--rows=bqd|bqz|all` (default `all`) chooses
+  the rows of one process.
+- **Processes and pinning.** The script runs `--rows=bqd` pinned to `--cpu`, and `--rows=bqz`
+  pinned to `--bqz-cpus` (a comma list; give several CPUs, else the threads share one core). The
+  thread probe uses the 8 physical cores: `--bqz-cpus=0,2,4,6,8,10,12,14`. `--no-bqz` skips the
+  bqz rows, `--executor` is passed on.
+- **bqz table.** After the bqd table: `bqz bytes`; `vs lz4`, the size against the `lz4 -1 -B7 -BI`
+  frame in % (bqz writes 1 MiB blocks and a content size); the loads in GB/s of bqd bytes; the
+  saves in µs; `target`, `bqz-save/1` divided by `bqd-save` plus the `lz4 -b1` in-memory
+  compression time (the soft target is at most about 2); `cli`, the checks below. The totals add
+  the bytes and the times of the real samples, of the synthetic shapes and of all files.
+- **CLI checks** (`cli` column, `ok` or `FAIL:<names>`): `lz4 -d` of `<file>.bqz` equals the bqd
+  file (`lz4-d`); the file compressed by the CLI with its default flags (`default`: 4 MiB
+  independent blocks, content checksum, no content size) and with `-BD` (`BD`: linked blocks)
+  loads with `compress_bench --check=FRAME FILE.bqd`, which runs every bqz load above on the frame
+  and compares the result with the bqd Document.
+
+### bqz results
+
+GCC 14.2.0 and Clang 19.1.7 (libstdc++), `-O2 -DNDEBUG`, AMD Ryzen 7 5800H, WSL2, 2026-12-08,
+default shapes plus the 9 real samples (193 MB), `--cpu=3 --bqz-cpus=0,2,4,6,8,10,12,14`,
+`--executor=pool`, 3 rounds (about 17 minutes per compiler). Real samples total, GB/s of bqd bytes
+(GCC / Clang), against the soft targets of the bqz spec:
+
+| Row | Result | Soft target |
+|---|---|---|
+| `bqz-doc-buffer/1` | 2.84 / 2.85 | about 2.8 |
+| `bqz-doc-buffer/4` | 3.38 / 3.37 | 3.4–3.75 |
+| `bqz-doc-path/1`, `/4` | 2.76 / 2.77, 3.34 / 3.29 | |
+| `bqz-view-buffer/1` | 1.98 / 1.99 | about 2.5 |
+| `bqz-view-buffer/8` | 6.70 / 6.74 | about 12 |
+| size against `lz4 -1 -B7 -BI` | +0.09% (per file −0.17% to +0.65%, `texture` +0.65%) | within 0.1% |
+| `bqz-save/1` against `bqd-save` + lz4 level 1 | 0.50 / 0.47 (per file at most 1.07, except `scene-4KiB` 4.4 and `scene-64KiB` 1.5) | at most about 2 |
+| `bqz-save/4` | 97 ms / 93 ms for 193 MB (`save/1`: 254 / 237 ms) | |
+
+- The view rows time the whole call, including freeing the decoded buffer (as every load row
+  destroys its result). The thread probe, where the view targets come from, freed it outside the
+  clock. Without the free, the same view calls give the probe's numbers (`mesh1` 1.79 and 10.4 GB/s,
+  `shape1` 2.30 and 12.9, `texture` 1.85 and 10.3, at 1 and 8 threads). So the view gap is the
+  measurement, not the decode.
+- `--executor=none` (GCC, samples only, `bin/gcc-release/bench/compress_bench-none.txt`): read
+  2.76 and 3.14 GB/s, view 1.98 and 6.62, `bqz-save/4` 97 ms: within a few percent of the pool,
+  except read at 4 threads (−7%).
+- Small Documents: one bqz save allocates a block buffer and an LZ4 state (about 2 MiB), so
+  `scene-4KiB` saves in 31 µs against 4 µs for bqd.
+- `bqz-doc-buffer/1` is faster than bqd `doc-buffer` on the many-Entry shapes (`keys-1MiB`:
+  6.2 ms against 8.4 ms) and on `scene-16MiB`; not examined.
+
+MSVC (VS 2022 Build Tools 14.44, `/O2 /MD /DNDEBUG`), same machine, Windows host, 2026-12-09,
+same corpus and lz4 1.11.1 CLI (built from `dep/lz4/build/VS2022`), the whole run pinned to the 8
+physical cores (`ProcessorAffinity = 0x5555` on the shell; the script pins only on Linux), 3 rounds
+(about 17 minutes per run). Real samples total, GB/s of bqd bytes, `--executor=pool` /
+`--executor=none` (`bin/msvc-release/bench/compress_bench.txt`, `compress_bench-none.txt`):
+
+| Row | MSVC pool / none | GCC pool | Soft target |
+|---|---|---|---|
+| `bqz-doc-buffer/1` | 2.71 / 2.70 | 2.84 | about 2.8 |
+| `bqz-doc-buffer/4` | 3.44 / 3.70 | 3.38 | 3.4–3.75 |
+| `bqz-doc-path/1`, `/4` | 1.98, 3.04 / 1.98, 3.08 | 2.76, 3.34 | |
+| `bqz-view-buffer/1` | 3.17 / 3.18 | 1.98 | about 2.5 |
+| `bqz-view-buffer/8` | 4.35 / 4.29 | 6.70 | about 12 |
+| size against `lz4 -1 -B7 -BI` | +0.09% | +0.09% | within 0.1% |
+| `bqz-save/1` against `bqd-save` + lz4 level 1 | 0.90 / 0.90 (`scene-4KiB` 2.4) | 0.50 | at most about 2 |
+| `bqz-save/4` | 99 ms / 101 ms for 193 MB (`save/1`: 254 ms) | 97 ms | |
+
+- `cli` is `ok` for all 23 files in both runs.
+- Read at 1 thread is 5% under GCC and the target; at 4 threads it meets the target.
+- Path loads are 10–30% slower than on Linux, as for plain bqd (`bqd` `doc-path` is about 2× its
+  `doc-buffer` on the large samples): mapping and faulting the file costs more on Windows.
+- View at 8 threads stops at about 4.3–4.6 GB/s on every file of 16 MiB or more, against 10–17
+  GB/s for the same decode in the Windows thread probe, which freed the buffer outside the clock.
+  As on Linux the row includes freeing the decoded buffer (and its fresh pages); on Windows this
+  costs more. Not examined further. View at 1 thread is faster than on Linux.
+- `bqd-save` is about 4× faster than with GCC (61 against 267 ms), so the save ratio is higher;
+  `bqz-save` itself takes the same time on both.
+- `--executor=none` is within 2% of the pool, except read at 4 threads (+8%, within the noise of
+  one run): the 61–273 µs thread start per call is small against loads of milliseconds.
+
+### Executor wake cost
+
+The thread probe's `--launch` mode (`.scratch/compressed-documents/prototype/thread-probe`, the
+`bqpool` supplier: `bq::thread_pool` of 16 threads behind `bq::detail::parallel_call`), GCC 14.2,
+pinned to the 8 physical cores, µs per call to start N helpers and wait for them:
+
+| N | probe pool, back to back | `thread_pool` with a condition variable | `thread_pool` with one wake word per worker | probe pool, 2 ms idle | condition variable | wake word |
+|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 4.7 | 51 | 30 | 94 | 113 | 98 |
+| 2 | 47 | 192 | 30 | 105 | 309 | 74 |
+| 4 | 91 | 191 | 59 | 146 | 310 | 91 |
+| 8 | 151 | 197 | 117 | 227 | 310 | 171 |
+| 16 | 268 | 198 | 220 | 394 | 309 | 335 |
+
+The condition variable (`notify_all` wakes all 16 workers) was 100–200 µs slower per call than the
+probe pool at N = 2–4 (45–85 µs at N = 6–8), above the spec's 50 µs limit, so `thread_pool` now uses one `std::atomic::wait` word per
+worker and wakes only as many idle workers as calls.
+
+MSVC (VS 2022 Build Tools 14.44, `/O2 /MD`), same machine, Windows host, 2026-12-09, same probe and
+pinning (affinity `0x5555`), one run, wake-word `thread_pool` (`results-msvc-thread-pool.txt`):
+
+| N | per-call threads, back to back | probe pool | `thread_pool` | per-call threads, 2 ms idle | probe pool | `thread_pool` |
+|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 61 | 0.3 | 0.7 | 284 | 75 | 79 |
+| 2 | 91 | 0.4 | 1.1 | 377 | 32 | 21 |
+| 4 | 171 | 2.4 | 4.5 | 614 | 104 | 28 |
+| 8 | 273 | 16 | 5.9 | 825 | 99 | 33 |
+| 16 | 544 | 22 | 19 | 1084 | 59 | 30 |
+
+`thread_pool` is at most 2 µs slower than the probe pool back to back and at most 4 µs slower after
+idle (faster at most N), well inside the 50 µs limit. Back to back, both pools wake in about 1 µs
+(MSVC's `atomic::wait` spins before it sleeps); after 2 ms idle the pool rows are noisy (one run).
+Per-call threads cost 61–273 µs at N = 1–8, about 4–6× more after idle.
 
 ### pmr gate: the destructor skip
 

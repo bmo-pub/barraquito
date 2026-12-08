@@ -1,0 +1,25 @@
+#pragma once
+
+#include <bq/codec/fieldset.hpp>
+#include <bq/format/bqz/options.hpp>
+
+#include <utility>
+
+namespace bq::format::bqz {
+
+constexpr auto field_table(type_tag<read_options>) {
+    return fieldset{std::pair{"max_depth", &read_options::max_depth},
+                    std::pair{"max_entries", &read_options::max_entries},
+                    std::pair{"max_size", &read_options::max_size},
+                    std::pair{"threads", &read_options::threads}};
+}
+
+constexpr auto field_table(type_tag<write_options>) {
+    return fieldset{std::pair{"max_alignment", &write_options::max_alignment},
+                    std::pair{"max_run", &write_options::max_run},
+                    std::pair{"acceleration", &write_options::acceleration},
+                    std::pair{"block_size", &write_options::block_size},
+                    std::pair{"threads", &write_options::threads}};
+}
+
+} // namespace bq::format::bqz

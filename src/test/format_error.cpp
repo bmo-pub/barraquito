@@ -53,6 +53,13 @@ BOOST_AUTO_TEST_CASE(the_shared_conditions_have_their_own_category) {
     BOOST_TEST(static_cast<bool>(condition));
 }
 
+BOOST_AUTO_TEST_CASE(size_limit_follows_sink_full_and_has_its_message) {
+    BOOST_TEST(static_cast<int>(bq::format::errc::sink_full) == 7);
+    BOOST_TEST(static_cast<int>(bq::format::errc::size_limit) == 8);
+    std::error_condition const condition = bq::format::errc::size_limit;
+    BOOST_TEST(condition.message() == "size limit exceeded");
+}
+
 BOOST_AUTO_TEST_CASE(errors_compare_by_code_and_offset) {
     std::error_code const code(1, bq::format::category<bq::format::errc>());
     BOOST_TEST((bq::format::error{code, 3} == bq::format::error{code, 3}));
@@ -88,7 +95,8 @@ BOOST_AUTO_TEST_CASE(an_unknown_value_has_a_generic_message_and_no_condition) {
     for (auto const condition :
          {bq::format::errc::syntax, bq::format::errc::depth_limit, bq::format::errc::entry_limit,
           bq::format::errc::invalid_text, bq::format::errc::unsupported,
-          bq::format::errc::invalid_value, bq::format::errc::sink_full}) {
+          bq::format::errc::invalid_value, bq::format::errc::sink_full,
+          bq::format::errc::size_limit}) {
         BOOST_TEST((unknown != condition));
     }
     BOOST_TEST((unknown.default_error_condition().category() == unknown.category()));
@@ -101,7 +109,8 @@ BOOST_AUTO_TEST_CASE(a_described_code_without_a_condition_matches_no_shared_cond
     for (auto const condition :
          {bq::format::errc::syntax, bq::format::errc::depth_limit, bq::format::errc::entry_limit,
           bq::format::errc::invalid_text, bq::format::errc::unsupported,
-          bq::format::errc::invalid_value, bq::format::errc::sink_full}) {
+          bq::format::errc::invalid_value, bq::format::errc::sink_full,
+          bq::format::errc::size_limit}) {
         BOOST_TEST((unshared != condition));
     }
     BOOST_TEST((unshared.default_error_condition().category() == unshared.category()));

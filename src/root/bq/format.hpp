@@ -3,6 +3,7 @@
 #include <bq/detail/binary.hpp>
 #include <bq/doc.hpp>
 #include <bq/format/bqd/mux.hpp>
+#include <bq/format/bqz/mux.hpp>
 #include <bq/format/bson/mux.hpp>
 #include <bq/format/cbor/mux.hpp>
 #include <bq/format/csv/mux.hpp>
@@ -172,15 +173,16 @@ private:
 
 // ADR 0062: a new virtual comes only with a default body, so a derived user class stays correct.
 // Spec section 12, notes for backend authors:
-// - A parallel backend creates its own threads (`std::jthread`), controlled by its own options in
-//   its Sub-document (for example `threads`, default 1 = serial). No key is shared between Formats
-//   and there is no process-wide executor.
+// - A parallel backend takes its helper threads from `bq::current_executor()`, read once per call
+//   (ADR 0068), and runs them through `bq::detail::parallel_call`. Its own `threads` option,
+//   default 1, is the most threads a call may use. No key is shared between Formats.
 // - A parallel reader gets one whole-input view that lives until the call returns. Each worker
 //   builds its own Sub-documents; the backend moves them into `root`. The first error by position
 //   wins; worker exceptions return through `std::exception_ptr`.
 // - A parallel writer writes per-worker strings and appends them in order to the sink through
 //   `put_run`.
-// - A parallel backend always reads a `pmr` Tree serially (ADR 0062).
+// - A parallel backend always reads a `pmr` Tree serially (ADR 0062) when its workers build
+//   Sub-documents. A backend whose helpers never touch the Tree (bqz) may use them for a `pmr` Tree.
 class base {
 public:
     virtual ~base() = default;
@@ -256,6 +258,7 @@ struct profile_id {
 namespace id {
 inline constexpr format_id detect{std::string_view()};
 inline constexpr format_id bqd{std::string_view("bqd")};
+inline constexpr format_id bqz{std::string_view("bqz")};
 inline constexpr format_id json{std::string_view("json")};
 inline constexpr format_id yaml{std::string_view("yaml")};
 inline constexpr format_id toml{std::string_view("toml")};

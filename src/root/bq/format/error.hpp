@@ -16,7 +16,8 @@ enum class errc {
     invalid_text,
     unsupported,
     invalid_value,
-    sink_full
+    sink_full,
+    size_limit
 };
 
 // An empty message means an unknown value; `errc{}` means no shared condition.

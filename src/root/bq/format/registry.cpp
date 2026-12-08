@@ -23,6 +23,9 @@ list_pointer built_formats() {
 #if BQ_FORMAT_BQD
     formats->push_back(&bqd::mux_base());
 #endif
+#if BQ_FORMAT_BQZ
+    formats->push_back(&bqz::mux_base());
+#endif
 #if BQ_FORMAT_JSON
     formats->push_back(&json::mux_base());
 #endif

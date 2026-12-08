@@ -8,6 +8,7 @@
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <iterator>
 #include <ranges>
 #include <span>
@@ -57,8 +58,15 @@ public:
     bool put_bytes(std::string_view bytes) {
         if constexpr (sized) {
             auto const count = std::min(bytes.size(), static_cast<std::size_t>(end_ - out_));
-            for (std::size_t i = 0; i < count; ++i, ++out_) {
-                *out_ = static_cast<element_type>(static_cast<std::uint8_t>(bytes[i]));
+            if constexpr (contiguous_bytes) {
+                if (count != 0) {
+                    std::memcpy(std::to_address(out_), bytes.data(), count);
+                }
+                out_ += static_cast<std::iter_difference_t<O>>(count);
+            } else {
+                for (std::size_t i = 0; i < count; ++i, ++out_) {
+                    *out_ = static_cast<element_type>(static_cast<std::uint8_t>(bytes[i]));
+                }
             }
             written_ += count;
             return count == bytes.size();
@@ -78,6 +86,8 @@ public:
 
 private:
     static constexpr bool sized = std::sized_sentinel_for<S, O>;
+    static constexpr bool contiguous_bytes =
+        std::contiguous_iterator<O> && bq::detail::byte_element<std::iter_value_t<O>>;
 
     O out_;
     S end_;

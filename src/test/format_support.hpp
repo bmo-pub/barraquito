@@ -35,7 +35,7 @@ using documents = boost::mpl::list<bq::doc, bq::pmr::doc>;
 inline constexpr std::array all_conditions{
     bq::format::errc::syntax,       bq::format::errc::depth_limit, bq::format::errc::entry_limit,
     bq::format::errc::invalid_text, bq::format::errc::unsupported, bq::format::errc::invalid_value,
-    bq::format::errc::sink_full};
+    bq::format::errc::sink_full, bq::format::errc::size_limit};
 
 inline bool matches_only(std::error_code const& code, bq::format::errc expected) {
     for (auto const other : all_conditions) {

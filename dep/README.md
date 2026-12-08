@@ -109,6 +109,67 @@ include of the bench programs only, and defines `BQ_BENCH_FLEXBUFFERS=1` or `BQ_
 zpp_bits has no MSVC in its upstream CI. If it does not build with `msvc-release`, replace it with
 [bitsery](https://github.com/fraillt/bitsery) 5.2.5 (MIT, MSVC in CI).
 
+## lz4
+
+[lz4](https://github.com/lz4/lz4) has two uses. Fetch-only: do not commit it.
+
+- **Library dependency of bqz** (ADR 0066), from `lib/` (BSD-2-Clause). It is optional. Without
+  it, the build prints a note and skips the bqz library, the `bqz_*` tests and the bqz bench rows.
+  Everything else builds, and plain bqd does not change. `formats=bqz` without lz4 is an error.
+  There is no fallback to a system lz4.
+- **Benchmark baseline**: `src/bench/compress_bench.py` runs the `lz4` CLI from `programs/`
+  (GPL-2.0-or-later) as the baseline of the compressed Documents effort (doc/bench.md). It is
+  benchmark-only; the library never uses `programs/`. Without the CLI, the script stops with a note.
+
+Version: **1.11.1**, the release tarball `lz4-1.11.1.tar.gz`
+(sha256 `683fed08a844ad012196381e40badf80c0bbe4962959761416d41c9e67d77ec7`), BSD-2-Clause
+(`lib/`), GPL-2.0-or-later (`programs/`, the CLI).
+
+To get it and build the CLI (`dep/lz4/programs/lz4`; the library needs no build step):
+
+```sh
+curl -L -o lz4-1.11.1.tar.gz https://github.com/lz4/lz4/releases/download/v1.11.1/lz4-1.11.1.tar.gz
+mkdir -p dep/lz4
+tar xzf lz4-1.11.1.tar.gz -C dep/lz4 --strip-components=1
+make -C dep/lz4/programs lz4
+```
+
+The build looks for `lib/lz4.c` in this order and prints which one it used:
+
+1. `dep/lz4/lib/lz4.c`
+2. `$LZ4_ROOT/lib/lz4.c`
+
+SCons adds `<lz4>/lib` as a system include. There is no separate lz4 library:
+`src/root/bq/format/bqz/lz4.cpp` includes `lz4.c` and `xxhash.h` (with `XXH_INLINE_ALL`, which
+includes `xxhash.c`) and compiles them as C++ into `barraquito` with Barraquito's toolchain,
+variant and flags. Every lz4 and xxHash symbol has internal linkage, so a program can link its own
+lz4 too (`src/test/bqz_linkage.cpp` checks this). `lz4.cpp` checks the version
+(`LZ4_VERSION_NUMBER == 11101`); to upgrade lz4, update that check and the storage sizes in
+`bq/format/bqz/detail/lz4.hpp`.
+
+The bench script looks for the CLI in this order: `--lz4=PATH`, the `LZ4` environment variable,
+`dep/lz4/programs/lz4`.
+
+## Benchmark tool: lzbench
+
+[lzbench](https://github.com/inikep/lzbench) compares fast compressors in memory for the
+compressed Documents effort. It is a standalone tool: the build and the scripts do not use it.
+Fetch-only: do not commit it.
+
+Version: **2.4**, the GitHub source archive of tag `v2.4`
+(sha256 `5736f395eee62423b2c918ddc920a841d302c4474e4e85ca7c0d4f2ccacd0ee3`), GPL-2.0 or
+GPL-3.0 (the bundled codecs keep their own licenses). It bundles lz4/lz4hc 1.10.0 (not the
+1.11.1 of `dep/lz4`), zstd 1.5.7, lzav 5.17 and snappy 1.3.1.
+
+To get it and build `dep/lzbench/lzbench` (GCC 14.2: about 75 s with `-j16`):
+
+```sh
+curl -L -o lzbench-2.4.tar.gz https://github.com/inikep/lzbench/archive/refs/tags/v2.4.tar.gz
+mkdir -p dep/lzbench
+tar xzf lzbench-2.4.tar.gz -C dep/lzbench --strip-components=1
+make -C dep/lzbench -j$(nproc)
+```
+
 ## Test corpora
 
 Optional. Each Format's standing unit tests are self-contained; when a corpus below is present,

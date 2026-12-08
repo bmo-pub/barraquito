@@ -3,9 +3,10 @@
 `#include <bq/doc_view.hpp>` (and `<bq/format/bqd.hpp>` for `bq::bqd.view`)
 
 A **Document View** is a read-only Document whose Keys and Payloads point into the input bytes.
-Only [bqd](bqd.md) builds one. A view copies no Keys and no Payloads, so it loads a Payload of any
-size in about 100 ns and costs 7–15 ns per Entry, where a load into `bq::doc` costs 58–127 ns per
-Entry. Use it to read a large input once, or to read part of it.
+[bqd](bqd.md) builds one, and [bqz](bqz.md) builds one over its decompressed bytes. A view copies
+no Keys and no Payloads, so it loads a Payload of any size in about 100 ns and costs 7–15 ns per
+Entry, where a load into `bq::doc` costs 58–127 ns per Entry. Use it to read a large input once,
+or to read part of it.
 
 ```cpp
 bq::mapped_file file("data.bqd");                              // page-aligned

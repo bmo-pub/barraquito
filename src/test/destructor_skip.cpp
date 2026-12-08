@@ -52,6 +52,13 @@ using bq::test::heap_key_doc;
 using sentinel_doc = bq::pmr::assoc_tree<std::pmr::string, sentinel_payload, key_hash, key_equal>;
 using counted_doc = bq::pmr::assoc_tree<std::pmr::string, counted_payload, key_hash, key_equal>;
 
+// MSVC debug builds give each std::string a heap-allocated container proxy.
+#if defined(_MSVC_STL_VERSION) && _ITERATOR_DEBUG_LEVEL > 0
+constexpr std::size_t heap_blocks_per_string_key = 2;
+#else
+constexpr std::size_t heap_blocks_per_string_key = 1;
+#endif
+
 static_assert(bq::pmr::releasable<bq::pmr::doc::children_type>);
 static_assert(!bq::pmr::releasable<bq::doc::children_type>);
 static_assert(!bq::pmr::releasable<heap_key_doc::children_type>);
@@ -166,7 +173,8 @@ BOOST_AUTO_TEST_CASE(std_string_keys_in_a_monotonic_arena_keep_the_walk) {
     bq::test::new_calls_scope counting;
     delete tree;
     auto const calls = counting.calls();
-    BOOST_TEST(calls.plain_delete + calls.aligned_delete == entries + 1);
+    BOOST_TEST(calls.plain_delete + calls.aligned_delete ==
+               entries * heap_blocks_per_string_key + 1);
 }
 
 BOOST_AUTO_TEST_CASE(a_user_payload_with_a_destructor_keeps_the_walk) {

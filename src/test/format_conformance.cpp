@@ -2,6 +2,9 @@
 #if BQ_FORMAT_BQD
 #include <bq/format/bqd.hpp>
 #endif
+#if BQ_FORMAT_BQZ
+#include <bq/format/bqz.hpp>
+#endif
 #if BQ_FORMAT_BSON
 #include <bq/format/bson.hpp>
 #endif
@@ -87,6 +90,9 @@ struct adapter {
 using adapters = decltype(std::tuple_cat(
 #if BQ_FORMAT_BQD
     std::tuple<adapter<bq::bqd, false, bqd_data>>(),
+#endif
+#if BQ_FORMAT_BQZ
+    std::tuple<adapter<bq::bqz, false, bqd_data>>(),
 #endif
 #if BQ_FORMAT_JSON
     std::tuple<adapter<bq::json, true, text_data>>(),

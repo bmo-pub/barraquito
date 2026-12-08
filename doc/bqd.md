@@ -25,6 +25,7 @@ bq::doc const loaded = bq::mux.read(std::filesystem::path("data.bqd"));
 - One Profile, `native`. There is no Interop Profile.
 - The Multiplexer reaches bqd through `bq::format::bqd::mux_base()`, for `bq::mux` and
   `bq::pmr::mux`.
+- [bqz](bqz.md) (compressed bqd) stores bqd in a standard LZ4 Frame.
 
 ## Wire format
 

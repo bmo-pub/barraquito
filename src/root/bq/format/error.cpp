@@ -25,6 +25,8 @@ public:
             return "value cannot be written";
         case errc::sink_full:
             return "output is full";
+        case errc::size_limit:
+            return "size limit exceeded";
         }
         return "unknown condition";
     }

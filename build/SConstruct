@@ -28,6 +28,7 @@ class Format:
 # or starts its file name (`<name>_`, `<name>.`), or that lists it in `extras`.
 FORMATS = (
     Format('bqd'),
+    Format('bqz', dependency='lz4'),
     Format('json', extras=('json5_read.cpp', 'interop_queries.cpp')),
     Format('yaml', dependency='rapidyaml'),
     Format('toml'),
@@ -98,6 +99,17 @@ def find_expat():
     return None, None
 
 
+# ADR 0066: bqz compiles a private copy of lz4's block API (src/root/bq/format/bqz/lz4.cpp).
+def find_lz4():
+    bundled = project.Dir('dep/lz4').abspath
+    if os.path.isfile(os.path.join(bundled, 'lib', 'lz4.c')):
+        return bundled, 'dep/lz4'
+    root = os.environ.get('LZ4_ROOT')
+    if root and os.path.isfile(os.path.join(root, 'lib', 'lz4.c')):
+        return os.path.abspath(root), 'LZ4_ROOT'
+    return None, None
+
+
 # Benchmark-only dependencies (doc/bench.md): (name, dep folder, environment variable, file that
 # marks the include folder, include subfolder, define). The library and tests never see them.
 BENCH_DEPENDENCIES = (
@@ -123,11 +135,13 @@ print(f'barraquito: {config}, Boost from {boost_origin}' +
 
 rapidyaml_path, rapidyaml_origin = find_rapidyaml()
 expat_path, expat_origin = find_expat()
-dependency_paths = {'rapidyaml': rapidyaml_path, 'Expat': expat_path}
+lz4_path, lz4_origin = find_lz4()
+dependency_paths = {'rapidyaml': rapidyaml_path, 'Expat': expat_path, 'lz4': lz4_path}
 dependency_notes = {
     'rapidyaml': 'rapidyaml not found in dep/rapidyaml or RYML_ROOT; '
                  'skipping the YAML library, tests and bench',
     'Expat': 'Expat not found in dep/expat or EXPAT_ROOT; skipping the XML library and tests',
+    'lz4': 'lz4 not found in dep/lz4 or LZ4_ROOT; skipping the bqz library, tests and bench',
 }
 
 
@@ -158,10 +172,14 @@ if 'yaml' not in built_formats:
     rapidyaml_path = None
 if 'xml' not in built_formats:
     expat_path = None
+if 'bqz' not in built_formats:
+    lz4_path = None
 if rapidyaml_path:
     print(f'barraquito: rapidyaml from {rapidyaml_origin} ({rapidyaml_path})')
 if expat_path:
     print(f'barraquito: Expat from {expat_origin} ({expat_path})')
+if lz4_path:
+    print(f'barraquito: lz4 from {lz4_origin} ({lz4_path})')
 
 
 def required_formats(source):
@@ -276,6 +294,8 @@ def gnu_environment(compiler, tools, libcxx=False):
     if expat_path:
         env.Append(CXXFLAGS=['-isystem', os.path.join(expat_path, 'lib')],
                    CPPDEFINES=['XML_STATIC'])
+    if lz4_path:
+        env.Append(CXXFLAGS=['-isystem', os.path.join(lz4_path, 'lib')])
     if libcxx:
         env.Append(CXXFLAGS=['-stdlib=libc++'], LINKFLAGS=['-stdlib=libc++'])
     if variant == 'debug':
@@ -293,7 +313,9 @@ def gnu_environment(compiler, tools, libcxx=False):
 def msvc_environment():
     env = Environment(variables=vars, tools=['msvc', 'mslink', 'mslib'])
     env.Append(CXXFLAGS=['/std:c++latest', '/EHsc', '/permissive-', '/W4', '/Zc:__cplusplus',
-                         '/utf-8', '/bigobj', '/Zc:preprocessor'],
+                         '/utf-8', '/bigobj', '/Zc:preprocessor',
+                         # C4324 only reports padding that an alignas asks for.
+                         '/wd4324'],
                CPPPATH=[source_root], CPPDEFINES=['BOOST_ALL_NO_LIB'])
     if boost_path:
         env.Append(CXXFLAGS=[f'/external:I{boost_path}', '/external:W0'])
@@ -303,6 +325,8 @@ def msvc_environment():
     if expat_path:
         env.Append(CXXFLAGS=[f'/external:I{os.path.join(expat_path, "lib")}', '/external:W0'],
                    CPPDEFINES=['XML_STATIC'])
+    if lz4_path:
+        env.Append(CXXFLAGS=[f'/external:I{os.path.join(lz4_path, "lib")}', '/external:W0'])
     if variant == 'debug':
         env.Append(BQ_VARIANT_FLAGS=['/Od', '/Z7', '/MDd'], LINKFLAGS=['/DEBUG'])
     else:
@@ -392,7 +416,7 @@ AlwaysBuild(run_tests)
 
 
 # Sources that use the Multiplexer, which registers every built Format.
-MULTIPLEXER_USERS = {'bqd_bench.cpp'}
+MULTIPLEXER_USERS = {'bqd_bench.cpp', 'compress_bench.cpp'}
 
 
 def dependency_libs(source):

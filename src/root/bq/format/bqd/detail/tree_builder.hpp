@@ -18,6 +18,12 @@ public:
 
     void payload(std::span<std::byte const> bytes) { entry_->payload().assign_range(bytes); }
 
+    // The Payload's new bytes are not zero-filled: the caller writes all `length` of them.
+    std::byte* payload_alloc(std::size_t length) {
+        entry_->payload().resize(length);
+        return entry_->payload().data();
+    }
+
     void open(std::size_t count) {
         entry_->children().reserve(count);
         open_marked();

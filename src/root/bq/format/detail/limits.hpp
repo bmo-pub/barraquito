@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 
 namespace bq::format::detail {
 
@@ -46,6 +47,11 @@ public:
         }
         entries_ += count;
         return true;
+    }
+
+    // The Entries `count` can still accept; SIZE_MAX with no limit.
+    constexpr std::size_t left() const noexcept {
+        return max_entries_ == 0 ? SIZE_MAX : max_entries_ - entries_;
     }
 
 private:

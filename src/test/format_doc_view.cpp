@@ -3,6 +3,9 @@
 #if BQ_FORMAT_BQD
 #include <bq/format/bqd.hpp>
 #endif
+#if BQ_FORMAT_BQZ
+#include <bq/format/bqz.hpp>
+#endif
 #if BQ_FORMAT_BSON
 #include <bq/format/bson.hpp>
 #endif
@@ -71,6 +74,9 @@ struct subject {
 };
 
 using subjects = decltype(std::tuple_cat(std::tuple<subject<bq::bqd>>(),
+#if BQ_FORMAT_BQZ
+                                         std::tuple<subject<bq::bqz>>(),
+#endif
 #if BQ_FORMAT_BSON
                                          std::tuple<subject<bq::bson>>(),
 #endif

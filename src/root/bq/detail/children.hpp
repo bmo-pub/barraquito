@@ -7,6 +7,7 @@
 #include <expected>
 #include <functional>
 #include <iterator>
+#include <memory>
 #include <ranges>
 #include <stdexcept>
 #include <string>
@@ -270,9 +271,14 @@ template <class Children, class Key, children_end End>
 concept insertable = insertable_entry_key<Children, std::unwrap_reference_t<Key>, End>;
 
 template <class Children, class Key>
-constexpr decltype(auto) entry_key(Key const& key) {
+constexpr decltype(auto) entry_key(Children const& children, Key const& key) {
     if constexpr (std::same_as<Key, no_key>) {
-        return typename Children::key_type{};
+        if constexpr (requires { children.get_allocator(); }) {
+            return std::make_obj_using_allocator<typename Children::key_type>(
+                children.get_allocator());
+        } else {
+            return typename Children::key_type{};
+        }
     } else {
         return key;
     }
@@ -280,7 +286,7 @@ constexpr decltype(auto) entry_key(Key const& key) {
 
 template <class Children, class Key>
 constexpr bool contains_entry_key(Children& children, Key const& key) {
-    return children.find(lookup_key_in<Children>(entry_key<Children>(lookup_key(key)))) !=
+    return children.find(lookup_key_in<Children>(entry_key(children, lookup_key(key)))) !=
            std::ranges::end(children);
 }
 
@@ -292,7 +298,7 @@ constexpr std::ranges::iterator_t<Children> insert_entry(Children& children, Key
     if constexpr (!map_like<Children>) {
         return children.emplace(position, std::forward<Tree>(tree));
     } else if constexpr (sequence_ordered<Children>) {
-        auto inserted = children.emplace(position, entry_key<Children>(lookup_key(key)),
+        auto inserted = children.emplace(position, entry_key(children, lookup_key(key)),
                                          std::forward<Tree>(tree));
         if constexpr (requires { inserted.second; }) {
             return inserted.first;
@@ -300,7 +306,7 @@ constexpr std::ranges::iterator_t<Children> insert_entry(Children& children, Key
             return inserted;
         }
     } else {
-        return children.emplace_hint(position, entry_key<Children>(lookup_key(key)),
+        return children.emplace_hint(position, entry_key(children, lookup_key(key)),
                                      std::forward<Tree>(tree));
     }
 }
