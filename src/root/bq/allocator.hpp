@@ -247,8 +247,8 @@ inline constexpr bool pmr_family<std::pmr::polymorphic_allocator<T>> = true;
 template <class T, std::size_t Alignment>
 inline constexpr bool pmr_family<pmr::aligned_allocator<T, Alignment>> = true;
 
-// ADR 0061: an exact type match, compared by address. A derived resource can override
-// `do_deallocate`, and a duplicate `type_info` only keeps the walk.
+// An exact type match, because a derived resource can override `do_deallocate`. Compared by
+// address: a duplicate `type_info` (across shared libraries) only makes this false, which is safe.
 BQ_NOINLINE inline bool ignores_deallocation(std::pmr::memory_resource* resource) noexcept {
     return &typeid(*resource) == &typeid(std::pmr::monotonic_buffer_resource);
 }
@@ -257,7 +257,8 @@ BQ_NOINLINE inline bool ignores_deallocation(std::pmr::memory_resource* resource
 
 namespace pmr {
 
-// ADR 0061: `true` means that destroying a `T` only returns memory to its `pmr`-family allocator.
+// `true` means that destroying a `T` only returns memory to its `pmr`-family allocator, so the
+// destructor walk can be skipped when that allocator ignores deallocation.
 template <class T>
 inline constexpr bool releasable = std::is_trivially_destructible_v<T>;
 
@@ -273,7 +274,7 @@ inline constexpr bool releasable<std::vector<T, A>> =
 
 namespace detail {
 
-// ADR 0061: a Tree whose children are `Container` checks only its Payload (`tree.hpp`).
+// A Tree whose children are `Container` checks only its Payload (`tree.hpp`).
 template <class Element, class Container>
 inline constexpr bool releasable_element = pmr::releasable<Element>;
 

@@ -97,7 +97,7 @@ using locator_segment = bq::locator_segment<std::string_view>;
 template <class Tree, class T>
 constexpr bool readable_as = requires(Tree&& tree) { std::forward<Tree>(tree).template as<T>(); };
 
-// Spec "Document View" 4: the Payload is `const`, so mutable borrows and refs do not compile.
+// The Payload is `const`, so mutable borrows and refs do not compile.
 static_assert(readable_as<bq::doc_view_node const&, std::span<float const>> &&
               readable_as<bq::doc_view&, float const&>);
 static_assert(!readable_as<bq::doc_view&, std::span<float>> &&
@@ -105,7 +105,7 @@ static_assert(!readable_as<bq::doc_view&, std::span<float>> &&
               !readable_as<bq::doc_view&, bq::bin<float&>> &&
               !readable_as<bq::doc_view const&, bq::flexarray_ref<float const>>);
 
-// Spec "Document View" 5.1: a read-only Children type rejects every creating or erasing member.
+// A read-only Children type rejects every creating or erasing member.
 static_assert(creates<bq::doc&, key_segment> && creates<bq::doc&, bq::nth_segment>);
 static_assert(!creates<bq::doc_view&, key_segment> && !creates<bq::doc_view&, bq::nth_segment>);
 static_assert(!creates<bq::doc_view&, append_segment> && !creates<bq::doc_view&, locator_segment>);
@@ -130,7 +130,7 @@ static_assert(!creates<bq::doc_view&&, bq::nth_segment> &&
 
 BOOST_AUTO_TEST_SUITE(bqd_view_access)
 
-// Spec "Document View" 5.1: Resolution on a derived, read-only root equals the owning result.
+// Resolution on a derived, read-only root equals the owning result.
 BOOST_AUTO_TEST_CASE(at_resolves_key_paths_on_a_view) {
     auto const input = encoded(sample_tree);
     auto view = bq::bqd.view(input);
@@ -224,7 +224,7 @@ void check_every_path_kind(Receiver&& receiver, bq::doc const& owning) {
          bq::locator("$1/$-1"sv), bq::locator("server/user"sv), bq::self);
 }
 
-// Spec "Document View" 9 "Resolution": every Path kind, on every kind of receiver.
+// Every Path kind, on every kind of receiver.
 BOOST_AUTO_TEST_CASE(resolution_on_a_view_equals_resolution_on_an_owning_copy) {
     auto const input = encoded(sample_tree);
     auto view = bq::bqd.view(input);
@@ -240,7 +240,6 @@ BOOST_AUTO_TEST_CASE(resolution_on_a_view_equals_resolution_on_an_owning_copy) {
     check_resolves_like(server, owning_server, bq::nth("host"sv, 0));
 }
 
-// Spec "Document View" 5.4-5.5: every decoding Codec on a view node equals the owning result.
 BOOST_AUTO_TEST_CASE(every_decoding_codec_on_a_view_node_equals_the_owning_result) {
     bq::doc document;
     document.put(bq::single("number"sv), 42);
@@ -279,7 +278,7 @@ BOOST_AUTO_TEST_CASE(every_decoding_codec_on_a_view_node_equals_the_owning_resul
     BOOST_TEST(view->as<float const&>(bq::single("missing"sv), nullptr) == nullptr);
 }
 
-// Spec "Document View" 4: borrowing a misaligned Payload fails; copying targets copy.
+// Borrowing a misaligned Payload fails; copying targets copy.
 void check_misaligned_floats(bq::doc_view const& view) {
     auto const& node = view.at(bq::single("floats"sv));
     BOOST_TEST_REQUIRE(reinterpret_cast<std::uintptr_t>(node.payload().data()) % alignof(float) !=

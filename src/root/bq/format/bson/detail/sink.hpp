@@ -34,10 +34,9 @@ private:
 
 enum class pass { measure, write };
 
-// ADR 0037: the measure pass fills one size slot per document or array, in pre-order; the write
-// pass writes them as the size prefixes. The measure pass fails only on a size above `max_size`,
-// which the writer reports as `invalid_value` on the node; the write pass fails only when the sink
-// is full.
+// The measure pass fills one size slot per document or array, in pre-order; the write pass writes
+// them as the size prefixes. The measure pass fails only on a size above `max_size`, which the
+// writer reports as `invalid_value` on the node; the write pass fails only when the sink is full.
 template <class Sink, pass Pass>
 class element_sink {
 public:

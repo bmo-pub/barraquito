@@ -17,7 +17,6 @@
 
 namespace bq::format::detail::binary {
 
-// ADR 0024, 0026, 0030.
 template <head_codec Codec, class Names, class Emitter>
 class interop_writer {
 public:
@@ -166,7 +165,7 @@ private:
         }
     }
 
-    // ADR 0026: a container's tags are in its qualifier only.
+    // A container's tags are in its qualifier only.
     template <class Tree>
     bool no_attributes(Tree const& tree) {
         for (auto const& [key, child] : tree.children()) {

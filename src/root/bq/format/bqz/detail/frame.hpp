@@ -279,8 +279,8 @@ struct indexed_block {
     std::uint64_t raw_start = 0;
 };
 
-// Spec "Frame index": one walk over the input, block headers only. `frames` and `blocks` are
-// filled only for a parallel index.
+// One walk over the input, block headers only. `frames` and `blocks` are filled only for a parallel
+// index.
 struct frame_index {
     std::size_t data_frames = 0;
     std::size_t block_count = 0;

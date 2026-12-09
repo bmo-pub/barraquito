@@ -22,7 +22,7 @@ using bq::detail::doc::key_hash;
 
 std::size_t destroyed_sentinels = 0;
 
-// ADR 0061: a skipped walk runs no element destructor.
+// A skipped walk runs no element destructor.
 struct sentinel_payload {
     ~sentinel_payload() { ++destroyed_sentinels; }
     bool operator==(sentinel_payload const&) const = default;

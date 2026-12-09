@@ -56,7 +56,7 @@ Tree interop_tree(std::string_view data) {
 
 BOOST_AUTO_TEST_SUITE(ubjson_write)
 
-// Spec "Native Profile": the empty Payload is `Si\x00`.
+// The empty Payload is `Si\x00`.
 BOOST_AUTO_TEST_CASE_TEMPLATE(a_tree_without_children_is_a_string, Tree, documents) {
     for (auto const style : {optimization::count, optimization::none}) {
         BOOST_TEST(written(Tree(), style) == ub("Si<00>"));
@@ -64,7 +64,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(a_tree_without_children_is_a_string, Tree, documen
     }
 }
 
-// Spec "Native Profile": Children rule 1.
+// Children rule 1.
 BOOST_AUTO_TEST_CASE_TEMPLATE(rule_1_is_an_array, Tree, documents) {
     auto const tree = bq::make_tree<Tree>({
         {bq::append(""sv), "a"},
@@ -75,7 +75,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(rule_1_is_an_array, Tree, documents) {
     BOOST_TEST(written(tree, optimization::none) == ub("[Si<01>a[Si<01>b]Si<00>]"));
 }
 
-// Spec "Native Profile": Children rule 2.
+// Children rule 2.
 BOOST_AUTO_TEST_CASE_TEMPLATE(rule_2_is_an_object_with_the_payload_first, Tree, documents) {
     auto const plain = bq::make_tree<Tree>({{"a", "1"}, {"b", ""}});
     BOOST_TEST(written(plain) == ub("{#i<02>i<01>aSi<01>1i<01>bSi<00>"));
@@ -85,7 +85,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(rule_2_is_an_object_with_the_payload_first, Tree, 
     BOOST_TEST(written(with_payload, optimization::none) == ub("{i<01>$Si<01>pi<01>aSi<01>1}"));
 }
 
-// Spec "Native Profile": Children rule 3.
+// Children rule 3.
 BOOST_AUTO_TEST_CASE_TEMPLATE(rule_3_is_an_object_of_payload_key_and_items, Tree, documents) {
     auto const tree = bq::make_tree<Tree>({
         {bq::self, "p"},
@@ -104,7 +104,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(rule_3_is_an_object_of_payload_key_and_items, Tree
     BOOST_TEST(written(empty_keys) == ub("{#i<02>i<01>$Si<01>pi<06>$items[#i<02>Si<01>1Si<01>2"));
 }
 
-// Spec "Native Profile": Children rule 4.
+// Children rule 4.
 BOOST_AUTO_TEST_CASE_TEMPLATE(rule_4_is_an_object_of_payload_and_pairs, Tree, documents) {
     auto const tree = bq::make_tree<Tree>({
         {bq::append("a"sv), "1"},
@@ -117,12 +117,12 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(rule_4_is_an_object_of_payload_and_pairs, Tree, do
                ub("{i<06>$pairs[{i<01>aSi<01>1}{i<01>bSi<01>2}{i<01>aSi<01>3}]}"));
 }
 
-// Spec "Native Profile": `$` escape.
+// `$` escape.
 BOOST_AUTO_TEST_CASE_TEMPLATE(a_key_that_starts_with_a_dollar_gets_one_more, Tree, documents) {
     BOOST_TEST(written(bq::make_tree<Tree>({{"$x", "1"}})) == ub("{#i<01>i<03>$$xSi<01>1"));
 }
 
-// Spec "Native Profile": the 4 KiB threshold.
+// The 4 KiB threshold.
 BOOST_AUTO_TEST_CASE_TEMPLATE(a_payload_of_4096_bytes_is_a_string_and_of_4097_bytes_binary, Tree,
                               documents) {
     auto const head_of = [](std::size_t size) {
@@ -132,7 +132,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(a_payload_of_4096_bytes_is_a_string_and_of_4097_by
     BOOST_TEST(head_of(4097) == ub("[$U#I<10 01>a"));
 }
 
-// Spec "Native Profile": the `$key` value follows the Payload rule.
+// The `$key` value follows the Payload rule.
 BOOST_AUTO_TEST_CASE_TEMPLATE(a_dollar_key_value_of_4097_bytes_is_binary, Tree, documents) {
     auto const key = std::string(4097, 'k');
     auto const tree = bq::make_tree<Tree>({
@@ -143,7 +143,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(a_dollar_key_value_of_4097_bytes_is_binary, Tree, 
     BOOST_TEST(round_trips(tree, optimization::count));
 }
 
-// Spec "Native Profile": text with a control byte is `[$U#`.
+// Text with a control byte is `[$U#`.
 BOOST_AUTO_TEST_CASE_TEMPLATE(payloads_that_fail_the_text_check_are_uint8_packed_arrays, Tree,
                               documents) {
     BOOST_TEST(written(bq::make_tree<Tree>({{bq::self, "a\x01"}})) == ub("[$U#i<02>a<01>"));
@@ -156,9 +156,9 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(payloads_that_fail_the_text_check_are_uint8_packed
     }
 }
 
-// Spec "Native Profile": binary Key as `$b64:`.
+// Binary Key as `$b64:`.
 BOOST_AUTO_TEST_CASE_TEMPLATE(keys_that_fail_the_text_check_are_b64_keys, Tree, documents) {
-    // ADR 0012: `$b64:` + the standard base64 of the Key bytes.
+    // `$b64:` + the standard base64 of the Key bytes.
     BOOST_TEST(written(bq::make_tree<Tree>({{"\xFF", "1"}})) == ub("{#i<01>i<07>$b64:/wSi<01>1"));
     BOOST_TEST(written(bq::make_tree<Tree>({{"$\x01", "1"}}), optimization::none) ==
                ub("{i<08>$b64:JAESi<01>1}"));
@@ -168,7 +168,6 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(keys_that_fail_the_text_check_are_b64_keys, Tree, 
                })) == ub("{#i<02>i<04>$key[$U#i<01><ff>i<06>$items[#i<02>Si<01>1Si<01>2"));
 }
 
-// Spec "Public API": lengths and counts use the shortest integer marker.
 BOOST_AUTO_TEST_CASE_TEMPLATE(lengths_and_counts_use_the_shortest_integer_marker, Tree, documents) {
     auto const head_of = [](std::size_t size) {
         return written(bq::make_tree<Tree>({{bq::self, std::string(size, 'a')}})).substr(0, 4);
@@ -188,7 +187,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(lengths_and_counts_use_the_shortest_integer_marker
     BOOST_TEST(written(many).substr(0, 5) == ub("[#I<01 2c>"));
 }
 
-// Spec "Public API": both `optimization` values for each container in each Profile.
+// Both `optimization` values for each container in each Profile.
 BOOST_AUTO_TEST_CASE_TEMPLATE(
     both_optimizations_write_arrays_objects_and_empty_containers_in_interop, Tree, documents) {
     struct styled {
@@ -210,7 +209,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(
     }
 }
 
-// Spec "Native Profile": Native round trip of the JSON test Documents.
+// Native round trip of the JSON test Documents.
 BOOST_AUTO_TEST_CASE_TEMPLATE(text_documents_survive_a_native_round_trip_in_both_styles, Tree,
                               documents) {
     auto const trees = {
@@ -260,7 +259,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(binary_payloads_and_keys_survive_a_native_round_tr
     }
 }
 
-// Spec "Native Profile": Native round trip of the JSON test Documents.
+// Native round trip of the JSON test Documents.
 BOOST_AUTO_TEST_CASE_TEMPLATE(text_only_documents_survive_a_native_round_trip, Tree, documents) {
     auto const longest_text = std::string(4096, 'a');
     auto const trees = {
@@ -301,7 +300,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(text_only_documents_survive_a_native_round_trip, T
     }
 }
 
-// Spec "Public API": writer output is an output range.
+// Writer output is an output range.
 BOOST_AUTO_TEST_CASE(output_elements_follow_the_output_range) {
     auto const tree = bq::make_doc({{"a", "b"}});
     auto const expected = ub("{#i<01>i<01>aSi<01>b");
@@ -326,7 +325,6 @@ BOOST_AUTO_TEST_CASE(output_elements_follow_the_output_range) {
     BOOST_TEST(std::string_view(chars.begin(), *char_end) == expected);
 }
 
-// Spec "Public API": `sink_full` with offset.
 BOOST_AUTO_TEST_CASE(a_full_output_fails_with_sink_full_at_its_offset) {
     auto const tree = bq::make_doc({{"a", "bcd"}});
     std::array<std::byte, 8> small{};

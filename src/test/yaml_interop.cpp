@@ -503,8 +503,8 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(json_bools_nulls_and_containers_are_written_as_yam
     BOOST_TEST(*json == R"({"c":true,"d":null,"e":["x",[]],"f":{},"g":"42"})");
 }
 
-// The Formats share no number type (ADR 0030): YAML's int and float fail as JSON, JSON's num
-// fails as YAML. YAML-only bool tokens fail as JSON too.
+// The Formats share no number type: YAML's int and float fail as JSON, JSON's num fails as YAML.
+// YAML-only bool tokens fail as JSON too.
 BOOST_AUTO_TEST_CASE_TEMPLATE(numbers_and_yaml_only_tokens_are_invalid_in_the_other_format, Tree,
                               documents) {
     for (auto const token : {"1"sv, "-2.5e3"sv, "True"sv, ".inf"sv, "0o17"sv}) {

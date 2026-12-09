@@ -15,7 +15,6 @@
 
 namespace bq::format::json::detail {
 
-// ADR 0014.
 template <format::detail::document Tree>
 class interop_builder {
 public:

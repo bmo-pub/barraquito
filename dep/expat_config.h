@@ -1,4 +1,4 @@
-/* Barraquito's Expat 2.11.0 config header (ADR 0035). SCons compiles lib/random_getrandom.c,
+/* Barraquito's Expat 2.11.0 config header. SCons compiles lib/random_getrandom.c,
    lib/random_arc4random_buf.c or lib/random_rand_s.c to match the random source chosen here. */
 
 #ifndef EXPAT_CONFIG_H

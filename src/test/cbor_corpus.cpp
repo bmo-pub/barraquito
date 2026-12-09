@@ -204,7 +204,7 @@ using skip_list = std::map<std::string, std::string_view, std::less<>>;
 // Tests by `<folder>/<file> #<position from 1>`, each with its reason. `read_skipped` tests are not
 // checked; `write_skipped` tests are read and compared, but not written back.
 constexpr std::string_view structured_key = "array and map Keys are `unsupported_key`";
-constexpr std::string_view well_formed = "well-formed but invalid input reads (spec, Errors)";
+constexpr std::string_view well_formed = "well-formed but invalid input reads";
 constexpr std::string_view nan_payload =
     "NaN payloads are not kept; the writer writes the quiet NaN of the width";
 

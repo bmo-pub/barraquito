@@ -22,8 +22,8 @@
 
 namespace bq::format::bson::detail {
 
-// ADR 0024, 0026, 0030, 0039: one traversal; `Output` is an `element_sink` of either pass. Each
-// node is validated before its output, so only the measure pass can fail validation.
+// One traversal; `Output` is an `element_sink` of either pass. Each node is validated before its
+// output, so only the measure pass can fail validation.
 template <class Output>
 class interop_writer {
     using node_kind = bq::format::annotation::node_kind;

@@ -14,8 +14,8 @@ static_assert(false, "a bqz header includes lz4.h");
 static_assert(false, "a bqz header includes xxhash.h");
 #endif
 
-// A program that links its own lz4 next to bqz (ADR 0066). bqz's private copy has internal
-// linkage: a duplicate symbol fails the link, a wrong binding fails the checks below.
+// A program that links its own lz4 next to bqz. bqz's private copy has internal linkage: a
+// duplicate symbol fails the link, a wrong binding fails the checks below.
 extern "C" int LZ4_versionNumber(void) {
     return -42;
 }

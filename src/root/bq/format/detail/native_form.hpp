@@ -11,7 +11,7 @@
 
 namespace bq::format::detail::native {
 
-// ADR 0012 Children rules 1-4.
+// The Children rules of `doc/formats.md`, "Native Markers and Forms".
 enum class form { payload, sequence, mapping, items, pairs };
 
 // `key` views a Key of the Tree.

@@ -129,7 +129,7 @@ private:
         return copy;
     }
 
-    // ADR 0051: each call decodes its own side again, from the struct's defaults.
+    // Each call decodes its own side again, from the struct's defaults.
     template <class Options>
     std::expected<Options, mux::error> decode_options(bq::doc const& settings) const {
         constexpr auto fields = field_table(type_tag<Options>());
@@ -155,7 +155,7 @@ private:
         return setting_failure(errc::invalid_setting, copied, std::move(setting));
     }
 
-    // ADR 0051: a copy `{<format>: {<key>: <value>}}` that outlives the Settings.
+    // A copy `{<format>: {<key>: <value>}}` that outlives the Settings.
     mux::error setting_error(errc code, std::string_view key, bq::doc const& value) const {
         auto setting = std::make_shared<bq::doc>();
         auto& entries = setting->children().emplace_back(std::string(name()), bq::doc()).second;
@@ -172,7 +172,7 @@ private:
         return failure;
     }
 
-    // ADR 0062: `bq::pmr::doc` reads with the allocator of `root`, so the move copies nothing.
+    // `bq::pmr::doc` reads with the allocator of `root`, so the move copies nothing.
     template <class Tree>
     std::expected<void, mux::error>
     read_static(typename requests_for<Tree>::read const& request) const {
@@ -204,7 +204,7 @@ private:
         });
     }
 
-    // ADR 0049: the static `streambuf&` write, so its 4 KiB sink is the only buffer.
+    // The static `streambuf&` write, so its sink is the only buffer.
     template <class Request>
     std::expected<void, mux::error> write_streambuf(Request const& request,
                                                     std::streambuf& output) const {

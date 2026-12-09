@@ -17,7 +17,6 @@
 
 namespace bq::format::bson::detail {
 
-// ADR 0014, 0024, 0039: Interop Documents from BSON elements.
 template <format::detail::document Tree>
 class interop_builder {
     using node_kind = bq::format::annotation::node_kind;

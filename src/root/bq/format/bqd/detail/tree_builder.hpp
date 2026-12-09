@@ -9,8 +9,8 @@
 
 namespace bq::format::bqd::detail {
 
-// Spec "Builders": the Children's `emplace_back` builds the Key and the child with the root's
-// allocator for an allocator-aware Tree.
+// The Children's `emplace_back` builds the Key and the child with the root's allocator for an
+// allocator-aware Tree.
 template <format::detail::document Tree>
 class tree_builder {
 public:

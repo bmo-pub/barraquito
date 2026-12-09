@@ -62,7 +62,7 @@ Nothing that fits in a block loses alignment: a type `U` with `sizeof(U) <= byte
 transferred to `U[]`. Small blocks avoid the slow over-aligned path of the C runtime (glibc
 `memalign`, MSVC `_aligned_malloc`). Blocks of 32–63 bytes keep 32-byte alignment and so still
 take that path. Isolating a small block on its own cache line (for example to avoid false
-sharing) is not a goal: allocate at least `Alignment` bytes for that. See ADR 0010.
+sharing) is not a goal: allocate at least `Alignment` bytes for that. See ADR 0007.
 
 `bq::allocator_traits<A>::alignment` is `Alignment`, the upper bound. The default is 64 bytes for
 every element type, independent of compiler SIMD flags. `Alignment`

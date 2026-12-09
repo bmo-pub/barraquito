@@ -29,7 +29,6 @@ static_assert(std::is_same_v<bq::format::xml::write_error, bq::format::write_err
 
 BOOST_AUTO_TEST_SUITE(xml_error)
 
-// Spec "Public API": categories.
 BOOST_AUTO_TEST_CASE(categories_have_the_format_names) {
     BOOST_TEST(std::string_view(bq::format::category<bq::format::xml::read_errc>().name()) ==
                "bq.xml.read");
@@ -37,7 +36,6 @@ BOOST_AUTO_TEST_CASE(categories_have_the_format_names) {
                "bq.xml.write");
 }
 
-// Spec "Public API": condition mapping.
 BOOST_AUTO_TEST_CASE(each_read_code_maps_to_its_condition) {
     using bq::format::xml::read_errc;
     BOOST_TEST(matches_only(read_errc::syntax, condition::syntax));
@@ -61,7 +59,7 @@ BOOST_AUTO_TEST_CASE(each_write_code_maps_to_its_condition) {
         matches_none(std::error_code(99, bq::format::category<bq::format::xml::write_errc>())));
 }
 
-// Spec "Public API": positions. Expat reports a tag mismatch at the end tag's name.
+// Positions. Expat reports a tag mismatch at the end tag's name.
 BOOST_AUTO_TEST_CASE(a_failed_read_reports_its_code_and_position) {
     auto const result = bq::xml.read("<a>\n  <b></c>\n</a>"sv);
     BOOST_TEST_REQUIRE(!result.has_value());
@@ -73,7 +71,7 @@ BOOST_AUTO_TEST_CASE(a_failed_read_reports_its_code_and_position) {
     BOOST_TEST(error.column == 8u);
 }
 
-// Spec "Public API": `sink_full` with offset = bytes written.
+// `sink_full` with offset = bytes written.
 BOOST_AUTO_TEST_CASE(a_failed_write_reports_its_code_and_offset) {
     std::array<char, 5> out{};
     auto const result = bq::xml.write(bq::make_doc({{"abc", "text"}}), out);

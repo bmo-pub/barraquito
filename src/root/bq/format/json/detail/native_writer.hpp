@@ -1,4 +1,4 @@
-// Also YAML's Native writer (ADR 0033).
+// Also YAML's Native writer.
 #pragma once
 
 #include <bq/format/detail/document.hpp>

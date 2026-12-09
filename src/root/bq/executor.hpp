@@ -6,7 +6,7 @@
 
 namespace bq {
 
-// ADR 0068: where parallel calls get their helper threads. The library keeps no pool.
+// Where parallel calls get their helper threads. The library keeps no pool.
 class executor {
 public:
     virtual ~executor() = default;

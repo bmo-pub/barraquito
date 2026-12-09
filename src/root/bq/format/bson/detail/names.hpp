@@ -10,7 +10,7 @@
 #include <string>
 #include <string_view>
 
-// ADR 0024, 0030, 0039: BSON Interop names and Payload rules.
+// BSON Interop names and Payload rules (`doc/bson.md`).
 namespace bq::format::bson::detail {
 
 namespace names {
@@ -113,7 +113,7 @@ struct timestamp_text {
     timestamp_text& operator=(timestamp_text const&) = delete;
 };
 
-// ADR 0039: ObjectId and decimal128 as lowercase hex digits in wire order.
+// ObjectId and decimal128 as lowercase hex digits in wire order.
 inline std::string_view hex_text(std::string_view bytes, std::string& buffer) {
     constexpr std::string_view digits = "0123456789abcdef";
     buffer.clear();
@@ -124,7 +124,7 @@ inline std::string_view hex_text(std::string_view bytes, std::string& buffer) {
     return buffer;
 }
 
-// Spec "Interop Profile: Scalars": the Payload text of a fixed-size scalar other than timestamp.
+// The Payload text of a fixed-size scalar other than timestamp.
 inline std::string_view scalar_text(element_type type, std::string_view bytes,
                                     text_buffers& buffers) {
     using format::detail::binary::integer_text;
@@ -185,8 +185,8 @@ inline std::string_view little_endian_bytes(std::uint64_t value, std::size_t siz
     return bytes;
 }
 
-// Spec "Interop Profile: Writing: Values": the value bytes of a fixed-size or empty scalar
-// Payload, or nullopt when the Payload is not valid for the type.
+// The value bytes of a fixed-size or empty scalar Payload, or nullopt when the Payload is not valid
+// for the type.
 inline std::optional<std::string_view> scalar_bytes(element_type type, std::string_view text,
                                                     std::string& bytes) {
     switch (type) {
@@ -233,9 +233,8 @@ inline std::optional<std::string_view> scalar_bytes(element_type type, std::stri
     }
 }
 
-// Spec "Interop Profile: Writing: Deprecated raw types": the inner sizes of a DBPointer (string,
-// ObjectId) or code with scope (total size, string, document) match the Payload size, and each
-// string and document ends with `0x00`.
+// The inner sizes of a DBPointer (string, ObjectId) or code with scope (total size, string,
+// document) match the Payload size, and each string and document ends with `0x00`.
 inline bool raw_value_fits(element_type type, std::string_view value) noexcept {
     auto const int32_at = [&](std::size_t at) { return little_endian_value(value.substr(at, 4)); };
     // A string (int32 size, bytes, 0x00) at `at`, or 0 when it does not fit in `limit`.
@@ -262,7 +261,7 @@ inline bool raw_value_fits(element_type type, std::string_view value) noexcept {
            int32_at(scope) == value.size() - scope && value.back() == '\0';
 }
 
-// ADR 0024: at most one `$bq:x`, a subtype 0 … 255, only on `binData`.
+// At most one `$bq:x`, a subtype 0 … 255, only on `binData`.
 inline std::optional<std::uint8_t> binary_subtype(std::string_view text) noexcept {
     std::uint8_t subtype;
     return format::detail::binary::parse_decimal(text, subtype) ? std::optional(subtype)

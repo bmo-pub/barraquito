@@ -28,25 +28,24 @@ using bq::test::bson::written_hex;
 
 BOOST_AUTO_TEST_SUITE(bson_write)
 
-// Spec "Native Profile: Root": the empty Document is the empty document (5 bytes).
+// The empty Document is the empty document (5 bytes).
 BOOST_AUTO_TEST_CASE_TEMPLATE(the_empty_document_is_five_bytes, Tree, documents) {
     BOOST_TEST(written_hex(Tree()) == "05 00 00 00 00");
 }
 
-// Spec "Native Profile": a text Payload is a string element.
+// A text Payload is a string element.
 BOOST_AUTO_TEST_CASE_TEMPLATE(a_text_member_is_a_string_element, Tree, documents) {
     BOOST_TEST(written_hex(bq::make_tree<Tree>({{"a", "b"}})) ==
                "0e 00 00 00 02 61 00 02 00 00 00 62 00 00");
 }
 
-// Spec "Native Profile": the empty Payload is the empty string.
+// The empty Payload is the empty string.
 BOOST_AUTO_TEST_CASE_TEMPLATE(an_empty_entry_is_the_empty_string, Tree, documents) {
     BOOST_TEST(written_hex(bq::make_tree<Tree>({{"e"}})) ==
                "0d 00 00 00 02 65 00 01 00 00 00 00 00");
 }
 
-// Spec "Writing: measure, then write": nested documents and arrays with exact size prefixes;
-// arrays have the keys "0", "1", ...
+// Nested documents and arrays with exact size prefixes; arrays have the keys "0", "1", ...
 BOOST_AUTO_TEST_CASE_TEMPLATE(nested_documents_and_arrays_have_exact_sizes, Tree, documents) {
     auto const tree = bq::make_tree<Tree>(
         {{"d", {{"x", "y"}}}, {"l", {{bq::append(""sv), "1"}, {bq::append(""sv), "2"}}}});
@@ -57,13 +56,13 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(nested_documents_and_arrays_have_exact_sizes, Tree
                                     " 00");
 }
 
-// Spec "Native Profile: Root": a root with no Children and a Payload is {"$": p}.
+// A root with no Children and a Payload is {"$": p}.
 BOOST_AUTO_TEST_CASE_TEMPLATE(a_payload_root_is_a_dollar_document, Tree, documents) {
     BOOST_TEST(written_hex(bq::make_tree<Tree>({{bq::self, "p"}})) ==
                "0e 00 00 00 02 24 00 02 00 00 00 70 00 00");
 }
 
-// Spec "Native Profile: Root": a rule 1 root with Children is {"$items": [...]}.
+// A rule 1 root with Children is {"$items": [...]}.
 BOOST_AUTO_TEST_CASE_TEMPLATE(a_sequence_root_is_an_items_document, Tree, documents) {
     auto const tree = bq::make_tree<Tree>({{bq::append(""sv), "a"}, {bq::append(""sv), "b"}});
     BOOST_TEST(written_hex(tree) == "24 00 00 00 04 24 69 74 65 6d 73 00 17 00 00 00"
@@ -71,7 +70,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(a_sequence_root_is_an_items_document, Tree, docume
                                     " 00 00");
 }
 
-// Spec "Native Profile": rule 2 with a Payload; `$` comes first.
+// Rule 2 with a Payload; `$` comes first.
 BOOST_AUTO_TEST_CASE_TEMPLATE(rule_2_writes_the_payload_as_dollar_first, Tree, documents) {
     auto const tree = bq::make_tree<Tree>({{bq::self, "p"}, {"a", "b"}});
     BOOST_TEST(written_hex(tree) == "17 00 00 00 02 24 00 02 00 00 00 70 00"
@@ -81,7 +80,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(rule_2_writes_the_payload_as_dollar_first, Tree, d
                " 02 61 00 02 00 00 00 62 00 00 00");
 }
 
-// Spec "Native Profile": rule 3 is `$`, `$key`, `$items`.
+// Rule 3 is `$`, `$key`, `$items`.
 BOOST_AUTO_TEST_CASE_TEMPLATE(rule_3_writes_key_and_items, Tree, documents) {
     auto const tree =
         bq::make_tree<Tree>({{bq::self, "p"}, {bq::append("k"sv), "1"}, {bq::append("k"sv), "2"}});
@@ -92,7 +91,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(rule_3_writes_key_and_items, Tree, documents) {
                                     " 00");
 }
 
-// Spec "Native Profile": rule 4 is `$pairs`, an array of one-element documents.
+// Rule 4 is `$pairs`, an array of one-element documents.
 BOOST_AUTO_TEST_CASE_TEMPLATE(rule_4_writes_pairs, Tree, documents) {
     auto const tree = bq::make_tree<Tree>(
         {{bq::append("a"sv), "1"}, {bq::append("b"sv), "2"}, {bq::append("a"sv), "3"}});
@@ -103,13 +102,13 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(rule_4_writes_pairs, Tree, documents) {
                                     " 00 00");
 }
 
-// Spec "Native Profile: Keys": a Key that starts with `$` gets one more `$`.
+// A Key that starts with `$` gets one more `$`.
 BOOST_AUTO_TEST_CASE_TEMPLATE(a_dollar_key_is_escaped, Tree, documents) {
     BOOST_TEST(written_hex(bq::make_tree<Tree>({{"$x", "y"}})) ==
                "10 00 00 00 02 24 24 78 00 02 00 00 00 79 00 00");
 }
 
-// Spec "Native Profile: Payloads": a Payload that fails the text check is binary subtype 0.
+// A Payload that fails the text check is binary subtype 0.
 BOOST_AUTO_TEST_CASE_TEMPLATE(a_control_byte_payload_is_binary_subtype_0, Tree, documents) {
     BOOST_TEST(written_hex(bq::make_tree<Tree>({{"a", "\x01"}})) ==
                "0e 00 00 00 05 61 00 01 00 00 00 00 01 00");
@@ -117,7 +116,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(a_control_byte_payload_is_binary_subtype_0, Tree, 
                "0e 00 00 00 05 24 00 01 00 00 00 00 ff 00");
 }
 
-// Spec "Native Profile: Payloads": up to 4096 bytes of text is a string, 4097 is binary.
+// Up to 4096 bytes of text is a string, 4097 is binary.
 BOOST_AUTO_TEST_CASE_TEMPLATE(the_text_limit_is_4_kib, Tree, documents) {
     auto const longest = std::string(4096, 'a');
     auto const too_long = longest + 'a';
@@ -131,7 +130,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(the_text_limit_is_4_kib, Tree, documents) {
                "0e 10 00 00 05 61 00 01 10 00 00 00");
 }
 
-// Spec "Native Profile: Keys": a Key that fails the text check is `$b64:` + base64.
+// A Key that fails the text check is `$b64:` + base64.
 BOOST_AUTO_TEST_CASE_TEMPLATE(a_binary_key_is_a_b64_key, Tree, documents) {
     BOOST_TEST(written_hex(bq::make_tree<Tree>({{"\xFF", "v"}})) ==
                "14 00 00 00 02 24 62 36 34 3a 2f 77 00 02 00 00 00 76 00 00");
@@ -139,7 +138,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(a_binary_key_is_a_b64_key, Tree, documents) {
                "16 00 00 00 02 24 62 36 34 3a 59 51 42 69 00 02 00 00 00 76 00 00");
 }
 
-// Spec "Native Profile": each root form and Children rule reads back unchanged.
+// Each root form and Children rule reads back unchanged.
 BOOST_AUTO_TEST_CASE_TEMPLATE(root_forms_survive_a_round_trip, Tree, documents) {
     auto const trees = {
         Tree(),
@@ -158,8 +157,8 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(root_forms_survive_a_round_trip, Tree, documents) 
     }
 }
 
-// Spec "Native Profile": Native round trip of the JSON test Documents with binary Payloads and
-// Keys (ubjson_write.cpp), with the 4 KiB text limit.
+// Native round trip of the JSON test Documents with binary Payloads and Keys (ubjson_write.cpp),
+// with the 4 KiB text limit.
 BOOST_AUTO_TEST_CASE_TEMPLATE(binary_documents_survive_a_native_round_trip, Tree, documents) {
     auto const longest_text = std::string(4096, 'a');
     auto const long_text = longest_text + 'a';
@@ -191,7 +190,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(binary_documents_survive_a_native_round_trip, Tree
     }
 }
 
-// Spec "Public API": writer output is an output range; its value type when it is a byte element.
+// Writer output is an output range; its value type when it is a byte element.
 BOOST_AUTO_TEST_CASE(output_elements_follow_the_output_range) {
     auto const tree = bq::make_doc({{"a", "b"}});
     auto const expected = bq::test::bson::bytes("0e 00 00 00 02 61 00 02 00 00 00 62 00 00");

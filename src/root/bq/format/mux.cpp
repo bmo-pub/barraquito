@@ -161,7 +161,6 @@ int last_system_error() noexcept {
 #endif
 }
 
-// ADR 0047: an operating-system code as it is, else `io_error`.
 std::error_code io_error(int system_code, int fallback) noexcept {
     return {system_code != 0 ? system_code : fallback, std::system_category()};
 }
@@ -174,7 +173,7 @@ std::error_code io_error(int system_code, int fallback) noexcept {
     fail(mux::error{{io_error(system_code, system_write_error), offset}}, chosen);
 }
 
-// ADR 0051: read once at entry and held until the call returns.
+// Read once at entry and held until the call returns.
 settings_pointer choose_settings(bq::doc const* settings) {
     if (settings != nullptr) {
         return settings_pointer(settings_pointer(), settings);
@@ -286,7 +285,7 @@ void open_file(std::filebuf& file, std::filesystem::path const& name, std::ios_b
     }
 }
 
-// ADR 0048: a regular file of 1 MiB or more is mapped; smaller files are read.
+// A large regular file is mapped; smaller files and other kinds are read.
 bool is_large_regular_file(std::filesystem::path const& file) noexcept {
     std::error_code error;
     if (!std::filesystem::is_regular_file(std::filesystem::status(file, error))) {
@@ -310,7 +309,7 @@ void read_file_to_end(std::filebuf& file, format::detail::stream_buffer& buffer,
     }
 }
 
-// ADR 0048: a path names the failures of its Source or Sink from the open on.
+// Adds the path to errors from its Source or Sink, unless an inner call already named one.
 template <class Call>
 auto with_name(std::filesystem::path const& name, Call&& call) {
     try {
@@ -369,7 +368,7 @@ Tree basic_frontend<Tree>::read_bytes(std::span<std::byte const> source, format_
     return read_view(prepare(format, profile, settings), source, std::move(root));
 }
 
-// ADR 0050: an unformatted input function, as the static frontends.
+// An unformatted input function, as in the static frontends.
 template <class Tree>
 Tree basic_frontend<Tree>::read_istream(std::istream& source, format_arg format,
                                         profile_arg profile, bq::doc const* settings,
@@ -432,7 +431,7 @@ void basic_frontend<Tree>::write_streambuf(Tree const& tree, std::streambuf& sin
     }
 }
 
-// ADR 0049: an unformatted output function; only the sentry may flush (`unitbuf`).
+// An unformatted output function; only the sentry may flush (`unitbuf`).
 template <class Tree>
 void basic_frontend<Tree>::write_ostream(Tree const& tree, std::ostream& sink, format_arg format,
                                          profile_arg profile, bq::doc const* settings) const {

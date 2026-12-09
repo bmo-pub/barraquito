@@ -3,7 +3,7 @@
 `bqt [OPTION]... [[ENDPOINT-OPTION]... SOURCE | --erase PATH]... [[ENDPOINT-OPTION]... [-o FILE]]`
 
 A command-line tool that reads Documents from Sources, merges them into one output Document and
-writes that Document to one Sink, in any Format of the Registry (ADR 0069, ADR 0070).
+writes that Document to one Sink, in any Format of the Registry (ADRs 0001 and 0027).
 
 ```sh
 bqt a.json -o a.yaml           # transcode a file
@@ -66,7 +66,7 @@ leave a file Sink truncated.
 | global | `-S, --settings-file FILE` | common Settings of all endpoints; at most once |
 | global | `-h, --help` | usage on stdout, exit code 0, also when the line has other errors |
 
-Binding rules (ADR 0070):
+Binding rules (ADR 0027):
 
 - Per-endpoint and per-Source options apply to the next Source, or to the Sink when `-o` follows.
   Then they reset, so they never carry over to a later endpoint.
@@ -86,7 +86,7 @@ Binding rules (ADR 0070):
 The Format of an endpoint is:
 
 1. the `-f` value: a registered Format name, else a registered extension;
-2. else the Format of the file extension (ADR 0053);
+2. else the Format of the file extension (ADR 0026);
 3. else bqd. This also holds for stdin, stdout and `--text`.
 
 An unknown `-f` value fails, and the message lists the registered Format names.
@@ -98,7 +98,7 @@ The default is the first Profile of the Format: its Native Profile, or `interop`
 that has no Native Profile (csv, ue_ini). A Profile that the Format does not have fails, and the
 message lists the Profiles of the Format.
 
-Settings configure the Formats (ADR 0051). The top-level Key is the Format name, for example
+Settings configure the Formats (ADR 0026). The top-level Key is the Format name, for example
 `{bqd{max_depth~256}}`; the Format of an endpoint uses only the Settings under its own name. The
 Settings of an endpoint are layered:
 

@@ -10,7 +10,7 @@ struct read_options {
     std::size_t max_entries = bq::format::detail::configuration_tier.max_entries;
 };
 
-// ADR 0021: the layout is fixed.
+// No options: the layout is fixed.
 struct write_options {};
 
 } // namespace bq::format::ue_ini

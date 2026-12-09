@@ -16,17 +16,16 @@
 
 namespace bq::format::bqz::detail {
 
-// Spec "Threads": `min(threads', blocks)` for a write of `raw_size` bytes.
 inline bq::detail::thread_plan write_threads(std::size_t threads, std::uint64_t raw_size,
                                              std::size_t block_size) {
     auto const blocks = raw_size / block_size + (raw_size % block_size != 0 ? 1 : 0);
     return bq::detail::plan_threads(threads, blocks);
 }
 
-// Spec "Threads in write": the Sink of `compressing_sink`, with the blocks compressed by
-// `threads - 1` helpers. The caller fills raw blocks into a ring of 2 slots per thread and puts
-// the compressed blocks into the outer Sink in order; when the ring is full, it compresses the
-// oldest unclaimed block itself. The bytes are those of `compressing_sink`.
+// The Sink of `compressing_sink`, with the blocks compressed by `threads - 1` helpers. The caller
+// fills raw blocks into a ring of 2 slots per thread and puts the compressed blocks into the outer
+// Sink in order; when the ring is full, it compresses the oldest unclaimed block itself. The bytes
+// are those of `compressing_sink`.
 template <class Sink>
 class parallel_compressing_sink {
 public:

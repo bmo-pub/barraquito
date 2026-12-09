@@ -133,7 +133,7 @@ bool equal_up_to_attribute_order(Tree const& left, Tree const& right, bool attri
     return true;
 }
 
-// Sets the reader's chunk size for one scope (spec "Public API": chunks).
+// Sets the reader's chunk size for one scope.
 class chunk_size_scope {
 public:
     explicit chunk_size_scope(std::size_t size) noexcept

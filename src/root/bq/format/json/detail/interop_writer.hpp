@@ -13,7 +13,7 @@
 
 namespace bq::format::json::detail {
 
-// ADR 0014: JSON has no qualifiers, anchors or aliases.
+// JSON has no qualifiers, anchors or aliases.
 template <class Emitter>
 class interop_writer {
 public:

@@ -388,7 +388,7 @@ private:
         return verbatim_tag({}, uri);
     }
 
-    // A yaml.org name is bare only when it is in the type repository (ADR 0030).
+    // A yaml.org name is bare only when it is in the type repository.
     std::string_view core_tag_name(std::string_view name) {
         return names::is_repository_name(name) ? name : verbatim_tag(core_tag_prefix, name);
     }

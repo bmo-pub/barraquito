@@ -9,7 +9,7 @@
 #include <ranges>
 #include <string_view>
 
-// ADR 0029. Type and tag names belong to each Format.
+// Type and tag names belong to each Format.
 namespace bq::format::detail::interop {
 
 using bq::format::annotation::node_kind;
@@ -86,7 +86,6 @@ constexpr std::optional<node_kind> descriptor_kind(std::string_view payload) noe
 
 enum class children_shape { none, attributes_only, other };
 
-// ADR 0029.
 constexpr node_kind kind_of(std::string_view payload, children_shape children) noexcept {
     if (children == children_shape::attributes_only) {
         return node_kind::scalar;
@@ -164,7 +163,7 @@ struct descriptor {
     friend constexpr bool operator==(descriptor const&, descriptor const&) noexcept = default;
 };
 
-// ADR 0029: the qualifier runs to the last closing bracket of its kind.
+// The qualifier runs to the last closing bracket of its kind.
 constexpr std::optional<descriptor> parse_descriptor(std::string_view payload) noexcept {
     auto const kind = descriptor_kind(payload);
     if (!kind) {
@@ -182,7 +181,7 @@ constexpr std::optional<descriptor> parse_descriptor(std::string_view payload) n
     return descriptor{*kind, body.substr(0, close), rest.empty() ? rest : rest.substr(1)};
 }
 
-// ADR 0029: the type runs to the first `)`.
+// The type runs to the first `)`.
 inline constexpr char type_open = '(';
 inline constexpr char type_close = ')';
 

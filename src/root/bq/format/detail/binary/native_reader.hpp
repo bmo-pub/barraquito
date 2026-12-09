@@ -16,7 +16,6 @@
 
 namespace bq::format::detail::binary {
 
-// ADR 0018: the Native Profile reader.
 template <document Tree>
 class native_reader {
 public:

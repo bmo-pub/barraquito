@@ -61,8 +61,8 @@ bq::executor& four_thread_pool() {
     return pool;
 }
 
-// Spec "Tests", parallel equals serial: threads 2 and 0 (4 here) with a null Executor (own
-// threads), 4 on a `thread_pool(1)`, 0 (4) on a `thread_pool(4)`.
+// Parallel equals serial: threads 2 and 0 (4 here) with a null Executor (own threads), 4 on a
+// `thread_pool(1)`, 0 (4) on a `thread_pool(4)`.
 struct parallel_load {
     std::size_t threads;
     char const* name;
@@ -271,8 +271,8 @@ private:
 
 BOOST_AUTO_TEST_SUITE(bqz_read)
 
-// Spec "Tests", round trips: `bq::bqz.write` then `read`, into `bq::doc` and into `bq::pmr::doc`
-// with a monotonic arena.
+// Round trips: `bq::bqz.write` then `read`, into `bq::doc` and into `bq::pmr::doc` with a monotonic
+// arena.
 BOOST_AUTO_TEST_CASE_TEMPLATE(written_documents_read_back_unchanged, Tree, documents) {
     for (auto const& shape : bq::test::bqd_shapes::all<Tree>()) {
         if (shape.name.contains("16MiB") || shape.name.contains("64MiB") ||
@@ -308,7 +308,7 @@ BOOST_AUTO_TEST_CASE(the_empty_document_reads_back) {
     BOOST_TEST((*read(bqz_of(bq::doc())) == bq::doc()));
 }
 
-// Spec "Tests", CLI fixtures: each reads to the expected Document.
+// CLI fixtures: each reads to the expected Document.
 BOOST_AUTO_TEST_CASE(frames_of_the_lz4_cli_read) {
     auto const small = small_document();
     BOOST_TEST(raw_of(small).size() == 83u);
@@ -329,7 +329,7 @@ BOOST_AUTO_TEST_CASE(frames_of_the_lz4_cli_read) {
     }
 }
 
-// Spec "Tests", block crossings: every bqd part across block boundaries reads as plain bqd.
+// Block crossings: every bqd part across block boundaries reads as plain bqd.
 BOOST_AUTO_TEST_CASE_TEMPLATE(every_part_reads_across_block_boundaries, Tree, documents) {
     check_splits_read_as_bqd<Tree>(sample);
     check_splits_read_as_bqd<Tree>(raw_of(small_document()));
@@ -391,7 +391,7 @@ BOOST_AUTO_TEST_CASE(long_payloads_read_from_compressed_and_linked_blocks) {
     }
 }
 
-// Spec "Tests", differential errors: bqd's error inputs in a frame fail as plain bqd does.
+// Differential errors: bqd's error inputs in a frame fail as plain bqd does.
 BOOST_AUTO_TEST_CASE_TEMPLATE(bqd_errors_in_a_frame_fail_as_plain_bqd, Tree, documents) {
     for (auto const hex : bqd_error_inputs) {
         BOOST_TEST_CONTEXT("input " << hex) {
@@ -432,7 +432,7 @@ BOOST_AUTO_TEST_CASE(short_blocks_and_mixed_block_maximums_read) {
     BOOST_TEST((*read(input) == tree));
 }
 
-// Spec "Errors": one input per row, at its compressed offset.
+// One input per row, at its compressed offset.
 BOOST_AUTO_TEST_CASE(frame_errors_have_their_codes_and_compressed_offsets) {
     auto const raw = bytes("7e 61");
     auto const frame = stored_frame(raw, {64 * KiB}); // block header at 15, end mark at 21
@@ -474,8 +474,8 @@ BOOST_AUTO_TEST_CASE(frame_errors_have_their_codes_and_compressed_offsets) {
                   errc::size_mismatch, 21);
 }
 
-// Spec "Errors": a block that decodes past its frame's block maximum is a bad block, serial
-// and parallel, whatever the block maximum of the other frames.
+// A block that decodes past its frame's block maximum is a bad block, serial and parallel, whatever
+// the block maximum of the other frames.
 BOOST_AUTO_TEST_CASE(a_block_past_its_frames_block_maximum_is_a_bad_block) {
     for (auto const& input : oversized_block_inputs()) {
         BOOST_TEST_CONTEXT(input.name) {
@@ -484,7 +484,7 @@ BOOST_AUTO_TEST_CASE(a_block_past_its_frames_block_maximum_is_a_bad_block) {
     }
 }
 
-// Spec "Errors", `truncated_frame`: the input ends inside each part of a frame.
+// `truncated_frame`: the input ends inside each part of a frame.
 BOOST_AUTO_TEST_CASE(a_truncated_frame_fails_at_the_part_it_ends_in) {
     auto const raw = bytes("7e 61");
     auto const checked =
@@ -503,7 +503,6 @@ BOOST_AUTO_TEST_CASE(a_truncated_frame_fails_at_the_part_it_ends_in) {
     check_failure(skippable("abc").substr(0, 9), errc::truncated_frame, 0);
 }
 
-// Spec "Limits", `max_size`.
 BOOST_AUTO_TEST_CASE(max_size_bounds_the_raw_bytes) {
     auto const raw = bytes("7e 61 62 63 64 65 66"); // 7 bytes
     check_failure(stored_frame(raw, {64 * KiB}), errc::size_limit, 0, {.max_size = 6});
@@ -525,7 +524,7 @@ BOOST_AUTO_TEST_CASE(max_size_bounds_the_raw_bytes) {
     check_failure(claims_more, errc::size_mismatch, 26, {.max_size = 0});
 }
 
-// Spec "Limits", reserve cap: a frame that claims a large content size and a count of 2^32 does
+// Reserve cap: a frame that claims a large content size and a count of 2^32 does
 // not make a large reservation.
 BOOST_AUTO_TEST_CASE(a_huge_count_fails_without_a_large_reservation) {
     auto const frame = frame_builder().stored(huge_count(8)).build(std::uint64_t{1} << 40);
@@ -538,7 +537,7 @@ BOOST_AUTO_TEST_CASE(a_huge_count_fails_without_a_large_reservation) {
     BOOST_TEST(resource.bytes < 4096u);
 }
 
-// Spec "Frame index": totals, parallel eligibility, and the block list only when asked.
+// Totals, parallel eligibility, and the block list only when asked.
 BOOST_AUTO_TEST_CASE(the_frame_index_walks_frames_without_decoding) {
     namespace detail = bq::format::bqz::detail;
     auto const raw = std::string(100, 'r');
@@ -579,7 +578,7 @@ BOOST_AUTO_TEST_CASE(the_frame_index_walks_frames_without_decoding) {
     BOOST_TEST(limited.size_error->offset == 100u);
 }
 
-// Spec "What the reader accepts": plain bqd does not detect LZ4 input.
+// Plain bqd does not detect LZ4 input.
 BOOST_AUTO_TEST_CASE(plain_bqd_does_not_read_a_bqz_file) {
     auto const frame = bqz_of(small_document());
     auto const result = bq::bqd.read(std::as_bytes(std::span(frame)));
@@ -588,7 +587,7 @@ BOOST_AUTO_TEST_CASE(plain_bqd_does_not_read_a_bqz_file) {
     BOOST_TEST(result.error().offset == frame.size());
 }
 
-// Spec "Threads in read": a failure in a block decoded ahead is reported when the parser reaches
+// A failure in a block decoded ahead is reported when the parser reaches
 // that block, with the serial path's code and offset.
 BOOST_AUTO_TEST_CASE(errors_in_blocks_decoded_ahead_fail_as_in_the_serial_read) {
     auto const raw = raw_of(five_block_document());
@@ -656,8 +655,8 @@ BOOST_AUTO_TEST_CASE(short_blocks_and_joined_frames_read_with_helpers) {
     BOOST_TEST((*read(frames) == tree));
 }
 
-// Spec "Threads": `min(threads', 4, blocks)` threads, the caller included; serial without an
-// Executor read for one thread, one block, linked blocks or a missing content size.
+// At most 4 threads and one per block, the caller included; serial without an Executor read for one
+// thread, one block, linked blocks or a missing content size.
 BOOST_AUTO_TEST_CASE(the_thread_count_follows_threads_and_blocks) {
     auto const tree = five_block_document();
     auto const raw = raw_of(tree);
@@ -683,7 +682,7 @@ BOOST_AUTO_TEST_CASE(the_thread_count_follows_threads_and_blocks) {
     BOOST_TEST(helpers_for(stored_frame(raw, {64 * KiB}, {.linked = true}), 4) == 0);
 }
 
-// Spec "Internal protocol": a nested bqz `read` inside a job on a one-thread pool does not
+// A nested bqz `read` inside a job on a one-thread pool does not
 // deadlock; the parser decodes the blocks its helper never takes.
 BOOST_AUTO_TEST_CASE(a_read_nested_in_a_job_on_a_one_thread_pool_finishes) {
     auto const tree = five_block_document();
@@ -699,7 +698,7 @@ BOOST_AUTO_TEST_CASE(a_read_nested_in_a_job_on_a_one_thread_pool_finishes) {
     BOOST_TEST(finished.get());
 }
 
-// Spec "Internal protocol": an exception in the parser (here `std::bad_alloc` from the Tree's
+// An exception in the parser (here `std::bad_alloc` from the Tree's
 // allocator) leaves the call only after every job has stopped.
 BOOST_AUTO_TEST_CASE(an_exception_in_the_parser_leaves_no_running_job) {
     bq::doc tree;

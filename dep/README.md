@@ -12,7 +12,7 @@ The build looks for Boost in this order and prints which one it used:
 
 The library and its tests use only header-only Boost libraries. The `bqt` tool
 ([doc/bqt.md](../doc/bqt.md)) and its tests also link the compiled Boost.ProgramOptions library
-(ADR 0069). The build checks, for each toolchain and variant, that `boost_program_options` links:
+(ADR 0001). The build checks, for each toolchain and variant, that `boost_program_options` links:
 from `stage/lib` or `lib` under `dep/boost` or `BOOST_ROOT` (a built Boost tree), else from the
 system library path. The library must be built for the same standard library (so a system Boost
 built with libstdc++ does not serve `clang-libcxx`). Without it, the build prints a note and skips
@@ -50,7 +50,7 @@ is not in a release yet. When a release with the fix ships, upgrade to it and re
 
 ## Expat
 
-The XML Format reads through [Expat](https://github.com/libexpat/libexpat) (ADR 0035). It is
+The XML Format reads through [Expat](https://github.com/libexpat/libexpat) (ADR 0022). It is
 optional. Without it, the build prints a note and skips the XML library and the `xml_*` tests.
 Everything else builds. There is no fallback to a system Expat (a system `expat.h` fails the
 version check in `bq/format/xml/detail/expat.hpp`).
@@ -119,7 +119,7 @@ zpp_bits has no MSVC in its upstream CI. If it does not build with `msvc-release
 
 [lz4](https://github.com/lz4/lz4) has two uses. Fetch-only: do not commit it.
 
-- **Library dependency of bqz** (ADR 0066), from `lib/` (BSD-2-Clause). It is optional. Without
+- **Library dependency of bqz** (ADR 0025), from `lib/` (BSD-2-Clause). It is optional. Without
   it, the build prints a note and skips the bqz library, the `bqz_*` tests and the bqz bench rows.
   Everything else builds, and plain bqd does not change. `formats=bqz` without lz4 is an error.
   There is no fallback to a system lz4.

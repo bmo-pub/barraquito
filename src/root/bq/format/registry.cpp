@@ -17,7 +17,7 @@ namespace {
 using list = std::vector<mux::base const*>;
 using list_pointer = std::shared_ptr<list const>;
 
-// ADR 0058: the start list follows the Format table; a Format that is not built is absent.
+// The order matters: `detect` prefers the later Format when two share an extension.
 list_pointer built_formats() {
     auto formats = std::make_shared<list>();
 #if BQ_FORMAT_BQD

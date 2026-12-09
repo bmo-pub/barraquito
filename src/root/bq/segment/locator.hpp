@@ -67,7 +67,7 @@ constexpr std::ptrdiff_t locator_index(std::basic_string_view<CharT> digits, std
     return static_cast<std::ptrdiff_t>(value);
 }
 
-// ADR 0006: `~0`, `~1`, `~2` and `~3` escape these characters in a Locator Key.
+// `~0`, `~1`, `~2` and `~3` escape these characters in a Locator Key.
 template <class CharT>
 inline constexpr std::array<CharT, 4> escaped_characters{CharT('~'), CharT('/'), CharT('$'),
                                                          CharT('#')};

@@ -15,8 +15,8 @@
 
 namespace bq::format::yaml::detail {
 
-// ADR 0017. A type is written as a tag unless the token, written plain, reads back under the
-// Core schema as that type.
+// A type is written as a tag unless the token, written plain, reads back under the Core schema as
+// that type.
 template <class Emitter>
 class interop_writer {
 public:

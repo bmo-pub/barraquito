@@ -15,7 +15,7 @@
 #include <string_view>
 #include <utility>
 
-// The spec's UBJSON sources are not available offline; each case names its spec rule instead.
+// The UBJSON specification's sample sources are not available offline, so the cases are inline.
 
 namespace {
 
@@ -51,7 +51,7 @@ bool reads_typed(std::string_view input, std::string_view payload, std::string_v
 
 BOOST_AUTO_TEST_SUITE(ubjson_interop)
 
-// Spec rule: `H` is `highprec`, also within int64; `C` is `char`.
+// `H` is `highprec`, also within int64; `C` is `char`.
 BOOST_AUTO_TEST_CASE_TEMPLATE(high_precision_numbers_and_chars_name_their_type, Tree, documents) {
     BOOST_TEST(reads_typed<Tree>("Hi<01>5", "5", "highprec"));
     BOOST_TEST(reads_typed<Tree>("Hi<13>9223372036854775808", "9223372036854775808", "highprec"));
@@ -64,7 +64,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(high_precision_numbers_and_chars_name_their_type, 
     }
 }
 
-// Spec rule: fixed-width packed arrays are one binary Payload of the elements' big-endian bytes.
+// Fixed-width packed arrays are one binary Payload of the elements' big-endian bytes.
 BOOST_AUTO_TEST_CASE_TEMPLATE(packed_arrays_are_typed_binary_payloads_as_written, Tree, documents) {
     BOOST_TEST(reads_typed<Tree>("[$U#i<03><01 02 ff>", "\x01\x02\xff", "bin"));
     BOOST_TEST(reads_typed<Tree>("[$i#i<02><ff 05>", "\xff\x05", "[int8]"));
@@ -88,7 +88,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(packed_arrays_are_typed_binary_payloads_as_written
     }
 }
 
-// Spec rule: a packed array is one Entry in Interop; `[$C#` keeps the `C` > 127 check.
+// A packed array is one Entry in Interop; `[$C#` keeps the `C` > 127 check.
 BOOST_AUTO_TEST_CASE_TEMPLATE(a_packed_array_is_one_entry_and_checks_its_chars, Tree, documents) {
     auto const input = ub("[$I#i<03><00 01 00 02 00 03>");
     BOOST_TEST(bq::test::ubjson::interop_read<Tree>(input, {0, 2}).has_value());
@@ -106,7 +106,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(a_packed_array_is_one_entry_and_checks_its_chars, 
                 bq::format::ubjson::read_error{bq::format::ubjson::read_errc::unexpected_end, 10}));
 }
 
-// Spec rule: `int` for the shortest marker; else the marker's width name.
+// `int` for the shortest marker; else the marker's width name.
 BOOST_AUTO_TEST_CASE_TEMPLATE(shortest_integers_are_int_and_others_name_their_marker, Tree,
                               documents) {
     BOOST_TEST(reads_typed<Tree>("i<05>", "5", "int"));
@@ -133,7 +133,6 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(shortest_integers_are_int_and_others_name_their_ma
     }
 }
 
-// Spec rule: `int` writes the shortest marker; a width name writes that marker.
 BOOST_AUTO_TEST_CASE_TEMPLATE(int_writes_the_shortest_marker_and_a_width_name_that_marker, Tree,
                               documents) {
     BOOST_TEST(written<interop_t>(typed<Tree>("127", "int")) == ub("i<7f>"));
@@ -146,7 +145,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(int_writes_the_shortest_marker_and_a_width_name_th
     BOOST_TEST(written<interop_t>(typed<Tree>("-1", "int64")) == ub("L<ff ff ff ff ff ff ff ff>"));
 }
 
-// Spec rule: a value that does not fit its name is `invalid_value`; `int` is int64 at most.
+// A value that does not fit its name is `invalid_value`; `int` is int64 at most.
 BOOST_AUTO_TEST_CASE_TEMPLATE(a_value_outside_its_type_is_an_invalid_value, Tree, documents) {
     for (auto const& [payload, type] : cases{{"300", "uint8"},
                                              {"-1", "uint8"},
@@ -167,7 +166,6 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(a_value_outside_its_type_is_an_invalid_value, Tree
     }
 }
 
-// Spec rule: `highprec` and `char` are checked on write.
 BOOST_AUTO_TEST_CASE_TEMPLATE(highprec_and_char_write_their_markers_and_are_checked, Tree,
                               documents) {
     BOOST_TEST(written<interop_t>(typed<Tree>("5", "highprec")) == ub("Hi<01>5"));
@@ -190,7 +188,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(highprec_and_char_write_their_markers_and_are_chec
     }
 }
 
-// Spec rule: invalid `H` text and a `C` above 127 are `syntax` on read.
+// Invalid `H` text and a `C` above 127 are `syntax` on read.
 BOOST_AUTO_TEST_CASE_TEMPLATE(invalid_highprec_text_and_high_chars_fail_to_read, Tree, documents) {
     for (auto const input : {"Hi<02>01", "Hi<03>1.e", "Hi<01>-", "Hi<03>nan", "C<80>"}) {
         BOOST_TEST_CONTEXT(input) {
@@ -202,7 +200,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(invalid_highprec_text_and_high_chars_fail_to_read,
     }
 }
 
-// Spec rule: `d` is `float32`, `D` is `float64`, shortest text at the source width.
+// `d` is `float32`, `D` is `float64`, shortest text at the source width.
 BOOST_AUTO_TEST_CASE_TEMPLATE(floats_name_their_width_and_write_back_byte_for_byte, Tree,
                               documents) {
     BOOST_TEST(reads_typed<Tree>("d<3d cc cc cd>", "0.1", "float32"));
@@ -231,7 +229,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(floats_name_their_width_and_write_back_byte_for_by
     }
 }
 
-// Spec rule: `T`, `F` are `bool`; `Z` is `null`.
+// `T`, `F` are `bool`; `Z` is `null`.
 BOOST_AUTO_TEST_CASE_TEMPLATE(constants_are_bool_and_null, Tree, documents) {
     BOOST_TEST(reads_typed<Tree>("T", "true", "bool"));
     BOOST_TEST(reads_typed<Tree>("F", "false", "bool"));
@@ -249,7 +247,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(constants_are_bool_and_null, Tree, documents) {
     }
 }
 
-// Spec rule: `S` is untyped text and keys are the key bytes; ill-formed UTF-8 is kept.
+// `S` is untyped text and keys are the key bytes; ill-formed UTF-8 is kept.
 BOOST_AUTO_TEST_CASE_TEMPLATE(strings_and_keys_keep_ill_formed_utf8, Tree, documents) {
     BOOST_TEST(interop_reads_as(ub("Si<02><ff fe>"), untyped<Tree>("\xff\xfe")));
     BOOST_TEST(interop_reads_as(ub("{#i<01>i<01><c3>Si<00>"), bq::make_tree<Tree>({{"\xc3", ""}})));
@@ -261,14 +259,14 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(strings_and_keys_keep_ill_formed_utf8, Tree, docum
     BOOST_TEST(written<interop_t>(typed<Tree>("abc", "str")) == ub("Si<03>abc"));
 }
 
-// Spec rule: a Key or text Payload `$`ⁿ`bq:…` gets one more `$`.
+// A Key or text Payload `$`ⁿ`bq:…` gets one more `$`.
 BOOST_AUTO_TEST_CASE_TEMPLATE(reserved_text_gets_one_more_dollar, Tree, documents) {
     auto const input = ub("{#i<01>i<05>$bq:aSi<06>$$bq:x");
     BOOST_TEST(interop_reads_as(input, bq::make_tree<Tree>({{"$$bq:a", "$$$bq:x"}})));
     BOOST_TEST(interop_round_trips<Tree>(input));
 }
 
-// Spec rule: `bin` and each `[X]` name write `[$X#n`; the size must be a multiple of the width.
+// `bin` and each `[X]` name write `[$X#n`; the size must be a multiple of the width.
 BOOST_AUTO_TEST_CASE_TEMPLATE(packed_names_write_their_header_and_check_the_size, Tree, documents) {
     BOOST_TEST(written<interop_t>(typed<Tree>("\x01\x02", "bin")) == ub("[$U#i<02><01 02>"));
     BOOST_TEST(written<interop_t>(typed<Tree>("\x01\x02", "[int16]")) == ub("[$I#i<01><01 02>"));
@@ -288,7 +286,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(packed_names_write_their_header_and_check_the_size
     }
 }
 
-// Spec rule: an array of vec3 is `[$[#n` with a header on each child.
+// An array of vec3 is `[$[#n` with a header on each child.
 BOOST_AUTO_TEST_CASE_TEMPLATE(an_array_of_packed_arrays_is_a_sequence_of_packed_payloads, Tree,
                               documents) {
     auto const input = ub("[$[#i<02>$d#i<03><3f 80 00 00 40 00 00 00 40 40 00 00>"
@@ -308,7 +306,6 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(an_array_of_packed_arrays_is_a_sequence_of_packed_
                   "[$d#i<03><00 00 00 00 00 00 00 00 00 00 00 00>"));
 }
 
-// Spec rule: other typed containers are ordinary containers.
 BOOST_AUTO_TEST_CASE_TEMPLATE(other_typed_containers_are_ordinary_containers, Tree, documents) {
     auto const strings = bq::test::ubjson::interop_read<Tree>(ub("[$S#i<02>i<01>ai<01>b"));
     BOOST_TEST_REQUIRE(strings.has_value());
@@ -325,7 +322,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(other_typed_containers_are_ordinary_containers, Tr
     BOOST_TEST(written<interop_t>(*integers, optimization::none) == ub("{i<01>ai<01>i<01>bi<02>}"));
 }
 
-// Spec rule: a sequence has `$bq:[]`; a mapping has `$bq:{}` when it is empty.
+// A sequence has `$bq:[]`; a mapping has `$bq:{}` when it is empty.
 BOOST_AUTO_TEST_CASE_TEMPLATE(containers_have_descriptors_and_elements_have_empty_keys, Tree,
                               documents) {
     BOOST_TEST(interop_reads_as(ub("[]"), untyped<Tree>("$bq:[]")));
@@ -340,7 +337,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(containers_have_descriptors_and_elements_have_empt
     BOOST_TEST(written<interop_t>(untyped<Tree>("$bq:{}"), optimization::none) == ub("{}"));
 }
 
-// Spec rule: Interop round trip byte for byte for one input per style.
+// Interop round trip byte for byte for one input per style.
 BOOST_AUTO_TEST_CASE_TEMPLATE(each_style_writes_back_byte_for_byte, Tree, documents) {
     BOOST_TEST(interop_round_trips<Tree>(
         ub("{#i<03>i<01>a[#i<03>i<01>U<05>Hi<03>1.5i<01>bd<3f c0 00 00>i<01>c"
@@ -351,7 +348,6 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(each_style_writes_back_byte_for_byte, Tree, docume
                                          optimization::none));
 }
 
-// Spec rule: the writer accepts only UBJSON names.
 BOOST_AUTO_TEST_CASE_TEMPLATE(the_writer_accepts_only_ubjson_type_names, Tree, documents) {
     for (auto const& [payload, type] : cases{{"1", "float"},
                                              {"1", "num"},
@@ -372,7 +368,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(the_writer_accepts_only_ubjson_type_names, Tree, d
     }
 }
 
-// Spec rule: the rejected list.
+// The rejected list.
 BOOST_AUTO_TEST_CASE_TEMPLATE(the_first_faulty_attribute_in_key_order_is_the_failure_node, Tree,
                               documents) {
     auto const extension_then_anchor =

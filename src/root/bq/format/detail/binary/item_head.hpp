@@ -67,7 +67,6 @@ concept marker_free_keys = requires { requires !P::has_key_markers; };
 template <class P>
 concept text_keys_only = requires { requires P::has_text_keys_only; };
 
-// ADR 0020.
 template <class P>
 concept head_codec =
     requires(contiguous_source& source, item_head& head, generic_sink<std::byte*, std::byte*>& sink,

@@ -3,7 +3,7 @@
 #include <climits>
 #include <cstddef>
 
-// ADR 0066: every lz4 and xxHash symbol gets internal linkage, so a program may link its own lz4
+// Every lz4 and xxHash symbol gets internal linkage, so a program may link its own lz4
 // too. The four declarations below are lz4 functions that the visibility macros do not reach.
 #define LZ4LIB_VISIBILITY static
 #define LZ4_PUBLISH_STATIC_FUNCTIONS

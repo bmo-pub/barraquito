@@ -29,7 +29,6 @@ static_assert(std::is_same_v<bq::format::csv::write_error, bq::format::write_err
 
 BOOST_AUTO_TEST_SUITE(csv_error)
 
-// Spec: Public API, errors (ADR 0032).
 BOOST_AUTO_TEST_CASE(categories_have_the_format_names) {
     BOOST_TEST(std::string_view(bq::format::category<bq::format::csv::read_errc>().name()) ==
                "bq.csv.read");

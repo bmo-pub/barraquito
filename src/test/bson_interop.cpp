@@ -15,7 +15,7 @@
 #include <tuple>
 #include <vector>
 
-// Inline cases are written from the bsonspec.org grammar; each names its spec rule.
+// Inline cases are written from the bsonspec.org grammar.
 
 namespace {
 
@@ -54,14 +54,14 @@ Tree member(Tree const& value) {
 
 BOOST_AUTO_TEST_SUITE(bson_interop)
 
-// Spec "Interop Profile: Integers": int32 is `int` at any value, Payload decimal.
+// int32 is `int` at any value, Payload decimal.
 BOOST_AUTO_TEST_CASE_TEMPLATE(an_int32_is_an_int, Tree, documents) {
     auto const input = document("10 61 00 fe ff ff ff");
     BOOST_TEST(interop_reads_as(input, member(typed<Tree>("-2", "int"))));
     BOOST_TEST(interop_round_trips<Tree>(input));
 }
 
-// Spec "Interop Profile: Scalars": each type with its name and Payload, written back byte for byte.
+// Each type with its name and Payload, written back byte for byte.
 BOOST_AUTO_TEST_CASE_TEMPLATE(each_scalar_type_reads_typed_and_writes_back, Tree, documents) {
     struct scalar {
         std::string_view element;
@@ -98,7 +98,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(each_scalar_type_reads_typed_and_writes_back, Tree
     }
 }
 
-// Spec "Interop Profile: Names": strings are untyped text; `string` is accepted on write.
+// Strings are untyped text; `string` is accepted on write.
 BOOST_AUTO_TEST_CASE_TEMPLATE(a_string_is_untyped_text, Tree, documents) {
     auto const input = document("02 61 00 02 00 00 00 62 00");
     BOOST_TEST(interop_reads_as(input, bq::make_tree<Tree>({{"a", "b"}})));
@@ -106,7 +106,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(a_string_is_untyped_text, Tree, documents) {
     BOOST_TEST(written_hex<interop_t>(member(typed<Tree>("b", "string"))) == hex(input));
 }
 
-// Spec "Interop Profile: Writing: Values": `objectId` and `decimal` accept either case.
+// `objectId` and `decimal` accept either case.
 BOOST_AUTO_TEST_CASE_TEMPLATE(hex_payloads_accept_uppercase_on_write, Tree, documents) {
     BOOST_TEST(
         written_hex<interop_t>(member(typed<Tree>("000102030405060708090AFB", "objectId"))) ==
@@ -116,7 +116,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(hex_payloads_accept_uppercase_on_write, Tree, docu
                hex(document("13 61 00 01 00 00 00 00 00 00 00 00 00 00 00 00 00 40 3a")));
 }
 
-// Spec "Interop Profile: Writing: Values": a Payload not valid for its type is `invalid_value`.
+// A Payload not valid for its type is `invalid_value`.
 BOOST_AUTO_TEST_CASE_TEMPLATE(invalid_scalar_payloads_fail, Tree, documents) {
     struct scalar {
         std::string_view payload;
@@ -151,7 +151,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(invalid_scalar_payloads_fail, Tree, documents) {
     }
 }
 
-// Spec "Interop Profile: Binary": `binData`, the subtype as `$bq:x`; subtype 0 has none.
+// `binData`, the subtype as `$bq:x`; subtype 0 has none.
 BOOST_AUTO_TEST_CASE_TEMPLATE(binary_keeps_its_subtype, Tree, documents) {
     auto const subtype_0 = document("05 61 00 02 00 00 00 00 01 ff");
     BOOST_TEST(interop_reads_as(subtype_0, member(typed<Tree>("\x01\xff", "binData"))));
@@ -164,7 +164,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(binary_keeps_its_subtype, Tree, documents) {
     }
 }
 
-// Spec "Wire format: Binary subtype 2": the inner size is dropped on read and written back.
+// Binary subtype 2: the inner size is dropped on read and written back.
 BOOST_AUTO_TEST_CASE_TEMPLATE(old_binary_drops_and_rewrites_its_inner_size, Tree, documents) {
     auto const input = document("05 61 00 06 00 00 00 02 02 00 00 00 61 62");
     BOOST_TEST(interop_reads_as(input, member(binary<Tree>("ab", "2"))));
@@ -175,7 +175,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(old_binary_drops_and_rewrites_its_inner_size, Tree
             .code == bq::format::bson::read_errc::syntax);
 }
 
-// Spec "Interop Profile: Writing: Binary": one `$bq:x`, decimal 0 … 255, only on `binData`.
+// One `$bq:x`, decimal 0 … 255, only on `binData`.
 BOOST_AUTO_TEST_CASE_TEMPLATE(invalid_subtypes_fail, Tree, documents) {
     for (auto const subtype : {"256", "-1", "04", "x", ""}) {
         BOOST_TEST_CONTEXT(subtype) {
@@ -196,8 +196,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(invalid_subtypes_fail, Tree, documents) {
     BOOST_TEST(interop_write_fails_at(twice) != nullptr);
 }
 
-// Spec "Interop Profile: Structural types": `$bq:{timestamp}` with `time` (high 32 bits) and
-// `increment` (low 32 bits).
+// `$bq:{timestamp}` with `time` (high 32 bits) and `increment` (low 32 bits).
 BOOST_AUTO_TEST_CASE_TEMPLATE(a_timestamp_is_a_mapping, Tree, documents) {
     auto const input = document("11 61 00 02 00 00 00 01 00 00 00");
     BOOST_TEST(interop_reads_as(
@@ -212,8 +211,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(a_timestamp_is_a_mapping, Tree, documents) {
     BOOST_TEST(interop_round_trips<Tree>(largest));
 }
 
-// Spec "Interop Profile: Writing: Structural types": exactly `time` then `increment`, untyped,
-// each decimal 0 … 2^32 − 1.
+// Exactly `time` then `increment`, untyped, each decimal 0 … 2^32 − 1.
 BOOST_AUTO_TEST_CASE_TEMPLATE(a_timestamp_needs_its_exact_children, Tree, documents) {
     auto const timestamp = [](std::string_view time, std::string_view increment) {
         return member(bq::make_tree<Tree>(
@@ -254,8 +252,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(a_timestamp_needs_its_exact_children, Tree, docume
     }
 }
 
-// Spec "Interop Profile: Structural types": `$bq:{regex}` with `pattern` and `options`, untyped
-// text, options as read; written sorted.
+// `$bq:{regex}` with `pattern` and `options`, untyped text, options as read; written sorted.
 BOOST_AUTO_TEST_CASE_TEMPLATE(a_regex_is_a_mapping, Tree, documents) {
     auto const regex = [](std::string_view pattern, std::string_view options) {
         return member(bq::make_tree<Tree>(
@@ -277,8 +274,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(a_regex_is_a_mapping, Tree, documents) {
                hex(document("0b 61 00 61 00 69 6d 73 75 78 00")));
 }
 
-// Spec "Interop Profile: Writing": regex options only `imsux`; parts are UTF-8 without `0x00`;
-// exactly `pattern` then `options`.
+// Regex options only `imsux`; parts are UTF-8 without `0x00`; exactly `pattern` then `options`.
 BOOST_AUTO_TEST_CASE_TEMPLATE(a_regex_needs_valid_parts, Tree, documents) {
     using bq::format::bson::write_errc;
     auto const regex = [](std::string_view pattern, std::string_view options) {
@@ -307,8 +303,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(a_regex_needs_valid_parts, Tree, documents) {
     BOOST_TEST(interop_write_fails_at(extra) == &extra.children().begin()->second);
 }
 
-// Spec "Interop Profile: Deprecated types": `dbPointer` and `javascriptWithScope` hold their raw
-// value bytes and are written back verbatim.
+// `dbPointer` and `javascriptWithScope` hold their raw value bytes and are written back verbatim.
 BOOST_AUTO_TEST_CASE_TEMPLATE(raw_types_keep_their_value_bytes, Tree, documents) {
     // DBPointer: string "b", ObjectId 01 … 0c.
     auto const pointer_value = "02 00 00 00 62 00 01 02 03 04 05 06 07 08 09 0a 0b 0c"sv;
@@ -324,7 +319,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(raw_types_keep_their_value_bytes, Tree, documents)
     BOOST_TEST(interop_round_trips<Tree>(scope));
 }
 
-// Spec "Interop Profile: Writing: Deprecated raw types": inner sizes must match the Payload size.
+// Inner sizes must match the Payload size.
 BOOST_AUTO_TEST_CASE_TEMPLATE(raw_types_with_bad_inner_sizes_fail, Tree, documents) {
     for (auto const& [value, type] : {
              std::pair("03 00 00 00 62 00 01 02 03 04 05 06 07 08 09 0a 0b 0c", "dbPointer"),
@@ -353,7 +348,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(raw_types_with_bad_inner_sizes_fail, Tree, documen
     }
 }
 
-// Spec "Interop Profile: Containers": `$bq:[]` sequences with empty Keys; `$bq:{}` only when empty.
+// `$bq:[]` sequences with empty Keys; `$bq:{}` only when empty.
 BOOST_AUTO_TEST_CASE_TEMPLATE(containers_have_descriptors, Tree, documents) {
     auto const input =
         document("04 61 00 14 00 00 00 10 30 00 01 00 00 00 04 31 00 05 00 00 00 00 00"
@@ -373,7 +368,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(containers_have_descriptors, Tree, documents) {
     BOOST_TEST(interop_round_trips<Tree>(document("")));
 }
 
-// Spec "Interop Profile: Writing": a mapping may also carry `$bq:{}` beside its Children.
+// A mapping may also carry `$bq:{}` beside its Children.
 BOOST_AUTO_TEST_CASE_TEMPLATE(a_mapping_descriptor_beside_children_is_accepted, Tree, documents) {
     auto const tree = bq::make_tree<Tree>({{bq::self, "$bq:{}"}, {"d", "e"}});
     BOOST_TEST(written_hex<interop_t>(tree) == hex(document("02 64 00 02 00 00 00 65 00")));
@@ -381,8 +376,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(a_mapping_descriptor_beside_children_is_accepted, 
                hex(document("03 61 00 0e 00 00 00 02 64 00 02 00 00 00 65 00 00")));
 }
 
-// Spec "Interop Profile: Escape": `$`ⁿ`bq:…` Keys and text get one more `$` on read, one less on
-// write.
+// `$`ⁿ`bq:…` Keys and text get one more `$` on read, one less on write.
 BOOST_AUTO_TEST_CASE_TEMPLATE(reserved_keys_and_text_are_escaped, Tree, documents) {
     // {"$bq:k": "$$bq:v", "$k": "$v"}
     auto const input = document("02 24 62 71 3a 6b 00 07 00 00 00 24 24 62 71 3a 76 00"
@@ -391,7 +385,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(reserved_keys_and_text_are_escaped, Tree, document
     BOOST_TEST(interop_round_trips<Tree>(input));
 }
 
-// Spec "Interop Profile: Writing: Root": a mapping without a qualifier.
+// A mapping without a qualifier.
 BOOST_AUTO_TEST_CASE_TEMPLATE(only_a_plain_mapping_is_a_root, Tree, documents) {
     for (auto const& root : {
              bq::make_tree<Tree>({{bq::self, "$bq:[]"}, {"", "x"}}),
@@ -407,7 +401,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(only_a_plain_mapping_is_a_root, Tree, documents) {
     }
 }
 
-// Spec "Interop Profile: Writing: Text": text and Keys must be well-formed UTF-8.
+// Text and Keys must be well-formed UTF-8.
 BOOST_AUTO_TEST_CASE_TEMPLATE(ill_formed_utf8_is_invalid_text, Tree, documents) {
     using bq::format::bson::write_errc;
     auto const bad = "\xc3\x28"sv;
@@ -425,7 +419,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(ill_formed_utf8_is_invalid_text, Tree, documents) 
                &key.children().begin()->second);
 }
 
-// Spec "Interop Profile: Writing: Text": `0x00` in a Key is `invalid_value`; text may hold it.
+// `0x00` in a Key is `invalid_value`; text may hold it.
 BOOST_AUTO_TEST_CASE_TEMPLATE(nul_is_invalid_in_keys_only, Tree, documents) {
     auto const key = bq::make_tree<Tree>({{"a\0b"sv, "v"}});
     BOOST_TEST(interop_write_fails_at(key) == &key.children().begin()->second);
@@ -434,7 +428,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(nul_is_invalid_in_keys_only, Tree, documents) {
     BOOST_TEST(interop_round_trips<Tree>(input));
 }
 
-// Spec "Interop Profile: Writing: Accepted names": every other name is `invalid_value`.
+// Every other name is `invalid_value`.
 BOOST_AUTO_TEST_CASE_TEMPLATE(other_names_fail, Tree, documents) {
     for (auto const name : {"str", "bin", "int32", "int64", "float64", "float", "num", "integer",
                             "timestamp", "regex", "Int", ""}) {
@@ -467,8 +461,8 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(the_first_faulty_attribute_in_key_order_is_the_fai
                     ->second);
 }
 
-// Spec "Interop Profile: Writing: Rejected": other Annotations, Typed Value Keys, a Payload beside
-// Children, keyed sequence elements, other qualifiers.
+// Other Annotations, Typed Value Keys, a Payload beside Children, keyed sequence elements, other
+// qualifiers.
 BOOST_AUTO_TEST_CASE_TEMPLATE(other_annotations_fail, Tree, documents) {
     auto const anchored = member(bq::make_tree<Tree>({{bq::self, "1"}, {"$bq:a", "x"}}));
     BOOST_TEST(interop_write_fails_at(anchored) ==
@@ -496,7 +490,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(other_annotations_fail, Tree, documents) {
     }
 }
 
-// Spec "Writing: measure, then write": a failure deep in a Tree writes no bytes.
+// A failure deep in a Tree writes no bytes.
 BOOST_AUTO_TEST_CASE_TEMPLATE(a_deep_failure_leaves_the_output_untouched, Tree, documents) {
     auto const bad = typed<Tree>("2147483648", "int");
     auto const tree = bq::make_tree<Tree>({
@@ -523,7 +517,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(a_deep_failure_leaves_the_output_untouched, Tree, 
     BOOST_TEST(out.empty());
 }
 
-// Spec "Reading: well-formedness and limits": the root, each element and each Attribute count.
+// The root, each element and each Attribute count.
 BOOST_AUTO_TEST_CASE_TEMPLATE(attributes_count_as_entries, Tree, documents) {
     auto const input = document("10 61 00 01 00 00 00");
     BOOST_TEST(interop_reads_as(input, member(typed<Tree>("1", "int")), {.max_entries = 3}));

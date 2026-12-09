@@ -105,7 +105,7 @@ use Boost 1.83, MSVC uses Boost 1.92.
   one step when the sink is sized or unbounded, and writes base64 with the eager
   `bq::base_encode`. Until 2026-11-26, strings longer than 256 bytes were written as `$b64`: 81%
   of the `gsoc-2018` output was base64, and Barraquito wrote 16% more bytes than Boost.JSON there
-  (3.9 MB from a 3.3 MB input). Now the limit is 16 KiB (ADR 0034): 2 `$b64` objects (1041
+  (3.9 MB from a 3.3 MB input). Now the limit is 16 KiB (ADR 0010): 2 `$b64` objects (1041
   base64 characters) are left, and the output (3.07 MB) is the size of Boost.JSON's. GCC `write`
   stays at 0.58 (1063 MiB/s), `write span` 0.72: escaping text costs as much as base64 per input
   byte. On the other five core files the write ratios did not change (core run, GCC).

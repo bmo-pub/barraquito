@@ -54,7 +54,6 @@ Tree const& first_child(Tree const& tree) {
 
 BOOST_AUTO_TEST_SUITE(csv_write)
 
-// Spec: Writing, records.
 BOOST_AUTO_TEST_CASE_TEMPLATE(a_table_writes_one_record_per_row, Tree, documents) {
     auto const tree = rows_of<Tree>({{"a", "b"}, {"1", "2", "3"}});
     BOOST_TEST(csv_text(tree, cells) == "a,b\r\n1,2,3\r\n");
@@ -66,7 +65,6 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(an_empty_root_writes_nothing, Tree, documents) {
     BOOST_TEST(csv_text(Tree(), cells) == "");
 }
 
-// Spec: Writing, shape.
 BOOST_AUTO_TEST_CASE_TEMPLATE(a_root_payload_is_an_invalid_value, Tree, documents) {
     auto const tree = bq::make_tree<Tree>({{bq::self, "p"}});
     BOOST_TEST(fails_with(tree, &tree, cells));
@@ -102,7 +100,6 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(bytes_that_are_not_utf8_are_written_unchanged, Tre
     BOOST_TEST(csv_text(rows_of<Tree>({{"caf\xE9", "\xC3\x28"}}), cells) == "caf\xE9,\xC3\x28\r\n");
 }
 
-// Spec: Writing, quoting.
 BOOST_AUTO_TEST_CASE_TEMPLATE(minimal_quotes_separators_quotes_and_line_ends, Tree, documents) {
     BOOST_TEST(csv_text(rows_of<Tree>({{"a,b", "c\"d", "e\rf", "g\nh", "plain"}}), cells) ==
                "\"a,b\",\"c\"\"d\",\"e\rf\",\"g\nh\",plain\r\n");
@@ -128,14 +125,12 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(all_quotes_every_field, Tree, documents) {
                "\"a\",\"\",\"b\"\"c\"\r\n");
 }
 
-// Spec: Writing, records (separator).
 BOOST_AUTO_TEST_CASE_TEMPLATE(another_separator_makes_the_comma_plain, Tree, documents) {
     auto const tree = rows_of<Tree>({{"a,b", "c;d", "e\tf"}});
     BOOST_TEST(csv_text(tree, {.header = false, .separator = ';'}) == "a,b;\"c;d\";e\tf\r\n");
     BOOST_TEST(csv_text(tree, {.header = false, .separator = '\t'}) == "a,b\tc;d\t\"e\tf\"\r\n");
 }
 
-// Spec: Writing, round trip.
 BOOST_AUTO_TEST_CASE_TEMPLATE(every_accepted_document_reads_back_equal, Tree, documents) {
     auto const tables = {
         rows_of<Tree>({}),
@@ -158,7 +153,6 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(canonical_text_round_trips_byte_exact, Tree, docum
     BOOST_TEST(csv_text(*tree, cells) == text);
 }
 
-// Spec: Public API, sinks.
 BOOST_AUTO_TEST_CASE_TEMPLATE(a_full_fixed_buffer_reports_the_bytes_written, Tree, documents) {
     std::array<char, 5> out{};
     auto const result = bq::csv.write(rows_of<Tree>({{"abc", "def"}}), out, cells);
@@ -186,7 +180,6 @@ BOOST_AUTO_TEST_CASE(a_back_inserter_sink_appends) {
     BOOST_TEST(text == "> a,b\r\n");
 }
 
-// Spec: Writing, records with a header.
 BOOST_AUTO_TEST_CASE_TEMPLATE(a_keyed_table_writes_the_header_then_one_record_per_row, Tree,
                               documents) {
     auto const tree = keyed_rows<Tree>({{{"a", "1"}, {"b", "2"}}, {{"a", "3"}, {"b", "4"}}});
@@ -199,7 +192,6 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(an_empty_root_writes_nothing_with_a_header, Tree, 
     BOOST_TEST(csv_text(Tree(), keyed) == "");
 }
 
-// Spec: Writing, shape.
 BOOST_AUTO_TEST_CASE_TEMPLATE(the_shape_rules_also_apply_with_a_header, Tree, documents) {
     auto const root_payload = bq::make_tree<Tree>({{bq::self, "p"}});
     BOOST_TEST(fails_with(root_payload, &root_payload, keyed));
@@ -214,7 +206,6 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(the_shape_rules_also_apply_with_a_header, Tree, do
     BOOST_TEST(fails_with(cell_children, &first_child(first_child(cell_children)), keyed));
 }
 
-// Spec: Writing, header and placement.
 BOOST_AUTO_TEST_CASE_TEMPLATE(the_header_is_the_union_of_the_keys_in_first_seen_order, Tree,
                               documents) {
     BOOST_TEST(csv_text(keyed_rows<Tree>({{{"b", "1"}}, {{"a", "2"}, {"c", "3"}}, {{"b", "4"}}}),
@@ -243,7 +234,6 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(empty_keys_are_header_names, Tree, documents) {
     BOOST_TEST(csv_text(keyed_rows<Tree>({{{"", "1"}}}), keyed) == "\"\"\r\n1\r\n");
 }
 
-// Spec: Writing, quoting.
 BOOST_AUTO_TEST_CASE_TEMPLATE(header_fields_follow_the_quoting_rules, Tree, documents) {
     BOOST_TEST(csv_text(keyed_rows<Tree>({{{"a,b", "1"}, {"c\"d", "2"}, {"e\nf", "3"}}}), keyed) ==
                "\"a,b\",\"c\"\"d\",\"e\nf\"\r\n1,2,3\r\n");
@@ -272,7 +262,6 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(header_names_that_are_not_utf8_are_written_unchang
                "caf\xE9,\xC3\x28\r\n1,2\r\n");
 }
 
-// Spec: Writing, round trip.
 BOOST_AUTO_TEST_CASE_TEMPLATE(every_accepted_keyed_document_reads_back_equal, Tree, documents) {
     auto const tables = {
         keyed_rows<Tree>({}),
@@ -289,7 +278,6 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(every_accepted_keyed_document_reads_back_equal, Tr
     }
 }
 
-// Spec: Writing, losses.
 BOOST_AUTO_TEST_CASE_TEMPLATE(cells_read_back_in_header_column_order, Tree, documents) {
     auto const text =
         csv_text(keyed_rows<Tree>({{{"a", "1"}, {"b", "2"}}, {{"b", "3"}, {"a", "4"}}}), keyed);
@@ -322,7 +310,6 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(a_header_column_that_no_row_reaches_is_not_written
     BOOST_TEST(csv_text(*header_only, keyed) == "");
 }
 
-// Spec: Writing, round trip.
 BOOST_AUTO_TEST_CASE_TEMPLATE(canonical_keyed_text_round_trips_byte_exact, Tree, documents) {
     for (auto const text :
          {"a,b,\"c,d\"\r\n1,2,3\r\n,x\r\n4\r\n\"\"\r\n\"say \"\"hi\"\"\",\"1\r\n2\",caf\xE9\r\n"sv,

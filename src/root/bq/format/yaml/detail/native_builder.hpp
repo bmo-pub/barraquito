@@ -17,7 +17,7 @@
 
 namespace bq::format::yaml::detail {
 
-// Merge key values are set aside and merged when their mapping ends (ADR 0016, 0033).
+// Merge key values are set aside and merged when their mapping ends.
 template <format::detail::document Tree>
 class native_builder {
 public:

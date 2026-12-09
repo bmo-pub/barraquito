@@ -378,7 +378,7 @@ bq::doc unlimited_settings(std::string_view format) {
     return bq::make_doc({{format, {{"max_depth", "0"}, {"max_entries", "0"}}}});
 }
 
-// `pmr-new`, `pmr-mono` and `mux-pmr-mono` (the pmr Document spec): `bq::pmr::doc` loads after
+// `pmr-new`, `pmr-mono` and `mux-pmr-mono`: `bq::pmr::doc` loads after
 // the row that saves with the same Format.
 void add_pmr_rows(std::vector<row>& rows, bq::format::format_id format, auto read) {
     static std::deque<std::string> names;
@@ -665,7 +665,7 @@ std::optional<bq::doc_view> bqd_view(std::span<std::byte const> input) {
     return view ? std::optional<bq::doc_view>(std::move(*view)) : std::nullopt;
 }
 
-// Document View rows (spec "Document View" 10): `bqd-view` builds a view over the borrowed save
+// Document View rows: `bqd-view` builds a view over the borrowed save
 // output; `bqd-view-doc` builds it, then converts it into a `bq::doc`.
 void add_view_rows(std::vector<row>& rows, row const& saved_by) {
     auto const round_trip = [](std::span<std::byte const> input) -> std::optional<bq::doc> {

@@ -13,16 +13,15 @@
 
 namespace bq::format::bqz::detail {
 
-// Spec "View", parallel: every block of `index` (built with `parallel = true`) decodes into its
-// raw position in `raw` (`*index.total` bytes); the caller claims blocks from the same counter as
-// the helpers. False when a block or checksum fails, or a block does not fill its place exactly:
-// the caller then decodes the whole input serially, which reports the canonical error.
+// Every block of `index` (built with `parallel = true`) decodes into its raw position in `raw`
+// (`*index.total` bytes); the caller claims blocks from the same counter as the helpers. False when
+// a block or checksum fails, or a block does not fill its place exactly: the caller then decodes
+// the whole input serially, which reports the canonical error.
 class parallel_view {
 public:
     parallel_view(std::span<std::byte const> input, frame_index const& index) noexcept
         : input_(input), index_(index) {}
 
-    // Spec "Threads": `min(threads', blocks)` for `view`.
     bq::detail::thread_plan plan(std::size_t threads) {
         if (threads == 1 || !index_.parallel || !index_.total || index_.block_count < 2 ||
             !places_fill(*index_.total)) {

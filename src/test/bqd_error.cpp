@@ -132,8 +132,8 @@ BOOST_AUTO_TEST_CASE(each_code_maps_to_its_condition) {
     BOOST_TEST(matches_only(write_errc::invalid_value, condition::invalid_value));
 }
 
-// Spec "Errors" row `syntax`: an unknown or unused reserved byte where a lead byte is expected,
-// `}` outside `{`, a class byte where it cannot start a Key, a first byte that is not a root lead.
+// `syntax`: an unknown or unused reserved byte where a lead byte is expected, `}` outside `{`, a
+// class byte where it cannot start a Key, a first byte that is not a root lead.
 BOOST_AUTO_TEST_CASE_TEMPLATE(syntax_errors, Tree, documents) {
     check_failures<Tree>({
         {"08", errc::syntax, 0},
@@ -154,7 +154,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(syntax_errors, Tree, documents) {
     });
 }
 
-// Spec "Errors" row `unexpected_end`: a field, length or count past the input; `{` without `}`.
+// `unexpected_end`: a field, length or count past the input; `{` without `}`.
 BOOST_AUTO_TEST_CASE_TEMPLATE(unexpected_end_errors, Tree, documents) {
     check_failures<Tree>({
         {"60", errc::unexpected_end, 1},
@@ -173,7 +173,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(unexpected_end_errors, Tree, documents) {
     });
 }
 
-// Spec "Errors" row `trailing_data`: non-filler bytes after the root.
+// `trailing_data`: non-filler bytes after the root.
 BOOST_AUTO_TEST_CASE_TEMPLATE(trailing_data_errors, Tree, documents) {
     check_failures<Tree>({
         {"7e 61 7e 62", errc::trailing_data, 2},
@@ -189,7 +189,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(trailing_data_errors, Tree, documents) {
     });
 }
 
-// Spec "Errors" rows `depth_limit` and `entry_limit`, with ADR 0052's `0` for no limit.
+// `depth_limit` and `entry_limit`; a limit of `0` means no limit.
 BOOST_AUTO_TEST_CASE_TEMPLATE(limits, Tree, documents) {
     auto const read = [](std::string const& data, bq::format::bqd::read_options options = {}) {
         auto result = bq::test::read_direct_and_streamed<Tree>(
@@ -218,7 +218,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(limits, Tree, documents) {
         {.max_entries = 3});
 }
 
-// Spec "Limits", "Reserve cap": a counted container reserves at most the Entries left.
+// A counted container reserves at most the Entries left.
 BOOST_AUTO_TEST_CASE(a_huge_count_fails_without_a_large_reservation) {
     auto const data = counted_keys(1'000'000);
     auto const input = std::as_bytes(std::span(data));

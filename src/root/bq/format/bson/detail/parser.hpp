@@ -93,7 +93,6 @@ struct validating_builder {
     bool raw(std::string_view, element_type, std::string_view) noexcept { return true; }
 };
 
-// ADR 0033, 0037: the BSON element loop, over the binary sources.
 template <class Source, class Builder>
 class parser {
     using read_errc = bq::format::bson::read_errc;

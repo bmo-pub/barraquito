@@ -34,7 +34,7 @@ private:
     std::size_t written_ = 0;
 };
 
-// Spec "Sink use": appends into room reserved for the exact size; never zero-fills.
+// Appends into room reserved for the exact size; never zero-fills.
 template <class C>
 class container_sink {
 public:
@@ -68,7 +68,7 @@ inline constexpr std::size_t stream_buffer_bytes = 64 * 1024;
 inline constexpr std::size_t bypass_bytes = 2 * stream_buffer_bytes;
 inline constexpr std::size_t bypass_chunk_bytes = 16 * 1024 * 1024;
 
-// Spec "Sinks": a 64 KiB buffer (ADR 0050's thread buffer); runs of 128 KiB or more go to `sputn`
+// Buffers through the thread's stream buffer; runs of `bypass_bytes` or more go to `sputn`
 // directly.
 class streambuf_sink {
 public:

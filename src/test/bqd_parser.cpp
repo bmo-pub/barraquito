@@ -163,8 +163,8 @@ BOOST_AUTO_TEST_CASE(the_sample_reads) {
     BOOST_TEST(result->children().size() == 8u);
 }
 
-// Spec "Parser input policy": a refilling input gives the same Document, or the same error at
-// the same offset, as the whole input in one span.
+// A refilling input gives the same Document, or the same error at the same offset, as the whole
+// input in one span.
 BOOST_AUTO_TEST_CASE(a_refilling_input_reads_as_one_span) {
     check_chunked_matches_span<false>(sample);
     check_chunked_matches_span<true>(sample);

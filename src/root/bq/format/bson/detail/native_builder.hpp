@@ -18,7 +18,7 @@
 
 namespace bq::format::bson::detail {
 
-// ADR 0012, 0018: Native Documents from BSON elements; Markers fit as each document closes.
+// Markers fit as each document closes.
 template <format::detail::document Tree>
 class native_builder {
 public:

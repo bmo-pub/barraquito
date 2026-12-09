@@ -121,7 +121,7 @@ BOOST_AUTO_TEST_CASE(the_stream_sink_keeps_its_buffer_off_the_stack) {
     BOOST_TEST(sizeof(bq::format::bqd::backend::output::streambuf_sink) < KiB);
 }
 
-// Spec "Sinks": a short `sputn` stops the write with `sink_full` at what the stream took.
+// A short `sputn` stops the write with `sink_full` at what the stream took.
 BOOST_AUTO_TEST_CASE(a_short_sputn_gives_sink_full) {
     for (std::size_t const size : {100uz, 128 * KiB, 32 * MiB + 5}) {
         BOOST_TEST_CONTEXT("payload " << size) {
@@ -142,7 +142,7 @@ BOOST_AUTO_TEST_CASE(a_short_sputn_gives_sink_full) {
     }
 }
 
-// Spec "Sinks": stream and path writes give the bytes of a container write.
+// Stream and path writes give the bytes of a container write.
 BOOST_AUTO_TEST_CASE(every_bench_shape_writes_the_same_bytes_to_a_stream_and_a_path) {
     bq::test::scratch_directory directory;
     auto const path = directory.file("shape.bqd");

@@ -17,7 +17,6 @@
 
 namespace bq::format::xml::detail {
 
-// ADR 0034.
 inline constexpr std::size_t max_text_payload = 16384;
 
 constexpr bool is_element_name(std::string_view key) noexcept {

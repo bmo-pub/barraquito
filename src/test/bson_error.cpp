@@ -25,7 +25,6 @@ static_assert(std::is_same_v<bq::format::bson::write_error, bq::format::write_er
 
 BOOST_AUTO_TEST_SUITE(bson_error)
 
-// Spec "Public API": category names.
 BOOST_AUTO_TEST_CASE(categories_have_the_format_names) {
     BOOST_TEST(std::string_view(bq::format::category<bq::format::bson::read_errc>().name()) ==
                "bq.bson.read");
@@ -33,7 +32,6 @@ BOOST_AUTO_TEST_CASE(categories_have_the_format_names) {
                "bq.bson.write");
 }
 
-// Spec "Public API": each read code maps to its condition.
 BOOST_AUTO_TEST_CASE(each_read_code_maps_to_its_condition) {
     using bq::format::bson::read_errc;
     BOOST_TEST(matches_only(read_errc::syntax, condition::syntax));
@@ -45,7 +43,6 @@ BOOST_AUTO_TEST_CASE(each_read_code_maps_to_its_condition) {
         matches_none(std::error_code(99, bq::format::category<bq::format::bson::read_errc>())));
 }
 
-// Spec "Public API": each write code maps to its condition.
 BOOST_AUTO_TEST_CASE(each_write_code_maps_to_its_condition) {
     using bq::format::bson::write_errc;
     BOOST_TEST(matches_only(write_errc::sink_full, condition::sink_full));

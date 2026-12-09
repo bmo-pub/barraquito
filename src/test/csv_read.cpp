@@ -59,7 +59,6 @@ static_assert(!reads_and_writes_with<bq::profile::native_t>);
 
 BOOST_AUTO_TEST_SUITE(csv_read)
 
-// Spec: Public API.
 BOOST_AUTO_TEST_CASE(the_interop_profile_can_be_named) {
     BOOST_TEST((bq::csv.read("a,b\n1,2", bq::profile::interop, cells).value() ==
                 rows_of<bq::doc>({{"a", "b"}, {"1", "2"}})));
@@ -102,7 +101,6 @@ BOOST_AUTO_TEST_CASE(the_allocator_only_overload_reads_with_default_options) {
     BOOST_TEST(result->children().empty());
 }
 
-// Spec: Document mapping, max_entries.
 BOOST_AUTO_TEST_CASE_TEMPLATE(max_entries_counts_the_root_rows_and_cells, Tree, documents) {
     auto const text = "a,b\r\n1,\"c\"\n"sv;
     BOOST_TEST(reads_as(text, rows_of<Tree>({{"a", "b"}, {"1", "c"}}),
@@ -115,7 +113,6 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(max_entries_counts_the_root_rows_and_cells, Tree, 
         fails_at<Tree>(text, read_errc::entry_limit, 0, 1, 1, {.header = false, .max_entries = 1}));
 }
 
-// Spec: Input encodings.
 BOOST_AUTO_TEST_CASE_TEMPLATE(utf8_with_and_without_a_bom_read_the_same, Tree, documents) {
     auto const expected = rows_of<Tree>({{"a", "b"}, {"1", "2"}});
     BOOST_TEST(reads_as("a,b\n1,2\n", expected, cells));
@@ -168,7 +165,6 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(a_nul_byte_is_an_ordinary_byte, Tree, documents) {
     BOOST_TEST(reads_as_cells<Tree>("a\0b,\"\0\"\n"sv, {{"a\0b"sv, "\0"sv}}));
 }
 
-// Spec: Records and fields.
 BOOST_AUTO_TEST_CASE_TEMPLATE(lf_crlf_and_cr_files_read_the_same, Tree, documents) {
     auto const expected = rows_of<Tree>({{"a", "b"}, {"1", "2"}});
     BOOST_TEST(reads_as("a,b\n1,2\n", expected, cells));
@@ -305,7 +301,6 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(go_reader_cases, Tree, documents) {
     BOOST_TEST(reads_as_cells<Tree>("\"field\"\r\r", {{"field"}}));
 }
 
-// Spec: Document mapping, rows keyed by header.
 BOOST_AUTO_TEST_CASE_TEMPLATE(one_file_reads_in_both_shapes, Tree, documents) {
     auto const text = "a,b\n1,2\n3,4\n"sv;
     BOOST_TEST(reads_as_keyed<Tree>(text, {{{"a", "1"}, {"b", "2"}}, {{"a", "3"}, {"b", "4"}}}));
@@ -357,7 +352,6 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(header_names_keep_bytes_that_are_not_utf8, Tree, d
                                     {{{"caf\xE9", "x"}, {"\xC3\x28", "y"}, {"q\"", "z"}}}));
 }
 
-// Spec: Document mapping, max_entries.
 BOOST_AUTO_TEST_CASE_TEMPLATE(max_entries_does_not_count_the_header, Tree, documents) {
     auto const text = "h,i\n\na,b\r\n1,\"c\"\n"sv;
     auto const expected = keyed_rows<Tree>({{{"h", "a"}, {"i", "b"}}, {{"h", "1"}, {"i", "c"}}});

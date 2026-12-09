@@ -110,7 +110,7 @@ auto read_single_block(std::span<std::byte const> input, read_options const& opt
     return std::move(tree);
 }
 
-// Spec "Threads in read": helpers decode blocks ahead while this thread parses.
+// Helpers decode blocks ahead while this thread parses.
 template <class Tree>
 auto read_parallel(std::span<std::byte const> input, read_options const& options,
                    frame_index const& index, bq::detail::thread_plan const& plan, Tree root)
@@ -126,7 +126,6 @@ auto read_parallel(std::span<std::byte const> input, read_options const& options
     return root;
 }
 
-// Spec "Backend read": index, pre-check, then bqd's parser over the block feed.
 template <class Tree>
 auto read_frames(std::span<std::byte const> input, read_options const& options, Tree root)
     -> std::expected<Tree, read_error> {
@@ -170,9 +169,9 @@ constexpr bool decodable(std::uint64_t raw_size, std::size_t input_size) noexcep
     return raw_size / 256 < input_size && raw_size <= std::numeric_limits<std::size_t>::max();
 }
 
-// Spec "View": the whole raw stream in one buffer. With every content size known and plausible,
-// one buffer of the total, decoded in parallel when `threads` allows; else, and on any parallel
-// failure, the serial reader into a buffer that doubles.
+// The whole raw stream in one buffer. With every content size known and plausible, one buffer of
+// the total, decoded in parallel when `threads` allows; else, and on any parallel failure, the
+// serial reader into a buffer that doubles.
 inline auto decode_frames(std::span<std::byte const> input, read_options const& options)
     -> std::expected<flexarray<std::byte>, read_error> {
     auto const index = index_frames(input, options.max_size, options.threads != 1);

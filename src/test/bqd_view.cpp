@@ -126,7 +126,7 @@ static_assert(has_view<bq::bqd> && !has_view<bq::json>);
 
 BOOST_AUTO_TEST_SUITE(bqd_view)
 
-// Spec "Document View" 1: Keys and Payloads point into the input; nothing is copied.
+// Keys and Payloads point into the input; nothing is copied.
 BOOST_AUTO_TEST_CASE(a_counted_level_points_into_the_input) {
     auto const input = bqd("^<02>a~1<00>b`<02>22");
     auto const bytes = std::as_bytes(std::span(input));
@@ -145,7 +145,7 @@ BOOST_AUTO_TEST_CASE(a_counted_level_points_into_the_input) {
     BOOST_TEST(view->payload().empty());
 }
 
-// Spec "Document View" 3: an empty input gives the empty Document View and allocates nothing.
+// An empty input gives the empty Document View and allocates nothing.
 BOOST_AUTO_TEST_CASE(an_empty_input_is_the_empty_document_view) {
     tracking_resource upstream;
     auto const view = bq::bqd.view(std::span<std::byte const>(), {}, &upstream);
@@ -157,7 +157,7 @@ BOOST_AUTO_TEST_CASE(an_empty_input_is_the_empty_document_view) {
     BOOST_TEST(bq::bqd.view(std::string()).has_value());
 }
 
-// Spec "Examples": both forms build the `small` Document; end-marked levels copy no Keys either.
+// Both forms build the `small` Document; end-marked levels copy no Keys either.
 BOOST_AUTO_TEST_CASE(the_examples_build_the_small_document_without_copies) {
     auto const counted = "^\x05name~barraquito\0version~1.4.2\0server^\x02host~localhost\0"
                          "port~8080\0tag~fast\0tag~small"sv;
@@ -171,7 +171,7 @@ BOOST_AUTO_TEST_CASE(the_examples_build_the_small_document_without_copies) {
     }
 }
 
-// Spec "Document View" 2: levels of more than 16 Entries get an index at close, in both forms.
+// Levels of more than 16 Entries get an index at close, in both forms.
 BOOST_AUTO_TEST_CASE(large_levels_are_indexed_in_both_forms) {
     auto const marked = marked_level(40);
     auto const counted = "^\x28" + marked.substr(1, marked.size() - 2);
@@ -214,8 +214,8 @@ BOOST_AUTO_TEST_CASE(a_read_error_leaves_nothing_allocated) {
     }
 }
 
-// Spec "Document View" 3: the caller's resource sees every allocation, and the arena does not
-// take its initial size from the input.
+// The caller's resource sees every allocation, and the arena does not take its initial size from
+// the input.
 BOOST_AUTO_TEST_CASE(the_callers_resource_sees_every_allocation) {
     std::string const payload(1 << 20, 'x');
     auto const large =
@@ -234,7 +234,7 @@ BOOST_AUTO_TEST_CASE(the_callers_resource_sees_every_allocation) {
     BOOST_TEST(upstream.outstanding == 0u);
 }
 
-// Spec "Document View" 3: borrowed inputs keep the caller's bytes.
+// Borrowed inputs keep the caller's bytes.
 BOOST_AUTO_TEST_CASE(borrowed_inputs_point_into_the_callers_bytes) {
     std::string const text(marked_example);
     std::vector<char> const chars(text.begin(), text.end());
@@ -257,8 +257,8 @@ BOOST_AUTO_TEST_CASE(borrowed_inputs_point_into_the_callers_bytes) {
     check(std::string_view(text));
 }
 
-// Spec "Document View" 1: owned bytes move into the view before the parse, so Keys and Payloads
-// point into the view's own copy, even for a `std::string` in its short-string buffer.
+// Owned bytes move into the view before the parse, so Keys and Payloads point into the view's own
+// copy, even for a `std::string` in its short-string buffer.
 BOOST_AUTO_TEST_CASE(owned_inputs_move_into_the_view) {
     auto const check = [](auto&& input, bq::doc const& expected) {
         auto view = bq::bqd.view(std::move(input));
@@ -282,7 +282,7 @@ BOOST_AUTO_TEST_CASE(owned_inputs_move_into_the_view) {
     check(bq::mapped_file(directory.write("small.bqd", text)), small);
 }
 
-// Spec "Lifetime": moves keep every Key and Payload pointer; a moved-from view is empty.
+// Moves keep every Key and Payload pointer; a moved-from view is empty.
 BOOST_AUTO_TEST_CASE(moves_keep_keys_and_payloads_and_empty_the_source) {
     auto built = bq::bqd.view(std::string(marked_example));
     BOOST_TEST_REQUIRE(built.has_value());

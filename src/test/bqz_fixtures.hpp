@@ -170,9 +170,9 @@ inline bq::doc big_document() {
     return bq::make_tree<bq::doc>({{"text", std::string_view(text)}});
 }
 
-// Spec "Errors", `bad_block`: a compressed block that decodes to 1 MiB in a frame of 64 KiB
-// blocks, alone and after a frame of 4 MiB blocks that ends 1000 bytes before the end of a long
-// Payload. `offset` is its block header.
+// `bad_block`: a compressed block that decodes to 1 MiB in a frame of 64 KiB blocks, alone and
+// after a frame of 4 MiB blocks that ends 1000 bytes before the end of a long Payload. `offset` is
+// its block header.
 struct oversized_block_input {
     char const* name;
     std::string frame;

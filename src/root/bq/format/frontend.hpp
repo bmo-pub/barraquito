@@ -24,7 +24,7 @@ namespace bq::format {
 
 namespace detail {
 
-// A `char[N]` loses only a last '\0', so a string literal reads as written (ADR 0032).
+// A `char[N]` loses only a last '\0', so a string literal reads as written.
 template <std::size_t N>
 constexpr std::string_view array_text(char const (&input)[N]) noexcept {
     std::string_view text(input, N);
@@ -42,7 +42,6 @@ template <class I>
 concept contiguous_text =
     char_range<I> && std::ranges::contiguous_range<I> && std::ranges::sized_range<I>;
 
-// ADR 0050: an lvalue `std::istream` or `std::streambuf`, or a type derived from one.
 template <class I>
 concept istream_source =
     std::is_lvalue_reference_v<I> && !std::is_const_v<std::remove_reference_t<I>> &&
@@ -237,7 +236,7 @@ private:
         return written;
     }
 
-    // ADR 0049: an unformatted output function; the sentry alone may flush (`unitbuf`).
+    // An unformatted output function; the sentry alone may flush (`unitbuf`).
     template <class Profile, class Tree>
     static auto write_ostream(Tree const& tree, std::ostream& out, write_options const& options)
         -> std::expected<void, write_error> {
@@ -261,7 +260,7 @@ private:
         return error;
     }
 
-    // ADR 0050: the whole stream in the thread's buffer, given to the backend as a view.
+    // The whole stream in the thread's buffer, given to the backend as a view.
     template <class Profile, class Tree>
     static auto read_buffered(detail::stream_buffer const& buffer, read_options const& options,
                               Tree root) -> std::expected<Tree, read_error> {
@@ -284,7 +283,7 @@ private:
         }
     }
 
-    // ADR 0050: an unformatted input function.
+    // An unformatted input function.
     template <class Profile, class Tree>
     static auto read_istream(std::istream& input, read_options const& options, Tree root)
         -> std::expected<Tree, read_error> {

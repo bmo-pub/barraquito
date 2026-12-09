@@ -37,7 +37,8 @@ auto read_with(I&& input, Builder& builder, std::size_t max_depth)
     return std::move(*result);
 }
 
-// ADR 0037: measure (no output on failure), then write with the measured sizes.
+// BSON prefixes each document with its size: measure first (no output on failure), then write
+// with the measured sizes.
 template <template <class> class Writer, class Tree, class Sink>
 auto write_measured(Tree const& tree, Sink& sink) -> std::expected<void, write_error> {
     std::vector<std::uint32_t> sizes;

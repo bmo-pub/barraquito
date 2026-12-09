@@ -5,8 +5,7 @@
 
 namespace bq::format::detail {
 
-// ADR 0050: an exception from the `streambuf` sets `badbit` and is rethrown if `exceptions()` has
-// `badbit`.
+// An exception from the `streambuf` sets `badbit` and is rethrown if `exceptions()` has `badbit`.
 inline void set_badbit(std::istream& input) {
     if (input.exceptions() & std::ios_base::badbit) {
         try {

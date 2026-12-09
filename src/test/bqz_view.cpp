@@ -55,8 +55,8 @@ bq::executor& four_thread_pool() {
     return pool;
 }
 
-// Spec "Tests", parallel equals serial: threads 4 with a null Executor (own threads), a
-// `thread_pool(1)` and a `thread_pool(4)`.
+// Parallel equals serial: threads 4 with a null Executor (own threads), a `thread_pool(1)` and a
+// `thread_pool(4)`.
 struct parallel_load {
     char const* name;
     bq::executor* (*executor)();
@@ -177,7 +177,7 @@ void check_splits_view_as_bqd(std::string_view raw, read_options const& options 
 
 BOOST_AUTO_TEST_SUITE(bqz_view)
 
-// Spec "Tests", round trips: the view of a written frame equals `bq::bqd.view` of the raw bytes.
+// Round trips: the view of a written frame equals `bq::bqd.view` of the raw bytes.
 BOOST_AUTO_TEST_CASE(written_documents_view_as_their_raw_bytes) {
     for (auto const& shape : bq::test::bqd_shapes::all<bq::doc>()) {
         if (shape.name.contains("16MiB") || shape.name.contains("64MiB") ||
@@ -200,8 +200,8 @@ BOOST_AUTO_TEST_CASE(written_documents_view_as_their_raw_bytes) {
     }
 }
 
-// Spec "Tests", CLI fixtures: frames with and without content sizes, checksums, linked blocks,
-// joined and skippable frames.
+// CLI fixtures: frames with and without content sizes, checksums, linked blocks, joined and
+// skippable frames.
 BOOST_AUTO_TEST_CASE(frames_of_the_lz4_cli_view) {
     auto const small = small_document();
     for (auto const fixture :
@@ -230,7 +230,7 @@ BOOST_AUTO_TEST_CASE(an_empty_raw_stream_is_an_empty_view) {
     }
 }
 
-// Spec "Tests", block crossings: every bqd part across block boundaries views as plain bqd.
+// Block crossings: every bqd part across block boundaries views as plain bqd.
 BOOST_AUTO_TEST_CASE(every_part_views_across_block_boundaries) {
     check_splits_view_as_bqd(sample);
     check_splits_view_as_bqd(raw_of(small_document()));
@@ -246,7 +246,7 @@ BOOST_AUTO_TEST_CASE(every_part_views_across_block_boundaries) {
     check_views_as_bqd(input, big);
 }
 
-// Spec "Tests", differential errors: bqd's error inputs in a frame fail as `bq::bqd.view` does.
+// Differential errors: bqd's error inputs in a frame fail as `bq::bqd.view` does.
 BOOST_AUTO_TEST_CASE(bqd_errors_in_a_frame_fail_as_plain_bqd) {
     for (auto const hex : bqd_error_inputs) {
         BOOST_TEST_CONTEXT("input " << hex) {
@@ -264,8 +264,8 @@ BOOST_AUTO_TEST_CASE(bqd_errors_in_a_frame_fail_as_plain_bqd) {
     check_views_as_bqd(frame + frame, raw_of(small_document()) + raw_of(small_document()));
 }
 
-// Spec "View": the same inputs as `bq::bqd.view`. Owned inputs are released when the call
-// returns; the view holds its own raw bytes.
+// The same inputs as `bq::bqd.view`. Owned inputs are released when the call returns; the view
+// holds its own raw bytes.
 BOOST_AUTO_TEST_CASE(owned_and_borrowed_inputs_view) {
     auto const small = small_document();
     auto const frame = bqz_of(small);
@@ -303,7 +303,7 @@ BOOST_AUTO_TEST_CASE(owned_and_borrowed_inputs_view) {
     BOOST_TEST(file.empty());
 }
 
-// Spec "Errors": the frame errors of `read`, also where a block decodes past the content size.
+// The frame errors of `read`, also where a block decodes past the content size.
 BOOST_AUTO_TEST_CASE(frame_errors_have_their_codes_and_compressed_offsets) {
     auto const raw = bytes("7e 61");
     auto const frame = stored_frame(raw, {64 * KiB}); // block header at 15, end mark at 21
@@ -348,8 +348,8 @@ BOOST_AUTO_TEST_CASE(frame_errors_have_their_codes_and_compressed_offsets) {
                   21, {.max_size = 0});
 }
 
-// Spec "Errors": a block that decodes past its frame's block maximum is a bad block, serial
-// and parallel, whatever the block maximum of the other frames.
+// A block that decodes past its frame's block maximum is a bad block, serial and parallel, whatever
+// the block maximum of the other frames.
 BOOST_AUTO_TEST_CASE(a_block_past_its_frames_block_maximum_is_a_bad_block) {
     for (auto const& input : oversized_block_inputs()) {
         BOOST_TEST_CONTEXT(input.name) {
@@ -366,7 +366,7 @@ BOOST_AUTO_TEST_CASE(the_content_checksum_is_checked_before_the_view_is_built) {
     check_failure(checked, errc::checksum_mismatch, checked.size() - 4);
 }
 
-// Spec "Limits", `max_size`: the pre-check, then the decoded bytes.
+// `max_size`: the pre-check, then the decoded bytes.
 BOOST_AUTO_TEST_CASE(max_size_bounds_the_raw_bytes) {
     auto const raw = bytes("7e 61 62 63 64 65 66"); // 7 bytes
     check_failure(stored_frame(raw, {64 * KiB}), errc::size_limit, 0, {.max_size = 6});
@@ -387,7 +387,7 @@ BOOST_AUTO_TEST_CASE(max_size_bounds_the_raw_bytes) {
     check_failure(frame_builder().stored(raw).build(std::uint64_t{1} << 40), errc::size_limit, 0);
 }
 
-// Spec "View", fallback: a failure in the parallel decode gives the serial decode's error.
+// Fallback: a failure in the parallel decode gives the serial decode's error.
 BOOST_AUTO_TEST_CASE(errors_in_parallel_blocks_fail_as_in_the_serial_decode) {
     auto const raw = raw_of(five_block_document());
     for (bool const content_checksum : {false, true}) {
@@ -439,8 +439,8 @@ BOOST_AUTO_TEST_CASE(errors_in_parallel_blocks_fail_as_in_the_serial_decode) {
     }
 }
 
-// Spec "View", fallback: a non-last block shorter than the block maximum puts the raw positions
-// out of place; the serial decode views the valid frame.
+// Fallback: a non-last block shorter than the block maximum puts the raw positions out of place;
+// the serial decode views the valid frame.
 BOOST_AUTO_TEST_CASE(a_short_non_last_block_views_through_the_serial_fallback) {
     auto const raw = raw_of(five_block_document());
     BOOST_TEST_REQUIRE(raw.size() > 3 * 64 * KiB);
@@ -471,8 +471,8 @@ BOOST_AUTO_TEST_CASE(a_short_non_last_block_views_through_the_serial_fallback) {
     BOOST_TEST(std::ranges::equal(result->bytes(), std::as_bytes(std::span(raw))));
 }
 
-// Spec "Threads": `min(threads', blocks)` threads, the caller included; serial without an
-// Executor read for one thread, one block, linked blocks or a missing content size.
+// At most one thread per block, the caller included; serial without an Executor read for one
+// thread, one block, linked blocks or a missing content size.
 BOOST_AUTO_TEST_CASE(the_thread_count_follows_threads_and_blocks) {
     auto const raw = raw_of(five_block_document());
     auto const blocks = (raw.size() + 64 * KiB - 1) / (64 * KiB);
@@ -498,8 +498,8 @@ BOOST_AUTO_TEST_CASE(the_thread_count_follows_threads_and_blocks) {
     BOOST_TEST(helpers_for(stored_frame(raw, {64 * KiB}, {.linked = true}), 4) == 0);
 }
 
-// Spec "Internal protocol": a nested bqz `view` inside a job on a one-thread pool does not
-// deadlock; the caller decodes the blocks its helper never takes.
+// A nested bqz `view` inside a job on a one-thread pool does not deadlock; the caller decodes the
+// blocks its helper never takes.
 BOOST_AUTO_TEST_CASE(a_view_nested_in_a_job_on_a_one_thread_pool_finishes) {
     auto const raw = raw_of(five_block_document());
     auto const frame = bqz_of(five_block_document(), {.block_size = 64 * KiB});

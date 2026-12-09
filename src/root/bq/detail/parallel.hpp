@@ -20,8 +20,6 @@
 
 namespace bq::detail {
 
-// Spec "Threads", `threads'`: `threads`, or `max_concurrency()` when it is 0 (the hardware count,
-// at least 1, without an Executor).
 inline std::size_t thread_limit(std::size_t threads, executor const* executor) {
     if (threads != 0) {
         return threads;
@@ -38,8 +36,7 @@ struct thread_plan {
     std::shared_ptr<bq::executor> executor;
 };
 
-// Spec "Threads": `min(threads', most)` threads, with `current_executor()` read once. One thread,
-// with no Executor read, for `threads = 1` or `most < 2`.
+// At most `most` threads. A single-thread call does not read `current_executor()`.
 inline thread_plan plan_threads(std::size_t threads, std::uint64_t most) {
     if (threads == 1 || most < 2) {
         return {};
@@ -60,8 +57,8 @@ inline void cpu_pause() noexcept {
 #endif
 }
 
-// Spec "Threads in read": spins with a pause for about `spin` (the probe's 1-3 ms), then blocks
-// with `atomic::wait`, until `word` no longer holds `old`. Returns the new value.
+// Spins for about `spin`, then blocks with `atomic::wait`, until `word` no longer holds `old`.
+// Returns the new value.
 template <class T>
 T wait_while_equal(std::atomic<T> const& word, T old,
                    std::chrono::microseconds spin = std::chrono::microseconds(2000)) noexcept {
@@ -83,8 +80,8 @@ T wait_while_equal(std::atomic<T> const& word, T old,
     }
 }
 
-// Spec "Internal protocol": the helper threads of one parallel call. The caller works the same
-// queue as the jobs, so a call finishes even when no job ever runs.
+// The helper threads of one parallel call. The caller works the same queue as the jobs, so a call
+// finishes even when no job ever runs.
 class parallel_call {
 public:
     // helpers = threads - 1, already capped by the caller. executor may be null.

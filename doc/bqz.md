@@ -3,7 +3,7 @@
 `#include <bq/format/bqz.hpp>`
 
 bqz (compressed bqd) is a Format for Documents that stores plain [bqd](bqd.md) in a standard
-[LZ4 Frame](https://github.com/lz4/lz4/blob/dev/doc/lz4_Frame_format.md) (ADR 0064). The LZ4
+[LZ4 Frame](https://github.com/lz4/lz4/blob/dev/doc/lz4_Frame_format.md) (ADR 0025). The LZ4
 command line tool can open it: `lz4 -d data.bqz` gives a valid bqd file, and bqz reads what
 `lz4 data.bqd` writes.
 
@@ -40,7 +40,7 @@ bq::doc const loaded = bq::mux.read(std::filesystem::path("data.bqz"));
   bytes.reserve(expected_size); // for example the size of the last save
   bq::bqz.write(tree, std::ranges::subrange(std::back_inserter(bytes), std::unreachable_sentinel));
   ```
-- File extension `bqz` (matched without case). Detection is by extension only (ADR 0053).
+- File extension `bqz` (matched without case). Detection is by extension only (ADR 0026).
   `bq::bqd.read` does not detect LZ4 input.
 - Build flag `BQ_FORMAT_BQZ`, on when lz4 is found (see [Build](#build)).
 - One Profile, `native`, as for bqd.
@@ -75,7 +75,7 @@ One LZ4 Frame. All numbers are little-endian.
 
 ### What the reader accepts
 
-Any standard LZ4 Frame that the `lz4` CLI writes (ADR 0067):
+Any standard LZ4 Frame that the `lz4` CLI writes (ADR 0025):
 
 - content size present or missing;
 - independent or linked blocks;

@@ -14,7 +14,7 @@
 
 namespace bq::format::bson::detail {
 
-// ADR 0012, 0018: one traversal; `Output` is an `element_sink` of either pass.
+// One traversal; `Output` is an `element_sink` of either pass.
 template <class Output>
 class native_writer {
 public:

@@ -15,7 +15,7 @@
 
 namespace bq::format::bqz::detail {
 
-// Spec "Serial frame reader": yields the raw blocks of all data frames in order.
+// Yields the raw blocks of all data frames in order.
 class frame_reader {
 public:
     static constexpr std::size_t history_size = 64 * 1024;

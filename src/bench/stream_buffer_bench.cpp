@@ -17,7 +17,7 @@
 #include <unistd.h>
 #endif
 
-// ADR 0050: `std::filebuf::sgetn` into the thread's stream buffer against a direct
+// `std::filebuf::sgetn` into the thread's stream buffer against a direct
 // `read`/`ReadFile` into the same buffer. Keep `sgetn` if it costs less than 10%.
 namespace {
 

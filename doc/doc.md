@@ -118,7 +118,7 @@ doc.put(bq::single(bq::annotation::escaped(untrusted_key)), bq::annotation::esca
 ### Terminology
 
 The serialized form that a Document is read from or written to is called *input* or *text*,
-never "document" (ADR 0009).
+never "document" (ADR 0007).
 
 ## Associative Tree
 

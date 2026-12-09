@@ -80,7 +80,7 @@ std::map<std::string, std::string, std::less<>> const skipped_cases = {
     {"Y79Y/010", "rapidyaml reads `-\\t-1` as the plain scalar `-\\t-1`, not a sequence"},
     {"A2M4", "rapidyaml reads the value `-\\tb ...` as a plain scalar, not a sequence"},
     {"K54U", "rapidyaml reads `---\\tscalar` as the plain scalar `---\\tscalar`"},
-    {"565N", "mapping: the YAML Native Profile reads `!!binary` as bytes (ADR 0016); in.json "
+    {"565N", "mapping: the YAML Native Profile reads `!!binary` as bytes; in.json "
              "has the base64 text"},
 };
 

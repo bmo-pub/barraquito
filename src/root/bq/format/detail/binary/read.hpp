@@ -54,7 +54,7 @@ auto read_source(Source& source, Reader& reader, std::size_t max_depth) {
     return std::expected<Tree, failure>(std::move(reader).result());
 }
 
-// ADR 0019: bounded arrays are read whole.
+// Bounded arrays are read whole.
 template <class Tree, template <class, class> class Parser, class Reader,
           bq::detail::byte_element_range I>
 auto parse_input(I&& input, Reader& reader, std::size_t max_depth) {

@@ -4,7 +4,7 @@
 
 A parallel library call (for example [`bq::bqz`](bqz.md#threads) `read`, `view` and `write` with
 `threads` above 1) gets its helper threads from an Executor. The library keeps no thread pool of
-its own (ADR 0068). With no Executor installed, the call starts its own threads and joins them
+its own (ADR 0027). With no Executor installed, the call starts its own threads and joins them
 before it returns.
 
 ```cpp

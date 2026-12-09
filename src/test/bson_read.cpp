@@ -46,18 +46,18 @@ void check_failures(std::initializer_list<malformed> cases) {
 
 BOOST_AUTO_TEST_SUITE(bson_read)
 
-// Spec "Wire format": element = type, key cstring, value; string = int32 size, bytes, 0x00.
+// Element = type, key cstring, value; string = int32 size, bytes, 0x00.
 BOOST_AUTO_TEST_CASE_TEMPLATE(a_string_element_is_a_member, Tree, documents) {
     BOOST_TEST(reads_as(bytes("0e 00 00 00 02 61 00 02 00 00 00 62 00 00"),
                         bq::make_tree<Tree>({{"a", "b"}})));
 }
 
-// Spec "Wire format": the empty document is 5 bytes.
+// The empty document is 5 bytes.
 BOOST_AUTO_TEST_CASE_TEMPLATE(the_empty_document_is_the_empty_tree, Tree, documents) {
     BOOST_TEST(reads_as(bytes("05 00 00 00 00"), Tree()));
 }
 
-// Spec "Wire format": embedded documents (0x03) and arrays (0x04).
+// Embedded documents (0x03) and arrays (0x04).
 BOOST_AUTO_TEST_CASE_TEMPLATE(documents_are_mappings_and_arrays_are_sequences, Tree, documents) {
     auto const data = bytes("30 00 00 00"
                             " 03 64 00 0e 00 00 00 02 78 00 02 00 00 00 79 00 00"
@@ -69,7 +69,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(documents_are_mappings_and_arrays_are_sequences, T
                                    {"l", {{bq::append(""sv), "1"}, {bq::append(""sv), "2"}}}})));
 }
 
-// Spec "Reading": array element keys are ignored; any key is accepted.
+// Array element keys are ignored; any key is accepted.
 BOOST_AUTO_TEST_CASE_TEMPLATE(array_keys_are_dropped, Tree, documents) {
     auto const data = document("04 6c 00 17 00 00 00 02 35 00 02 00 00 00 31 00"
                                " 02 78 00 02 00 00 00 32 00 00");
@@ -77,7 +77,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(array_keys_are_dropped, Tree, documents) {
         data, bq::make_tree<Tree>({{"l", {{bq::append(""sv), "1"}, {bq::append(""sv), "2"}}}})));
 }
 
-// Spec "Reading": repeated keys read as Entries in input order.
+// Repeated keys read as Entries in input order.
 BOOST_AUTO_TEST_CASE_TEMPLATE(repeated_keys_read_in_order, Tree, documents) {
     auto const data = document("02 61 00 02 00 00 00 31 00 02 62 00 02 00 00 00 32 00"
                                " 02 61 00 02 00 00 00 33 00");
@@ -86,13 +86,12 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(repeated_keys_read_in_order, Tree, documents) {
                   {{bq::append("a"sv), "1"}, {bq::append("b"sv), "2"}, {bq::append("a"sv), "3"}})));
 }
 
-// Spec "Reading": `0x00` is valid inside strings.
+// `0x00` is valid inside strings.
 BOOST_AUTO_TEST_CASE_TEMPLATE(a_zero_byte_inside_a_string_reads, Tree, documents) {
     BOOST_TEST(reads_as(document("02 61 00 04 00 00 00 78 00 79 00"),
                         bq::make_tree<Tree>({{"a", "x\0y"sv}})));
 }
 
-// Spec "Native Profile": the Markers fit (ADR 0012).
 BOOST_AUTO_TEST_CASE_TEMPLATE(markers_fit_on_read, Tree, documents) {
     BOOST_TEST(
         reads_as(document("02 24 00 02 00 00 00 70 00"), bq::make_tree<Tree>({{bq::self, "p"}})));
@@ -103,7 +102,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(markers_fit_on_read, Tree, documents) {
         reads_as(document("02 24 24 78 00 02 00 00 00 79 00"), bq::make_tree<Tree>({{"$x", "y"}})));
 }
 
-// Spec "Wire format": every element type reads, also those that fold (work item 03).
+// Every element type reads, also those that fold.
 BOOST_AUTO_TEST_CASE(every_element_type_reads) {
     auto const data = document("01 64 00 00 00 00 00 00 00 f0 3f"              // double
                                " 02 73 00 02 00 00 00 61 00"                   // string
@@ -132,7 +131,7 @@ BOOST_AUTO_TEST_CASE(every_element_type_reads) {
     BOOST_TEST(result->children().size() == 22u);
 }
 
-// Spec "Native Profile: Folding": every scalar reads as its Interop Payload text.
+// Every scalar reads as its Interop Payload text.
 BOOST_AUTO_TEST_CASE_TEMPLATE(scalars_fold_to_their_interop_text, Tree, documents) {
     auto const data = document("01 64 00 9a 99 99 99 99 99 b9 3f"              // double 0.1
                                " 01 69 00 00 00 00 00 00 00 f0 7f"             // inf
@@ -163,7 +162,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(scalars_fold_to_their_interop_text, Tree, document
                               })));
 }
 
-// Spec "Native Profile: Empty": the types without a Native value read as empty Entries.
+// The types without a Native value read as empty Entries.
 BOOST_AUTO_TEST_CASE_TEMPLATE(valueless_types_read_as_empty_entries, Tree, documents) {
     auto const data =
         document("06 75 00 0a 6e 00 ff 6d 00 7f 58 00"
@@ -175,7 +174,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(valueless_types_read_as_empty_entries, Tree, docum
         bq::make_tree<Tree>({{"u"}, {"n"}, {"m"}, {"X"}, {"p"}, {"w"}, {"s"}, {"o"}, {"l"}})));
 }
 
-// Spec "Native Profile: Structural types": timestamp and regex read as plain mappings.
+// Timestamp and regex read as plain mappings.
 BOOST_AUTO_TEST_CASE_TEMPLATE(timestamp_and_regex_read_as_mappings, Tree, documents) {
     auto const data = document("11 54 00 01 00 00 00 02 00 00 00" // increment 1, time 2
                                " 0b 72 00 61 2b 00 78 69 00");    // /a+/xi
@@ -193,7 +192,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(timestamp_and_regex_read_as_mappings, Tree, docume
                bq::test::bson::hex(std::as_bytes(std::span(written))));
 }
 
-// Spec "Reading: limits": a timestamp or regex counts itself and its two children.
+// A timestamp or regex counts itself and its two children.
 BOOST_AUTO_TEST_CASE_TEMPLATE(timestamp_and_regex_count_three_entries, Tree, documents) {
     auto const timestamp = document("11 54 00 01 00 00 00 02 00 00 00");
     BOOST_TEST(bq::test::bson::read<Tree>(timestamp, {.max_entries = 4}).has_value());
@@ -203,7 +202,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(timestamp_and_regex_count_three_entries, Tree, doc
     BOOST_TEST(fails_at<Tree>(regex, errc::entry_limit, 4, {.max_entries = 3}));
 }
 
-// Spec "Native Profile: Binary": any subtype is a binary Payload; the subtype is dropped.
+// Any subtype is a binary Payload; the subtype is dropped.
 BOOST_AUTO_TEST_CASE_TEMPLATE(binary_subtypes_are_dropped, Tree, documents) {
     auto const data = document("05 30 00 01 00 00 00 00 ff"
                                " 05 34 00 02 00 00 00 04 01 02"
@@ -215,13 +214,11 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(binary_subtypes_are_dropped, Tree, documents) {
                   {{"0", "\xFF"}, {"4", "\x01\x02"}, {"8", "\x00"sv}, {"2", "\x7F"}, {"e"}})));
 }
 
-// Spec "Native Profile": a binary `$` is a binary Payload (ADR 0012).
 BOOST_AUTO_TEST_CASE_TEMPLATE(a_binary_dollar_is_the_payload, Tree, documents) {
     BOOST_TEST(reads_as(document("05 24 00 01 00 00 00 00 ff"),
                         bq::make_tree<Tree>({{bq::self, "\xFF"}})));
 }
 
-// Spec "Native Profile: Keys": a `$b64:` key is a binary Key.
 BOOST_AUTO_TEST_CASE_TEMPLATE(a_b64_key_is_a_binary_key, Tree, documents) {
     BOOST_TEST(reads_as(document("02 24 62 36 34 3a 2f 77 00 02 00 00 00 76 00"),
                         bq::make_tree<Tree>({{"\xFF", "v"}})));
@@ -229,7 +226,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(a_b64_key_is_a_binary_key, Tree, documents) {
                         bq::make_tree<Tree>({{"a\0b"sv, "v"}})));
 }
 
-// Spec "Native Profile: Markers": the JSON spelling {"$b64": "..."} fits as a binary Payload.
+// The JSON spelling {"$b64": "..."} fits as a binary Payload.
 BOOST_AUTO_TEST_CASE_TEMPLATE(b64_text_fits_as_a_binary_payload, Tree, documents) {
     BOOST_TEST(reads_as(document("03 61 00 12 00 00 00 02 24 62 36 34 00 03 00 00 00 2f 77 00 00"),
                         bq::make_tree<Tree>({{"a", "\xFF"}})));
@@ -237,7 +234,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(b64_text_fits_as_a_binary_payload, Tree, documents
                         bq::make_tree<Tree>({{bq::self, "\xFF"}})));
 }
 
-// Spec "Reading: well-formedness": each `syntax` rule, at the offset of the offending part.
+// Each `syntax` rule, at the offset of the offending part.
 BOOST_AUTO_TEST_CASE(each_syntax_rule_fails_at_its_offset) {
     check_failures({
         {"document size below 5", bytes("04 00 00 00 00"), errc::syntax, 0},
@@ -277,7 +274,7 @@ BOOST_AUTO_TEST_CASE(each_syntax_rule_fails_at_its_offset) {
     });
 }
 
-// Spec "Reading: well-formedness": ill-formed UTF-8 is `syntax`, at the first bad byte.
+// Ill-formed UTF-8 is `syntax`, at the first bad byte.
 BOOST_AUTO_TEST_CASE(ill_formed_utf8_is_syntax) {
     check_failures({
         {"string", document("02 61 00 03 00 00 00 78 ff 00"), errc::syntax, 12},
@@ -298,12 +295,12 @@ BOOST_AUTO_TEST_CASE(ill_formed_utf8_is_syntax) {
     });
 }
 
-// Spec "Wire format": bytes after the root document are `trailing_data`.
+// Bytes after the root document are `trailing_data`.
 BOOST_AUTO_TEST_CASE(bytes_after_the_root_are_trailing_data) {
     BOOST_TEST(fails_at<bq::doc>(bytes("05 00 00 00 00 00"), errc::trailing_data, 5));
 }
 
-// Spec "Reading": the input ends before a declared size.
+// The input ends before a declared size.
 BOOST_AUTO_TEST_CASE(truncated_input_is_unexpected_end) {
     check_failures({
         {"inside the root size", bytes("05 00"), errc::unexpected_end, 2},
@@ -314,7 +311,7 @@ BOOST_AUTO_TEST_CASE(truncated_input_is_unexpected_end) {
     });
 }
 
-// Spec "Reading": for sized input, a size beyond the remaining input fails at once.
+// For sized input, a size beyond the remaining input fails at once.
 BOOST_AUTO_TEST_CASE(a_huge_root_size_on_sized_input_fails_at_once) {
     auto const data = bytes("ff ff ff 7f 0a 61 00 00 00 00");
     auto const result = bq::bson.read(data);
@@ -322,7 +319,7 @@ BOOST_AUTO_TEST_CASE(a_huge_root_size_on_sized_input_fails_at_once) {
     BOOST_TEST((result.error() == bq::format::bson::read_error{errc::unexpected_end, 10}));
 }
 
-// Spec "Reading: limits": `max_depth` + 1 nested documents and arrays fail; the root is one.
+// `max_depth` + 1 nested documents and arrays fail; the root is one.
 BOOST_AUTO_TEST_CASE_TEMPLATE(the_depth_limit_counts_nested_documents, Tree, documents) {
     auto const nested = document("03 64 00 0d 00 00 00 04 6c 00 05 00 00 00 00 00");
     BOOST_TEST(bq::test::bson::read<Tree>(nested, {.max_depth = 3}).has_value());
@@ -330,7 +327,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(the_depth_limit_counts_nested_documents, Tree, doc
     BOOST_TEST(fails_at<Tree>(nested, errc::depth_limit, 7, {.max_depth = 1}));
 }
 
-// Spec "Reading: limits": each Entry counts one; the root counts too (UBJSON convention).
+// Each Entry counts one; the root counts too (UBJSON convention).
 BOOST_AUTO_TEST_CASE_TEMPLATE(the_entry_limit_counts_each_entry, Tree, documents) {
     auto const data = document("02 61 00 02 00 00 00 31 00 02 62 00 02 00 00 00 32 00");
     BOOST_TEST(bq::test::bson::read<Tree>(data, {.max_entries = 3}).has_value());
@@ -340,7 +337,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(the_entry_limit_counts_each_entry, Tree, documents
     BOOST_TEST(fails_at<Tree>(nested, errc::entry_limit, 14, {.max_entries = 3}));
 }
 
-// Spec "Public API": reader input is any `byte_element_range`.
+// Reader input is any `byte_element_range`.
 BOOST_AUTO_TEST_CASE(input_is_any_range_of_byte_elements) {
     auto const expected = bq::make_doc({{"a", "b"}});
     auto const data = bytes("0e 00 00 00 02 61 00 02 00 00 00 62 00 00");
@@ -352,7 +349,6 @@ BOOST_AUTO_TEST_CASE(input_is_any_range_of_byte_elements) {
     BOOST_TEST((bq::bson.read(bq::test::input_only(std::string_view(data))) == expected));
 }
 
-// Spec "Public API": allocator overloads.
 BOOST_AUTO_TEST_CASE(the_allocator_constructs_the_root_and_reaches_every_entry) {
     std::string const key = "a key too long for the small string buffer";
     std::string const payload = "a payload too long for the inline buffer";
@@ -380,7 +376,7 @@ BOOST_AUTO_TEST_CASE(the_allocator_constructs_the_root_and_reaches_every_entry) 
                     })));
 }
 
-// Spec "Public API": only allocator exceptions propagate.
+// Only allocator exceptions propagate.
 BOOST_AUTO_TEST_CASE(allocator_exceptions_pass_through) {
     std::string const payload(40, 'p');
     auto const data = document("02 61 00 29 00 00 00 " +

@@ -37,7 +37,7 @@ inline position current_position(XML_Parser parser) noexcept {
             static_cast<std::size_t>(XML_GetCurrentColumnNumber64(parser)) + 1};
 }
 
-// Handlers return false to stop the parser; `failure()` then names the code (ADR 0035).
+// Handlers return false to stop the parser; `failure()` then names the code.
 // A handler takes either the decoded text (`character_data`) or the raw markup that no other
 // callback takes (`default_text`, Expat's default handler, which does not expand references).
 template <class H>

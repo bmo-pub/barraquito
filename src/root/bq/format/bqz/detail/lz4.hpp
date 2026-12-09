@@ -4,7 +4,7 @@
 #include <cstdint>
 #include <span>
 
-// ADR 0066: the lz4 and xxHash functions bqz needs. Only lz4.cpp includes lz4 (a private copy with
+// The lz4 and xxHash functions bqz needs. Only lz4.cpp includes lz4 (a private copy with
 // internal linkage), so no header leaks lz4.h or xxhash.h.
 namespace bq::format::bqz::detail {
 

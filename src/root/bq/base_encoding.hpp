@@ -114,7 +114,8 @@ inline constexpr base_alphabet base16{"0123456789ABCDEF", std::nullopt, "aAbBcCd
 
 namespace detail {
 
-// MSVC calls member functions of a class-type template argument at run time (JSON ticket 12).
+// MSVC calls member functions of a class-type template argument at run time; these variables force
+// constant evaluation.
 template <base_alphabet A>
 inline constexpr int base_group_characters = A.group_characters();
 

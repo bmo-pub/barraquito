@@ -34,7 +34,7 @@ private:
     }
 };
 
-// Spec section 4: a reader may keep working memory on the heap if it frees it before it returns.
+// A reader may keep working memory on the heap if it frees it before it returns.
 enum class transient_heap { forbidden, allowed };
 
 class arena {

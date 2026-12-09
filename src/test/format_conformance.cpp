@@ -74,7 +74,7 @@ struct reader_limits {
     std::size_t max_entries;
 };
 
-// ADR 0052: default reader limits by Format tier.
+// Default reader limits by Format tier.
 inline constexpr reader_limits bqd_data{.max_depth = 64, .max_entries = 4194304};
 inline constexpr reader_limits configuration{.max_depth = 32, .max_entries = 16384};
 inline constexpr reader_limits text_data{.max_depth = 64, .max_entries = 1048576};

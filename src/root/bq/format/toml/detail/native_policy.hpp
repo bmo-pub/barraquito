@@ -15,7 +15,7 @@
 
 namespace bq::format::toml::detail {
 
-// ADR 0012: Markers are fitted after the parse, children before parents.
+// Markers are fitted after the parse, children before parents.
 template <format::detail::document Tree>
 class native_policy {
 public:
@@ -83,7 +83,7 @@ private:
                                     : found->second.value;
     }
 
-    // Spec: every scalar's Payload is its exact token, so a token fits like a string.
+    // Every scalar's Payload is its exact token, so a token fits like a string.
     value_kind value_of(Tree& node, node_states<Tree> const& states) const {
         auto const* state = states.find(node);
         if (!state) {

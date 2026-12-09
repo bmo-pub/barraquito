@@ -29,7 +29,6 @@ struct output_element<O> {
     using type = std::iter_value_t<O>;
 };
 
-// ADR 0019: the output's value type when it is a byte element, else std::byte.
 template <class O>
 using output_element_t = typename output_element<O>::type;
 

@@ -32,7 +32,7 @@ enum class lead : std::uint8_t {
     close,
 };
 
-// Spec "Lead bytes": the part each byte starts, and the width of the number after it.
+// The part each byte starts, and the width of the number after it (`doc/bqd.md`, "Lead bytes").
 struct lead_table {
     std::array<lead, 256> kind{};
     std::array<std::uint8_t, 256> width{};
@@ -76,7 +76,7 @@ constexpr bool is_class(std::uint8_t byte) noexcept {
     return leads.kind[byte] == lead::run_key;
 }
 
-// The order of the parts in an Entry (spec "Implicit empty Key").
+// The order of the parts in an Entry (`doc/bqd.md`, "Implicit empty Key").
 enum class step : std::uint8_t { key, payload, size, container };
 
 constexpr step step_of(lead part) noexcept {
@@ -94,7 +94,7 @@ constexpr step step_of(lead part) noexcept {
     }
 }
 
-// Spec "Reader checks and limits": every number goes through this one byte-swap helper.
+// Every number goes through this one byte-swap helper.
 template <class Unsigned>
 Unsigned load_little(std::uint8_t const* at) noexcept {
     Unsigned value;
@@ -105,9 +105,8 @@ Unsigned load_little(std::uint8_t const* at) noexcept {
     return value;
 }
 
-// Spec "Parser input policy": the parser reads the window `[at, end)`. `refill` makes `need`
-// bytes from `at` on contiguous; when the input ends first it returns false with every byte left
-// in the window.
+// The parser reads the window `[at, end)`. `refill` makes `need` bytes from `at` on contiguous;
+// when the input ends first it returns false with every byte left in the window.
 template <class Input>
 concept parser_input = requires(Input& input, std::uint8_t const*& at, std::uint8_t const*& end,
                                 std::uint8_t const* position, std::size_t need) {

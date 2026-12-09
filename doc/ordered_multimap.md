@@ -231,7 +231,7 @@ behaviour, as for standard containers.
 ## Destructor skip in a monotonic arena
 
 In a `std::pmr::monotonic_buffer_resource`, the destructor does not destroy the elements, because
-the arena ignores every `deallocate` call (ADR 0061). The container's own order array still
+the arena ignores every `deallocate` call (ADR 0003). The container's own order array still
 deallocates normally. The destructor skips the walk when both checks pass:
 
 1. **Static check**: `bq::pmr::releasable<Key>` is true, the Mapped type is releasable, the order

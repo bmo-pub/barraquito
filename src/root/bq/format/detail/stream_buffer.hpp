@@ -8,7 +8,7 @@
 
 namespace bq::format::detail {
 
-// ADR 0050: a buffer above this capacity is not kept; also the read-or-map threshold.
+// A buffer above this capacity is not kept; also the read-or-map threshold.
 inline constexpr std::size_t large_input_bytes = std::size_t(1) << 20;
 
 inline constexpr std::size_t stream_piece_bytes = std::size_t(64) << 10;
@@ -27,8 +27,8 @@ public:
     void reserve(std::size_t capacity);
     void clear() noexcept { size_ = 0; }
 
-    // ADR 0050: reads with `sgetn` in pieces to the end; `size()` is what was read so far,
-    // also when the `streambuf` throws.
+    // Reads with `sgetn` in pieces to the end; `size()` is what was read so far, also when the
+    // `streambuf` throws.
     void read_to_end(std::streambuf& in);
 
 private:
@@ -37,8 +37,8 @@ private:
     std::size_t capacity_ = 0;
 };
 
-// ADR 0050: takes the thread's buffer out of its slot and puts it back at the end; a nested
-// lease finds the slot empty and gets a new buffer.
+// Takes the thread's buffer out of its slot and puts it back at the end; a nested lease finds the
+// slot empty and gets a new buffer.
 class stream_buffer_lease {
 public:
     stream_buffer_lease() noexcept;

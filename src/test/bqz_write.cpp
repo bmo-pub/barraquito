@@ -160,8 +160,7 @@ bq::executor& four_thread_pool() {
     return pool;
 }
 
-// Spec "Tests", parallel write: a null Executor (own threads), a `thread_pool(1)` and a
-// `thread_pool(4)`.
+// Parallel write: a null Executor (own threads), a `thread_pool(1)` and a `thread_pool(4)`.
 struct parallel_store {
     char const* name;
     bq::executor* (*executor)();
@@ -432,7 +431,7 @@ BOOST_AUTO_TEST_CASE(stream_and_range_writes_give_the_same_bytes) {
     BOOST_TEST((std::string_view(out.data(), out.size()) == frame));
 }
 
-// Spec "Tests": parallel write is byte-identical to serial for threads 2, 4 and 8.
+// Parallel write is byte-identical to serial for threads 2, 4 and 8.
 BOOST_AUTO_TEST_CASE(parallel_writes_give_the_bytes_of_the_serial_write) {
     auto shapes = bq::test::bqd_shapes::all<bq::doc>();
     std::erase_if(shapes, [](auto const& shape) {
@@ -495,8 +494,8 @@ BOOST_AUTO_TEST_CASE(a_full_output_fails_in_parallel_at_the_offset_of_the_serial
     }
 }
 
-// Spec "Threads": `min(threads', blocks)` threads, the caller included, with the blocks from
-// the content size; serial without an Executor read for one thread or one block.
+// At most one thread per block, the caller included, with the blocks from the content size; serial
+// without an Executor read for one thread or one block.
 BOOST_AUTO_TEST_CASE(the_thread_count_follows_threads_and_blocks) {
     auto const tree = five_block_document();
     auto const serial = written(tree, {.block_size = 64 * KiB});
@@ -521,8 +520,8 @@ BOOST_AUTO_TEST_CASE(the_thread_count_follows_threads_and_blocks) {
     BOOST_TEST(helpers_for(4, 8, 4 * MiB) == 0u);
 }
 
-// Spec "Internal protocol": an exception on the calling thread revokes the helpers and waits for
-// them before it leaves the call.
+// An exception on the calling thread revokes the helpers and waits for them before it leaves the
+// call.
 BOOST_AUTO_TEST_CASE(an_exception_of_the_output_leaves_a_parallel_write) {
     auto const tree = bq::test::bqd_shapes::blobs<bq::doc>(1, 1 * MiB);
     for (std::size_t const capacity :
@@ -540,8 +539,8 @@ BOOST_AUTO_TEST_CASE(an_exception_of_the_output_leaves_a_parallel_write) {
     }
 }
 
-// Spec "Internal protocol": a nested bqz `write` inside a job on a one-thread pool does not
-// deadlock; the caller compresses the blocks its helper never takes.
+// A nested bqz `write` inside a job on a one-thread pool does not deadlock; the caller compresses
+// the blocks its helper never takes.
 BOOST_AUTO_TEST_CASE(a_write_nested_in_a_job_on_a_one_thread_pool_finishes) {
     auto const tree = five_block_document();
     auto const serial = written(tree, {.block_size = 64 * KiB});

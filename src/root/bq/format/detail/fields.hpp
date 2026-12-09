@@ -33,7 +33,7 @@ decode_enumerator(Tree const& source, std::span<enumerator_text<Enum> const> tex
     return std::unexpected(conversion_failure{conversion_reason::invalid_text});
 }
 
-// ADR 0051: an enum setting is its enumerator name, matched exactly.
+// An enum setting is its enumerator name, matched exactly.
 template <bq::detail::flexarray_codec::byte_tree Tree, enumerated_setting Enum>
 auto decode_tree(Tree&& source, type_tag<Enum>) -> std::expected<Enum, conversion_failure> {
     static constexpr auto texts = enumerators(type_tag<Enum>());

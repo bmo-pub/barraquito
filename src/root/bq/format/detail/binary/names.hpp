@@ -9,7 +9,6 @@
 #include <cstdint>
 #include <string_view>
 
-// ADR 0024, 0026, 0030.
 namespace bq::format::detail::binary {
 
 inline constexpr std::uint64_t positive_bignum_tag = 2;

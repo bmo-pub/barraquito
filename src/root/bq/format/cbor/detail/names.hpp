@@ -10,7 +10,6 @@
 #include <cstdint>
 #include <string_view>
 
-// ADR 0024, 0026, 0030.
 namespace bq::format::cbor::detail {
 
 namespace names {

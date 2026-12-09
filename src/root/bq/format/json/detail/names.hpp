@@ -2,7 +2,6 @@
 
 #include <string_view>
 
-// ADR 0014.
 namespace bq::format::json::detail::names {
 
 inline constexpr std::string_view number = "num";

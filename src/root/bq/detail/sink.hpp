@@ -207,8 +207,7 @@ private:
     std::size_t written_ = 0;
 };
 
-// ADR 0049: a short `sputn` fails this and every later put; `written()` is then what the
-// streambuf took.
+// A short `sputn` fails this and every later put; `written()` is then what the streambuf took.
 class streambuf_sink {
 public:
     explicit streambuf_sink(std::streambuf& out) noexcept : out_(out) {}

@@ -10,7 +10,6 @@
 #include <cstdint>
 #include <string_view>
 
-// ADR 0024, 0026, 0030.
 namespace bq::format::msgpack::detail {
 
 namespace names {
@@ -60,7 +59,7 @@ struct interop_names {
         return names::constant_head<codec>(type, text, head);
     }
 
-    // ADR 0024: one `$bq:x`, an ext type in -128 … 127, only on `bin`.
+    // One `$bq:x`, an ext type in -128 … 127, only on `bin`.
     static bool is_extension(std::size_t position, std::string_view text) noexcept {
         std::int8_t ext_type;
         return position == 0 && binary::parse_decimal(text, ext_type);

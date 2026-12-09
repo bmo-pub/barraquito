@@ -42,8 +42,7 @@ struct node_state {
     bool has_pairs = false;
 };
 
-// ADR 0023: the parser's side map. It holds every table and array; a node that is not in it is a
-// scalar leaf.
+// The parser's side map. It holds every table and array; a node that is not in it is a scalar leaf.
 template <class Tree>
 class node_states {
 public:

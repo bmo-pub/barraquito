@@ -4,7 +4,6 @@
 #include <array>
 #include <string_view>
 
-// ADR 0017, 0029, 0030.
 namespace bq::format::yaml::detail::names {
 
 inline constexpr std::string_view merge_key = "$bq:<<";
@@ -23,7 +22,7 @@ inline constexpr std::string_view bytes = "bin";
 } // namespace types
 
 // The yaml.org type repository: `!!name` reads as the bare name; any other `tag:yaml.org,2002:`
-// name reads verbatim (ADR 0030).
+// name reads verbatim.
 inline constexpr std::array<std::string_view, 15> repository = {
     types::string,  types::sequence, types::mapping, types::null, types::boolean,
     types::integer, types::floating, types::binary,  "timestamp", types::merge,

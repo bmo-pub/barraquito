@@ -35,8 +35,8 @@ std::size_t executor::max_concurrency() const {
     return hardware_threads();
 }
 
-// Spec "Executor wake cost": each worker sleeps on its own wake word, so a submit of N calls wakes
-// at most N idle workers, not all of them.
+// Each worker sleeps on its own wake word, so a submit of N calls wakes at most N idle workers, not
+// all of them.
 struct thread_pool::state {
     struct entry {
         std::shared_ptr<std::function<void()> const> work;

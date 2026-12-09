@@ -29,13 +29,11 @@ constexpr bq::format::xml::write_options indented{.indent = 2};
 
 BOOST_AUTO_TEST_SUITE(xml_write)
 
-// Spec "Public API": `escaped`.
 BOOST_AUTO_TEST_CASE(escaped_replaces_markup_characters_and_cr) {
     BOOST_TEST(bq::format::xml::escaped("a<b&c>d\r") == "a&lt;b&amp;c&gt;d&#xD;");
     BOOST_TEST(bq::format::xml::escaped("\t\n\"'\x01\xC3\xA9") == "\t\n\"'\x01\xC3\xA9");
 }
 
-// Spec "Public API": output.
 BOOST_AUTO_TEST_CASE(a_fitting_output_range_gets_the_end_iterator) {
     std::array<char, 8> out{};
     auto const result = bq::xml.write(bq::make_doc({{"a", "x"}}), out);
@@ -50,7 +48,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(each_write_overload_takes_its_options, Tree, docum
     BOOST_TEST(write_text(tree, indented, bq::profile::native).value() == "<a>\n  <b/>\n</a>");
 }
 
-// Spec "Native Profile": element names and Payloads as text.
+// Element names and Payloads as text.
 BOOST_AUTO_TEST_CASE_TEMPLATE(a_lone_element_child_is_the_root_element, Tree, documents) {
     BOOST_TEST(writes_and_reads_back(bq::make_tree<Tree>({{"a", "text"}}), "<a>text</a>"));
     BOOST_TEST(writes_and_reads_back(bq::make_tree<Tree>({{"p:a:b", ""}}), "<p:a:b/>"));
@@ -75,7 +73,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(repeated_names_are_written_in_order, Tree, documen
         "<r><k>1</k><j/><k>2</k></r>"));
 }
 
-// Spec "Native Profile": `@` written as XML attributes.
+// `@` written as XML attributes.
 BOOST_AUTO_TEST_CASE_TEMPLATE(fitting_xml_attributes_are_written_in_order, Tree, documents) {
     BOOST_TEST(writes_and_reads_back(
         bq::make_tree<Tree>({{"a", {{"@", {{"z", "1"}, {"b", ""}, {"p:q", "3"}}}}}}),
@@ -93,7 +91,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(a_payload_beside_xml_attributes_only_is_text, Tree
         bq::make_tree<Tree>({{"a", {{bq::self, "t"}, {"@", {{"x", "1"}}}}}}), "<a x=\"1\">t</a>"));
 }
 
-// Spec "Native Profile": bare `#` text in mixed content.
+// Bare `#` text in mixed content.
 BOOST_AUTO_TEST_CASE_TEMPLATE(mixed_content_is_written_as_text_and_elements, Tree, documents) {
     BOOST_TEST(writes_and_reads_back(
         bq::make_tree<Tree>(
@@ -104,7 +102,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(mixed_content_is_written_as_text_and_elements, Tre
         "<a x=\"1\"> t <b>u</b></a>"));
 }
 
-// Spec "Native Profile": the Document root.
+// The Document root.
 BOOST_AUTO_TEST_CASE_TEMPLATE(a_root_that_is_not_one_element_is_bq_root, Tree, documents) {
     BOOST_TEST(writes_and_reads_back(bq::make_tree<Tree>({{bq::self, "p"}}),
                                      "<bq:root xmlns:bq=\"urn:barraquito\">p</bq:root>"));
@@ -122,7 +120,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(a_root_that_is_not_one_element_is_bq_root, Tree, d
                               "<bq:root x=\"1\" xmlns:bq=\"urn:barraquito\"><a/></bq:root>"));
 }
 
-// Spec "Native Profile": the declaration only when a Marker is written.
+// The declaration only when a Marker is written.
 BOOST_AUTO_TEST_CASE_TEMPLATE(a_marker_below_the_root_declares_the_namespace, Tree, documents) {
     BOOST_TEST(writes_and_reads_back(
         bq::make_tree<Tree>({{"r", {{"@", {{"v", "1"}}}, {"a", {{"b c", ""}}}}}}),
@@ -131,7 +129,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(a_marker_below_the_root_declares_the_namespace, Tr
                "<r><a><b>x</b></a></r>");
 }
 
-// Spec "Native Profile": Key Form for a Key that is not an element name.
+// Key Form for a Key that is not an element name.
 BOOST_AUTO_TEST_CASE_TEMPLATE(a_key_that_is_not_a_name_takes_the_key_form, Tree, documents) {
     BOOST_TEST(writes_and_reads_back(
         bq::make_tree<Tree>({{"r", {{"a b", "x"}, {"", ""}, {"1a", "y"}, {"bq:x", "z"}}}}),
@@ -155,7 +153,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(a_key_form_has_xml_attributes_and_children, Tree, 
         "<r xmlns:bq=\"urn:barraquito\"><bq:key bq:name=\"a b\" x=\"1\"><c>2</c></bq:key></r>"));
 }
 
-// Spec "Native Profile": Payload Form, 16 KiB of `Char` as text, else base64.
+// Payload Form, 16 KiB of `Char` as text, else base64.
 BOOST_AUTO_TEST_CASE_TEMPLATE(a_payload_up_to_16_kib_is_text, Tree, documents) {
     auto const longest = std::string(16384, 'a');
     BOOST_TEST(writes_and_reads_back(bq::make_tree<Tree>({{"a", std::string_view(longest)}}),
@@ -180,7 +178,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(a_payload_that_is_not_char_is_base64, Tree, docume
     BOOST_TEST(writes_and_reads_back(bq::make_tree<Tree>({{"a", "\r"}}), "<a>&#xD;</a>"));
 }
 
-// Spec "Native Profile": Payload beside Children.
+// Payload beside Children.
 BOOST_AUTO_TEST_CASE_TEMPLATE(a_payload_beside_an_element_child_is_bq_payload, Tree, documents) {
     BOOST_TEST(
         writes_and_reads_back(bq::make_tree<Tree>({{"a", {{bq::self, "p"}, {"b", ""}}}}),
@@ -194,7 +192,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(a_payload_beside_an_element_child_is_bq_payload, T
                               "<a xmlns:bq=\"urn:barraquito\"><bq:payload>p</bq:payload>t</a>"));
 }
 
-// Spec "Native Profile": an `@` that does not fit takes the Key Form.
+// An `@` that does not fit takes the Key Form.
 BOOST_AUTO_TEST_CASE_TEMPLATE(an_attribute_entry_that_does_not_fit_takes_the_key_form, Tree,
                               documents) {
     auto const key_form = [](std::string_view children) {
@@ -228,7 +226,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(an_attribute_entry_that_does_not_fit_takes_the_key
         "<a xmlns:bq=\"urn:barraquito\"><b/><bq:key bq:name=\"@\"><x>1</x></bq:key></a>"));
 }
 
-// Spec "Native Profile": a `#` that is not bare text takes the Key Form.
+// A `#` that is not bare text takes the Key Form.
 BOOST_AUTO_TEST_CASE_TEMPLATE(a_text_entry_that_is_not_bare_text_takes_the_key_form, Tree,
                               documents) {
     auto const marked = [](std::string_view attributes, std::string_view content) {
@@ -257,7 +255,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(a_text_entry_that_is_not_bare_text_takes_the_key_f
         marked("", "<bq:key bq:name=\"#\"> </bq:key>x<b/>")));
 }
 
-// Spec "Layout": `indent` 0 and 2.
+// `indent` 0 and 2.
 BOOST_AUTO_TEST_CASE_TEMPLATE(nested_elements_are_laid_out_by_indent, Tree, documents) {
     auto const tree = bq::make_tree<Tree>(
         {{"r", {{"@", {{"v", "1"}}}, {"a", {{"b", "x"}, {"c", ""}}}, {"d", " "}}}});
@@ -287,7 +285,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(indent_adds_nothing_inside_mixed_content_or_leaves
     BOOST_TEST(write_text(bq::make_tree<Tree>({{"a", ""}}), indented).value() == "<a/>");
 }
 
-// Spec "Layout": base64 on one line, or on lines of 76 characters with `indent`.
+// Base64 on one line, or on lines of 76 characters with `indent`.
 BOOST_AUTO_TEST_CASE_TEMPLATE(base64_is_wrapped_by_indent, Tree, documents) {
     auto const bytes = std::string(60, '\xFF');
     auto const tree = bq::make_tree<Tree>({{"r",
@@ -339,7 +337,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(indent_lays_out_bq_payload_and_bq_root, Tree, docu
                                      indented));
 }
 
-// Spec "Native Profile": Native round trip of the JSON test Documents (ubjson_write.cpp, from
+// Native round trip of the JSON test Documents (ubjson_write.cpp, from
 // json_read.cpp), with the 16 KiB limit of XML.
 BOOST_AUTO_TEST_CASE_TEMPLATE(the_json_test_documents_survive_a_native_round_trip, Tree,
                               documents) {
@@ -379,7 +377,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(the_json_test_documents_survive_a_native_round_tri
     }
 }
 
-// Spec "Native Profile": Native round trip of the YAML test Document (yaml_read.cpp) and the
+// Native round trip of the YAML test Document (yaml_read.cpp) and the
 // TOML test Documents (toml_read.cpp).
 BOOST_AUTO_TEST_CASE_TEMPLATE(the_yaml_and_toml_test_documents_survive_a_native_round_trip, Tree,
                               documents) {

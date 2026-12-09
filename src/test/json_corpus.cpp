@@ -54,9 +54,9 @@ BOOST_AUTO_TEST_CASE(json_test_suite_y_cases_read) {
     }
 }
 
-// The reader always reads JSON5 (ADR 0013). Rules from JSON5 1.0.0, https://spec.json5.org/.
+// The reader always reads JSON5. Rules from JSON5 1.0.0, https://spec.json5.org/.
 // Bytes that are not well-formed UTF-8 are stored as they are: the reader does not validate
-// UTF-8 (ADR 0013); JSONTestSuite rates that as `i_`.
+// UTF-8; JSONTestSuite rates that as `i_`.
 std::set<std::string, std::less<>> const n_cases_that_json5_accepts = {
     "n_array_extra_comma.json",                    // 4 Arrays: trailing comma
     "n_array_number_and_comma.json",               // 4 Arrays: trailing comma

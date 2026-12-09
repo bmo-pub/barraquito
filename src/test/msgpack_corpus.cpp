@@ -82,7 +82,7 @@ skip_list const native_skipped = {
 };
 
 // Groups whose Interop round trip keeps the input bytes (integer and float widths are kept); the
-// other groups write the first encoding (non-shortest length heads are not kept, ADR 0024).
+// other groups write the first encoding (non-shortest length heads are not kept).
 bool keeps_input(std::string_view name) {
     return name.starts_with("10.") || name.starts_with("11.") || name.starts_with("20.") ||
            name.starts_with("21.") || name.starts_with("22.") || name.starts_with("23.") ||

@@ -16,7 +16,6 @@
 
 namespace bq::format::yaml::detail {
 
-// ADR 0017.
 template <format::detail::document Tree>
 class interop_builder {
 public:

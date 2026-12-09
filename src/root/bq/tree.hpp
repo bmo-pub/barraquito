@@ -463,7 +463,7 @@ inline constexpr bool releasable<bq::tree<Payload, Children>> =
 
 namespace detail {
 
-// ADR 0061: the children check of a Tree inside its own children container is the check being
+// The children check of a Tree inside its own children container is the check being
 // computed, so only the Payload is checked.
 template <class Payload, template <class> class Children, class Container>
 consteval bool releasable_tree_element() {

@@ -14,8 +14,8 @@
 
 namespace bq::format::bqd::detail {
 
-// Spec "Builders": counted levels are built in place in the arena; end-marked levels collect on
-// a scratch stack and are copied into the arena at their end.
+// Counted levels are built in place in the arena; end-marked levels collect on a scratch stack and
+// are copied into the arena at their end.
 class view_builder {
     using node = doc_view_node;
     using access = bq::detail::view::children_access<node>;

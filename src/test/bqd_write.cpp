@@ -83,14 +83,14 @@ struct recording_allocator {
 
 BOOST_AUTO_TEST_SUITE(bqd_write)
 
-// Spec "Examples": the counted form of the `small` Document, without padding.
+// The counted form of the `small` Document, without padding.
 BOOST_AUTO_TEST_CASE_TEMPLATE(the_small_document_writes_as_the_counted_example, Tree, documents) {
     BOOST_TEST(written(small_document<Tree>(), unpadded) ==
                "^\x05name~barraquito\0version~1.4.2\0server^\x02host~localhost\0port~8080"
                "\0tag~fast\0tag~small"sv);
 }
 
-// Spec "Writer options": lengths and counts use the smallest width; 255 fits u8, 256 needs u32.
+// Lengths and counts use the smallest width; 255 fits u8, 256 needs u32.
 BOOST_AUTO_TEST_CASE_TEMPLATE(lengths_and_counts_switch_to_u32_above_255, Tree, documents) {
     constexpr write_options prefixed{.max_alignment = 1, .max_run = 0};
     auto const b255 = std::string(255, 'b');
@@ -133,8 +133,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(max_run_limits_the_length_of_runs, Tree, documents
                "^\x01" + k300 + "~v");
 }
 
-// Spec "Unprefixed runs": a Key or Payload with a reserved byte is length-prefixed; space is a
-// class byte.
+// A Key or Payload with a reserved byte is length-prefixed; space is a class byte.
 BOOST_AUTO_TEST_CASE_TEMPLATE(reserved_bytes_force_the_length_prefix, Tree, documents) {
     BOOST_TEST(written(bq::make_tree<Tree>({{"a b", "c d\x80"}}), unpadded) == "^\x01"
                                                                                "a b~c d\x80"sv);
@@ -147,8 +146,8 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(reserved_bytes_force_the_length_prefix, Tree, docu
     }
 }
 
-// Spec "Writer": a run Key after any class byte (a run, a count, a length-prefixed Key or Payload)
-// gets a filler first.
+// A run Key after any class byte (a run, a count, a length-prefixed Key or Payload) gets a filler
+// first.
 BOOST_AUTO_TEST_CASE_TEMPLATE(a_run_key_after_a_class_byte_gets_a_filler, Tree, documents) {
     BOOST_TEST(written(bq::make_tree<Tree>({{"a", "b{c"}, {"d", "e"}}), unpadded) ==
                bqd("^<02>a`<03>b{c<00>d~e"));
@@ -158,8 +157,8 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(a_run_key_after_a_class_byte_gets_a_filler, Tree, 
                bqd("^<02><01 02>a{~b<00>c"));
 }
 
-// Spec "Implicit empty Key": the writer omits an empty Key for the first Entry of a container,
-// or when the last finished Entry has a part at the step of this Entry's first part or later.
+// The writer omits an empty Key for the first Entry of a container, or when the last finished Entry
+// has a part at the step of this Entry's first part or later.
 BOOST_AUTO_TEST_CASE_TEMPLATE(empty_keys_are_omitted_where_the_reader_infers_them, Tree,
                               documents) {
     auto const empty = bq::append(""sv);
@@ -185,8 +184,8 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(empty_keys_are_written_where_the_reader_would_misp
                bqd("^<02>^<01>x^<01>y<01 00>~q"));
 }
 
-// Spec "Implicit empty Key": a Sequence of records, each ending with a Payload-only field; the
-// next record starts with a container, so its empty Key is written.
+// A Sequence of records, each ending with a Payload-only field; the next record starts with a
+// container, so its empty Key is written.
 BOOST_AUTO_TEST_CASE_TEMPLATE(each_record_after_the_first_writes_its_empty_key, Tree, documents) {
     auto const empty = bq::append(""sv);
     auto const records = bq::make_tree<Tree>({
@@ -199,7 +198,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(each_record_after_the_first_writes_its_empty_key, 
         bqd("^<03>^<02>id~1<00>name~ann<01 00>^<02>id~2<00>name~bo<01 00>^<02>id~3<00>name~cy"));
 }
 
-// Spec "Implicit empty Key": a fully empty Entry is always `0x01 0x00`.
+// A fully empty Entry is always `0x01 0x00`.
 BOOST_AUTO_TEST_CASE_TEMPLATE(a_fully_empty_entry_writes_its_empty_key, Tree, documents) {
     auto const empty = bq::append(""sv);
     BOOST_TEST(written(bq::make_tree<Tree>({{empty}}), unpadded) == bqd("^<01><01 00>"));
@@ -207,8 +206,8 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(a_fully_empty_entry_writes_its_empty_key, Tree, do
                bqd("^<03>~p<01 00><01 00>"));
 }
 
-// Spec "Alignment": the start of each prefixed Payload's bytes is aligned to
-// `min(max_alignment, bit_floor(size))` from the start of the write, padded with 0x00.
+// The start of each prefixed Payload's bytes is aligned to `min(max_alignment, bit_floor(size))`
+// from the start of the write, padded with 0x00.
 BOOST_AUTO_TEST_CASE_TEMPLATE(prefixed_payloads_are_aligned_with_zero_fillers, Tree, documents) {
     auto const zeros = [](std::size_t count) { return std::string(count, '\0'); };
     auto const b3 = "\x01\x02\x03"s;
@@ -232,8 +231,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(prefixed_payloads_are_aligned_with_zero_fillers, T
     BOOST_TEST(written(bq::make_tree<Tree>({{"k", "abcdefgh"}})) == "^\x01k~abcdefgh"sv);
 }
 
-// Spec "Writer options": `max_alignment` must be a power of two up to 4096, checked before any
-// byte is written.
+// `max_alignment` must be a power of two up to 4096, checked before any byte is written.
 BOOST_AUTO_TEST_CASE_TEMPLATE(an_invalid_max_alignment_fails_before_any_byte, Tree, documents) {
     auto const tree = small_document<Tree>();
     for (std::size_t const alignment : {0uz, 3uz, 12uz, 8192uz, SIZE_MAX}) {
@@ -257,7 +255,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(an_invalid_max_alignment_fails_before_any_byte, Tr
     }
 }
 
-// Spec "Structure": the alignment base is the start of the write, not the stream position.
+// The alignment base is the start of the write, not the stream position.
 BOOST_AUTO_TEST_CASE_TEMPLATE(a_stream_write_pads_from_its_own_start, Tree, documents) {
     auto const tree = bq::make_tree<Tree>({{"k", "\x01\x02\x03"}, {"l", std::string(100, '\x01')}});
     auto const expected = written(tree);
@@ -276,7 +274,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(the_empty_root_writes_zero_bytes, Tree, documents)
     BOOST_TEST(stream.str().empty());
 }
 
-// Spec "Sink use": a byte container is counted, reserved exactly once, then appended to.
+// A byte container is counted, reserved exactly once, then appended to.
 BOOST_AUTO_TEST_CASE_TEMPLATE(a_byte_container_grows_once_to_the_exact_size, Tree, documents) {
     auto const tree = bq::make_tree<Tree>(
         {{"k", "\x01\x02\x03"}, {"l", std::string(5000, '\x01')}, {"m", small_document<Tree>()}});
@@ -294,7 +292,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(a_byte_container_grows_once_to_the_exact_size, Tre
                expected);
 }
 
-// Spec "Wire format tests": every `bqd_bench` shape reads back unchanged.
+// Every `bqd_bench` shape reads back unchanged.
 BOOST_AUTO_TEST_CASE(every_bench_shape_round_trips_into_bq_doc) {
     for (auto const& [name, build] : bq::test::bqd_shapes::all<bq::doc>()) {
         BOOST_TEST_CONTEXT(name) {

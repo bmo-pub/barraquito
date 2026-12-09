@@ -295,7 +295,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(msgpack_test_suite_cases_read, Tree, documents) {
                              leaf("-128")));
     // 22.number-float
     BOOST_TEST(each_reads_as({"ca 3f 00 00 00", "cb 3f e0 00 00 00 00 00 00"}, leaf("0.5")));
-    // 23.number-bignum (the float32 encoding folds to other text: spec skip list)
+    // 23.number-bignum (the float32 encoding folds to other text and is left out)
     BOOST_TEST(each_reads_as(
         {"cf 00 00 00 01 00 00 00 00", "d3 00 00 00 01 00 00 00 00", "cb 41 f0 00 00 00 00 00 00"},
         leaf("4294967296")));

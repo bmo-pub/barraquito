@@ -220,7 +220,7 @@ endpoint_options sink_options(endpoint_options options) {
     return options;
 }
 
-// ADR 0070: endpoint options bind to the next Source, or to the Sink, then reset.
+// Endpoint options bind to the next Source, or to the Sink, then reset.
 command parse(std::span<std::string const> arguments) {
     std::vector<std::string> const tokens(arguments.begin(), arguments.end());
     po::positional_options_description positional;
@@ -312,7 +312,7 @@ std::string join_names(Named const& items) {
     return names;
 }
 
-// `-f`, else the file extension (ADR 0053), else bqd (ADR 0070).
+// `-f`, else the file extension, else bqd.
 mux::base const& format_of(endpoint const& parsed) {
     auto const registry = bq::format::registry::get();
     if (auto const& name = parsed.options.format) {
@@ -336,7 +336,7 @@ mux::base const& format_of(endpoint const& parsed) {
     throw std::invalid_argument("the bqd format is not registered");
 }
 
-// ADR 0046: the first Profile of a Format is its default.
+// The first Profile of a Format is its default.
 mux::profile_base const& profile_of(endpoint const& parsed, mux::base const& format) {
     auto const& name = parsed.options.profile;
     for (mux::profile_base const* profile : format.profiles()) {

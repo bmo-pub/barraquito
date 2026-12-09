@@ -16,7 +16,7 @@
 
 namespace bq::format::toml::detail {
 
-// ADR 0022: types become `$bq:t` Attributes; Keys and strings get the `$bq:` escape.
+// Types become `$bq:t` Attributes; Keys and strings get the `$bq:` escape.
 template <format::detail::document Tree>
 class interop_policy {
 public:
@@ -39,7 +39,7 @@ public:
                                                names::type_name(token.type));
     }
 
-    // ADR 0022: the table style becomes the container's Descriptor.
+    // The table style becomes the container's Descriptor.
     void finish(node_states<Tree> const& states) {
         states.each([this](Tree& node, node_state const& state) {
             if (auto const qualifier = style_qualifier(state)) {

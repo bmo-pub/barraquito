@@ -10,7 +10,7 @@ struct tier_limits {
     std::size_t max_entries;
 };
 
-// ADR 0052: the default read limits of each Format tier.
+// The default read limits of each Format tier.
 inline constexpr tier_limits bqd_tier{64, 4194304};
 inline constexpr tier_limits configuration_tier{32, 16384};
 inline constexpr tier_limits text_data_tier{64, 1048576};

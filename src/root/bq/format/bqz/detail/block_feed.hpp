@@ -99,9 +99,8 @@ private:
     bool spilled_ = false;
 };
 
-// Spec "Parser input policy", block feed: bqd's parser reads the raw stream block by block, in
-// a slot `[gap | block area]`. Small blocks are appended after the window while the slot has
-// room.
+// bqd's parser reads the raw stream block by block, in a slot `[gap | block area]`. Small blocks
+// are appended after the window while the slot has room.
 class block_feed {
 public:
     static constexpr std::size_t gap = raw_window::gap;

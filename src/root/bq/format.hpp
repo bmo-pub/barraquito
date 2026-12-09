@@ -48,7 +48,7 @@ enum class errc {
     unsupported_tree
 };
 
-// ADR 0047: Multiplexer codes map to no `bq::format::errc` condition.
+// Multiplexer codes map to no `bq::format::errc` condition.
 constexpr error_info describe(errc code) noexcept {
     switch (code) {
     case errc::unknown_format:
@@ -109,7 +109,7 @@ struct write_request {
     bq::doc const& settings;
 };
 
-// ADR 0062: `root` already holds the caller's allocator.
+// `root` already holds the caller's allocator.
 struct pmr_read_request {
     std::variant<std::string_view, std::span<std::byte const>> input;
     profile_base const& profile;
@@ -123,7 +123,6 @@ struct pmr_write_request {
     bq::doc const& settings;
 };
 
-// ADR 0062: `Tree` is only `bq::doc` or `bq::pmr::doc`.
 template <class Tree>
 struct requests_for;
 
@@ -171,34 +170,34 @@ private:
     std::streambuf& buffer_;
 };
 
-// ADR 0062: a new virtual comes only with a default body, so a derived user class stays correct.
-// Spec section 12, notes for backend authors:
-// - A parallel backend takes its helper threads from `bq::current_executor()`, read once per call
-//   (ADR 0068), and runs them through `bq::detail::parallel_call`. Its own `threads` option,
-//   default 1, is the most threads a call may use. No key is shared between Formats.
+// A new virtual comes only with a default body, so a derived user class stays correct.
+// Notes for backend authors:
+// - A parallel backend takes its helper threads from `bq::current_executor()`, read once per call,
+//   and runs them through `bq::detail::parallel_call`. Its own `threads` option, default 1, is the
+//   most threads a call may use. No key is shared between Formats.
 // - A parallel reader gets one whole-input view that lives until the call returns. Each worker
 //   builds its own Sub-documents; the backend moves them into `root`. The first error by position
 //   wins; worker exceptions return through `std::exception_ptr`.
 // - A parallel writer writes per-worker strings and appends them in order to the sink through
 //   `put_run`.
-// - A parallel backend always reads a `pmr` Tree serially (ADR 0062) when its workers build
-//   Sub-documents. A backend whose helpers never touch the Tree (bqz) may use them for a `pmr` Tree.
+// - A parallel backend always reads a `pmr` Tree serially when its workers build Sub-documents.
+//   A backend whose helpers never touch the Tree (bqz) may use them for a `pmr` Tree.
 class base {
 public:
     virtual ~base() = default;
     virtual std::string_view name() const noexcept = 0;
     virtual std::span<std::string_view const> extensions() const noexcept = 0;
-    // ADR 0046: the first Profile is the default.
+    // The first Profile is the default.
     virtual std::span<profile_base const* const> profiles() const noexcept = 0;
     virtual data_kind kind() const noexcept = 0;
-    // ADR 0051: `settings` is this Format's Sub-document; called before any I/O.
+    // `settings` is this Format's Sub-document; called before any I/O.
     virtual std::expected<void, mux::error> check_settings(bq::doc const& settings) const;
     virtual std::expected<void, mux::error> read(read_request const& request) const = 0;
     virtual std::expected<void, mux::error> write(write_request const& request,
                                                   text_sink& sink) const = 0;
     virtual std::expected<void, mux::error> write(write_request const& request,
                                                   bytes_sink& sink) const = 0;
-    // ADR 0062: new names, so a user override of `read` or `write` hides none of them.
+    // New names, so a user override of `read` or `write` hides none of them.
     virtual std::expected<void, mux::error> read_pmr(pmr_read_request const& request) const;
     virtual std::expected<void, mux::error> write_pmr(pmr_write_request const& request,
                                                       text_sink& sink) const;
@@ -237,7 +236,6 @@ inline std::expected<void, mux::error> base::write_pmr(pmr_write_request const&,
 
 namespace bq::format {
 
-// ADR 0057: a Format name; no string converts implicitly.
 struct format_id {
     constexpr explicit format_id(std::string_view format_name) noexcept : name(format_name) {}
 
@@ -246,7 +244,6 @@ struct format_id {
     friend constexpr bool operator==(format_id, format_id) noexcept = default;
 };
 
-// ADR 0057: a Profile name; no string converts implicitly.
 struct profile_id {
     constexpr explicit profile_id(std::string_view profile_name) noexcept : name(profile_name) {}
 
@@ -273,7 +270,7 @@ inline constexpr format_id csv{std::string_view("csv")};
 
 namespace registry {
 
-// ADR 0058: an immutable value; it never sees a later `add`.
+// An immutable snapshot; it never sees a later `add`.
 class registry_t {
 public:
     auto begin() const noexcept { return formats_->begin(); }
@@ -282,8 +279,8 @@ public:
 
     mux::base const* find(format_id id) const noexcept;
 
-    // ADR 0053: the last extension of `file.filename()`, ASCII case-insensitive; a later Format
-    // wins. Null for no extension (`.json` has none) or no match.
+    // The last extension of `file.filename()`, ASCII case-insensitive; a later Format wins. Null
+    // for no extension (`.json` has none) or no match.
     mux::base const* detect(std::filesystem::path const& file) const;
 
 private:
@@ -299,13 +296,13 @@ private:
 
 registry_t get() noexcept;
 
-// ADR 0046: adds `format` last, or replaces the Format with the same name; `format` lives until
-// the program ends.
+// Adds `format` last, or replaces the Format with the same name. `format` must live until the
+// program ends.
 void add(mux::base const& format);
 
 } // namespace registry
 
-// ADR 0051: makes a caller-owned Document this thread's innermost Settings until destroyed.
+// Makes a caller-owned Document this thread's innermost Settings until destroyed.
 class scoped_settings {
 public:
     explicit scoped_settings(bq::doc const& settings) noexcept;
@@ -318,10 +315,10 @@ private:
     bq::doc const* previous_;
 };
 
-// ADR 0051: copies `settings` and swaps it in atomically. The default starts empty.
+// Swaps `settings` in atomically. The default starts empty.
 void set_default_settings(bq::doc settings);
 
-// ADR 0051: the innermost scope on this thread (non-owning), else the process default.
+// The innermost scope on this thread (non-owning), else the process default.
 std::shared_ptr<bq::doc const> current_settings();
 
 class exception : public std::system_error {
@@ -344,7 +341,7 @@ private:
 
 namespace bq::format::mux {
 
-// ADR 0048: content, never a file name; an array (a string literal) is not a Source.
+// Content, never a file name; an array (a string literal) is not a Source.
 template <class R>
 concept byte_source = std::ranges::contiguous_range<R> && std::ranges::sized_range<R> &&
                       !std::is_array_v<std::remove_cvref_t<R>> &&
@@ -369,7 +366,6 @@ concept profile_tag = std::is_class_v<Tag> && requires {
     { &Tag::name } -> std::same_as<std::string_view const*>;
 };
 
-// ADR 0057: a Format argument is a `format_id` or a `base const&`.
 class format_arg {
 public:
     constexpr format_arg(format_id id) noexcept : id_(id) {}
@@ -383,7 +379,6 @@ private:
     format_id id_ = id::detect;
 };
 
-// ADR 0057: a Profile argument is empty (the default), a tag, a `profile_id` or a `profile_base`.
 class profile_arg {
 public:
     constexpr profile_arg() noexcept = default;
@@ -446,8 +441,7 @@ private:
 #define BQ_MUX_DELETED(reason) delete
 #endif
 
-// ADR 0054: the type of `bq::mux` and, for `bq::pmr::doc` (ADR 0062), of `bq::pmr::mux`.
-// Stateless; every call throws `bq::format::exception`.
+// The type of `bq::mux` and `bq::pmr::mux`. Stateless; every call throws `bq::format::exception`.
 template <class Tree>
 class basic_frontend {
     static constexpr bool is_pmr = requests_for<Tree>::is_pmr;
@@ -455,11 +449,11 @@ class basic_frontend {
 public:
     using format_arg = detail::format_arg;
     using profile_arg = detail::profile_arg;
-    // ADR 0044: the allocator is always last; without it, the default resource is used. It is a
+    // The allocator is always last; without it, the default resource is used. It is a
     // template parameter, so `{}` selects a Profile, not an allocator.
     using allocator_type = std::pmr::polymorphic_allocator<>;
 
-    // ADR 0048: only a `std::filesystem::path` names a file; no string converts to one here.
+    // Only a `std::filesystem::path` names a file; no string converts to one here.
     template <std::same_as<std::filesystem::path> Path>
     Tree read(Path const& source, format_arg format = id::detect, profile_arg profile = {}) const {
         return read_path(source, format, profile, nullptr, Tree());
@@ -600,13 +594,13 @@ public:
                           Tree(allocator_type(allocator)));
     }
 
-    // ADR 0048: content is `"..."sv`; a file is `std::filesystem::path("...")`.
     template <class... Rest>
     Tree read(char const*, Rest&&...) const =
         BQ_MUX_DELETED("a string literal is ambiguous: write \"...\"sv for content or "
                        "std::filesystem::path(\"...\") for a file");
 
-    // ADR 0048: truncates and writes in place, after the checks of ADR 0051.
+    // Checks the Format, Profile and Settings first, then truncates and writes in place; a later
+    // failure leaves a partial file.
     template <std::same_as<std::filesystem::path> Path>
     void write(Tree const& tree, Path const& sink, format_arg format = id::detect,
                profile_arg profile = {}) const {
@@ -639,7 +633,7 @@ public:
         write_streambuf(tree, sink, format, profile, &settings);
     }
 
-    // ADR 0048: appends; the container is not cleared.
+    // Appends; the container is not cleared.
     template <byte_sink C>
     void write(Tree const& tree, C& sink, format_arg format, profile_arg profile = {}) const {
         detail::container_streambuf<C> buffer(sink);
@@ -668,14 +662,13 @@ public:
         return sink;
     }
 
-    // ADR 0048: a file is `std::filesystem::path("...")`; a Format is `bq::format::id::...`.
     template <class... Rest>
     void write(Tree const&, char const*, Rest&&...) const = BQ_MUX_DELETED(
         "a string literal is ambiguous: write std::filesystem::path(\"...\") for a file or "
         "bq::format::id::... for a Format");
 
 private:
-    // ADR 0051: `settings` null is `current_settings()`. `root` is empty and holds the allocator.
+    // Null `settings` means `current_settings()`. `root` is empty and holds the allocator.
     Tree read_path(std::filesystem::path const& source, format_arg format, profile_arg profile,
                    bq::doc const* settings, Tree root) const;
     Tree read_bytes(std::span<std::byte const> source, format_arg format, profile_arg profile,

@@ -17,7 +17,7 @@
 
 namespace bq::format::ubjson::detail {
 
-// ADR 0033, 0036: the UBJSON item loop. It drives a shared reader through its protocol.
+// The UBJSON item loop. It drives a shared reader through its protocol.
 // `KeepPacked`: every fixed-width packed array is one value; else only `[$U#`.
 template <class Source, class Reader, bool KeepPacked = false>
 class parser {

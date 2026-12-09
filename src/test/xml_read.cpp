@@ -74,7 +74,6 @@ Tree nested_tree(std::size_t depth) {
 
 BOOST_AUTO_TEST_SUITE(xml_read)
 
-// Spec "Public API": input ranges.
 BOOST_AUTO_TEST_CASE(a_string_literal_reads) {
     BOOST_TEST((bq::xml.read("<a/>").value() == bq::make_doc({{"a", ""}})));
 }
@@ -93,7 +92,7 @@ BOOST_AUTO_TEST_CASE(other_contiguous_ranges_read) {
     BOOST_TEST((bq::xml.read(std::string_view(text)).value() == expected));
 }
 
-// Spec "Public API": UTF-16 holds zero bytes, so only a final '\0' is dropped.
+// UTF-16 holds zero bytes, so only a final '\0' is dropped.
 BOOST_AUTO_TEST_CASE(utf16_input_in_a_character_array_reads) {
     char const little_endian[] = "<\0a\0>\0x\0<\0/\0a\0>\0";
     char const big_endian[] = "\0<\0a\0>\0x\0<\0/\0a\0>";
@@ -129,7 +128,7 @@ BOOST_AUTO_TEST_CASE(the_allocator_constructs_the_root_and_reaches_every_entry) 
                        {"@", {{"x", "a value too long for the inline buffer of the tree"}}}}}})));
 }
 
-// Spec "Public API": only allocator exceptions propagate (through Expat's C frames).
+// Only allocator exceptions propagate (through Expat's C frames).
 BOOST_AUTO_TEST_CASE(an_allocator_exception_propagates) {
     auto const text = "<a>a payload too long for the inline buffer of the tree</a>"sv;
     bq::test::switchable_resource failing(true);
@@ -154,7 +153,6 @@ BOOST_AUTO_TEST_CASE(every_allocator_overload_reads) {
     }
 }
 
-// Spec "Reading": element shape.
 BOOST_AUTO_TEST_CASE_TEMPLATE(an_element_with_no_child_elements_has_its_text_as_its_payload, Tree,
                               documents) {
     BOOST_TEST(reads_as("<a>text</a>", bq::make_tree<Tree>({{"a", "text"}})));
@@ -175,7 +173,6 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(nested_elements_are_children, Tree, documents) {
                         bq::make_tree<Tree>({{"a", {{"b", "1"}, {"c", {{"d", ""}}}}}})));
 }
 
-// Spec "Reading": repeated names in order.
 BOOST_AUTO_TEST_CASE_TEMPLATE(repeated_names_read_in_input_order, Tree, documents) {
     BOOST_TEST(
         reads_as("<r><k>1</k><j/><k>2</k></r>",
@@ -183,7 +180,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(repeated_names_read_in_input_order, Tree, document
                      {{"r", {{bq::append("k"sv), "1"}, {"j", ""}, {bq::append("k"sv), "2"}}}})));
 }
 
-// Spec "Native Profile": mixed content, pieces not trimmed, whitespace-only pieces dropped.
+// Mixed content, pieces not trimmed, whitespace-only pieces dropped.
 BOOST_AUTO_TEST_CASE_TEMPLATE(text_beside_child_elements_reads_as_pieces, Tree, documents) {
     BOOST_TEST(reads_as(
         "<a>w1<b/> w3 </a>",
@@ -193,12 +190,11 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(text_beside_child_elements_reads_as_pieces, Tree, 
         reads_as("<a> <b/> <c/>\n</a>", bq::make_tree<Tree>({{"a", {{"b", ""}, {"c", ""}}}})));
 }
 
-// Spec "Native Profile": whitespace outside the root element is skipped.
+// Whitespace outside the root element is skipped.
 BOOST_AUTO_TEST_CASE_TEMPLATE(whitespace_around_the_root_element_is_skipped, Tree, documents) {
     BOOST_TEST(reads_as(" \n<a>x</a>\r\n ", bq::make_tree<Tree>({{"a", "x"}})));
 }
 
-// Spec "Reading": plain mode.
 BOOST_AUTO_TEST_CASE_TEMPLATE(prefixed_names_read_as_written, Tree, documents) {
     BOOST_TEST(
         reads_as("<a:b:c u:x='1'/>", bq::make_tree<Tree>({{"a:b:c", {{"@", {{"u:x", "1"}}}}}})));
@@ -243,7 +239,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(iso_8859_1_input_reads_as_utf8, Tree, documents) {
         text, bq::make_tree<Tree>({{"e", {{bq::self, umlauts}, {"@", {{"a", umlauts}}}}}})));
 }
 
-// Spec "Reading": the Expat error table, one case per row.
+// The Expat error table, one case per row.
 BOOST_AUTO_TEST_CASE_TEMPLATE(ill_formed_utf8_is_invalid_text, Tree, documents) {
     // Expat tests/basic_tests.c (MIT), test_illegal_utf8.
     BOOST_TEST(fails_at<Tree>("<e>\x80"
@@ -293,7 +289,6 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(other_expat_errors_are_syntax, Tree, documents) {
     BOOST_TEST(fails_at<Tree>("<a/>x", read_errc::syntax, 4, 1, 5));
 }
 
-// Spec "Reading": limits.
 BOOST_AUTO_TEST_CASE_TEMPLATE(max_depth_counts_nested_elements, Tree, documents) {
     for (auto const profile_is_native : {true, false}) {
         BOOST_TEST_CONTEXT(profile_is_native) {
@@ -334,7 +329,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(max_entries_counts_elements_attributes_and_pieces,
     }
 }
 
-// Spec "Native Profile": internal entities are expanded, also when they hold markup.
+// Internal entities are expanded, also when they hold markup.
 BOOST_AUTO_TEST_CASE_TEMPLATE(internal_entities_are_expanded, Tree, documents) {
     BOOST_TEST(reads_as("<!DOCTYPE a [<!ENTITY t 'x&#38;#38;y'><!ENTITY m 'm<b>i</b>'>]>"
                         "<a v='&t;'>1&t;2&m;3</a>",
@@ -355,7 +350,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(attlist_defaults_are_added, Tree, documents) {
                         bq::make_tree<Tree>({{"doc", {{"@", {{"attribute", "expected"}}}}}})));
 }
 
-// Spec "Native Profile": defaults follow the specified XML attributes.
+// Defaults follow the specified XML attributes.
 BOOST_AUTO_TEST_CASE_TEMPLATE(attlist_defaults_follow_the_specified_attributes, Tree, documents) {
     BOOST_TEST(reads_as("<!DOCTYPE a [<!ATTLIST a d CDATA 'v' x CDATA #IMPLIED>]><a x='1'/>",
                         bq::make_tree<Tree>({{"a", {{"@", {{"x", "1"}, {"d", "v"}}}}}})));
@@ -378,7 +373,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(a_skipped_entity_is_unsupported, Tree, documents) 
                               read_errc::unsupported_entity, 75, 3, 6));
 }
 
-// Spec "Native Profile": the DOCTYPE, comments, PIs and the declaration are skipped, and text
+// The DOCTYPE, comments, PIs and the declaration are skipped, and text
 // split only by them or by CDATA sections is one piece.
 BOOST_AUTO_TEST_CASE_TEMPLATE(markup_that_is_not_an_element_is_skipped, Tree, documents) {
     BOOST_TEST(reads_as("<?xml version='1.0'?>\n<!DOCTYPE a>\n<!--c--><?p d?>"
@@ -387,7 +382,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(markup_that_is_not_an_element_is_skipped, Tree, do
     BOOST_TEST(reads_as("<a>x<!--c-->y</a>", bq::make_tree<Tree>({{"a", "xy"}})));
 }
 
-// Spec "Native Profile": Markers are active only on the root element's exact declaration.
+// Markers are active only on the root element's exact declaration.
 BOOST_AUTO_TEST_CASE_TEMPLATE(markers_are_data_without_the_root_declaration, Tree, documents) {
     auto const key_as_data = bq::make_tree<Tree>({{"bq:key", {{"@", {{"bq:name", "k"}}}}}});
     BOOST_TEST(reads_as("<a><bq:key bq:name='k'/></a>", bq::make_tree<Tree>({{"a", key_as_data}})));
@@ -415,7 +410,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(fitting_markers_build_their_entries, Tree, documen
                         bq::make_tree<Tree>({{"r", {{bq::self, "\xFF"}, {"a", ""}}}})));
 }
 
-// Spec "Native Profile": a Marker that does not fit is data and writes back to the same Document.
+// A Marker that does not fit is data and writes back to the same Document.
 BOOST_AUTO_TEST_CASE_TEMPLATE(markers_that_do_not_fit_read_as_data, Tree, documents) {
     auto const cases = std::vector<std::pair<std::string_view, Tree>>{
         {"<bq:x/>", bq::make_tree<Tree>({{"bq:x", ""}})},
@@ -461,7 +456,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(markers_that_do_not_fit_read_as_data, Tree, docume
     }
 }
 
-// Spec "Reading": `<bq:root>`, `<bq:payload>` and Marker XML attributes build no Entry.
+// `<bq:root>`, `<bq:payload>` and Marker XML attributes build no Entry.
 BOOST_AUTO_TEST_CASE_TEMPLATE(markers_count_no_entries, Tree, documents) {
     auto const text =
         "<bq:root xmlns:bq='urn:barraquito'><a><bq:payload bq:enc='b64'>/w==</bq:payload>"
@@ -470,7 +465,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(markers_count_no_entries, Tree, documents) {
     BOOST_TEST(!bq::xml.read<Tree>(text, {.max_entries = 2}).has_value());
 }
 
-// Spec "Public API": chunks; the result does not depend on where chunks end.
+// Chunks; the result does not depend on where chunks end.
 BOOST_AUTO_TEST_CASE_TEMPLATE(chunked_feeding_gives_the_same_document, Tree, documents) {
     auto const text = "<r a='&lt;v&#x41;'>t&amp;\xC3\xA9<![CDATA[<c>]]>\xE2\x82\xAC"
                       "<s>\xF0\x9F\x98\x80 &#233;</s>end</r>"sv;

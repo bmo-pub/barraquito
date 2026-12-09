@@ -11,7 +11,6 @@
 #include <limits>
 #include <string_view>
 
-// ADR 0024, 0030, 0038.
 namespace bq::format::ubjson::detail {
 
 namespace names {

@@ -20,8 +20,7 @@ namespace bq::format::bqz::detail {
 
 inline constexpr std::size_t max_read_threads = 4;
 
-// Spec "Threads": `min(threads', 4, blocks)` for `read`. Serial for linked blocks or a missing
-// content size. `index` is built with `parallel = true`.
+// Serial for linked blocks or a missing content size. `index` is built with `parallel = true`.
 inline bq::detail::thread_plan read_threads(std::size_t threads, frame_index const& index) {
     if (!index.parallel || !index.total) {
         return {};
@@ -29,10 +28,9 @@ inline bq::detail::thread_plan read_threads(std::size_t threads, frame_index con
     return bq::detail::plan_threads(threads, std::min(max_read_threads, index.block_count));
 }
 
-// Spec "Threads in read": the block feed of a parallel read. Helpers decode blocks ahead into a
-// ring of `2 × threads` slots `[gap | block maximum]`; the parser takes the blocks in order
-// through `reader` for the size and content checks, and decodes a block itself when no helper
-// has claimed it.
+// The block feed of a parallel read. Helpers decode blocks ahead into a ring of `2 × threads` slots
+// `[gap | block maximum]`; the parser takes the blocks in order through `reader` for the size and
+// content checks, and decodes a block itself when no helper has claimed it.
 class parallel_feed {
 public:
     static constexpr std::size_t gap = raw_window::gap;
@@ -185,7 +183,7 @@ private:
         }
     }
 
-    // Spec "Checksums": the thread that decodes a block checks its block checksum first.
+    // The thread that decodes a block checks its block checksum first.
     void decode(std::size_t number) noexcept {
         auto const& block = index_.blocks[number];
         auto const& frame = index_.frames[block.frame].info;

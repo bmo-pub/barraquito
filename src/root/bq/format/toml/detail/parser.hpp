@@ -24,8 +24,7 @@ auto find_child(Children& children, std::string_view key) {
     }
 }
 
-// ADR 0023: one recursive-descent parser that inserts straight into the Document through a
-// Profile policy.
+// Inserts straight into the Document through a Profile policy.
 template <class Policy, format::detail::document Tree>
 class parser {
 public:

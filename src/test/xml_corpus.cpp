@@ -152,8 +152,8 @@ std::vector<conformance_test> selected() {
 
 BOOST_AUTO_TEST_SUITE(xml_corpus)
 
-// Spec "Testing Decisions": the Native read of each input equals the Native read of its canonical
-// OUTPUT, up to the order of XML attributes (canonical form sorts them).
+// The Native read of each input equals the Native read of its canonical OUTPUT, up to the order of
+// XML attributes (canonical form sorts them).
 BOOST_AUTO_TEST_CASE(each_input_reads_as_its_canonical_output) {
     std::size_t skips_found = 0;
     for (auto const& test : selected()) {
@@ -172,7 +172,7 @@ BOOST_AUTO_TEST_CASE(each_input_reads_as_its_canonical_output) {
     BOOST_TEST(skips_found == skipped.size(), "every skipped test must be found");
 }
 
-// Spec "Testing Decisions": `read(write(D)) == D`, `D` the Native read of each input.
+// `read(write(D)) == D`, `D` the Native read of each input.
 BOOST_AUTO_TEST_CASE(each_native_document_reads_back_from_its_written_text) {
     for (auto const& test : selected()) {
         if (skipped.contains(test.id)) {
@@ -190,8 +190,8 @@ BOOST_AUTO_TEST_CASE(each_native_document_reads_back_from_its_written_text) {
     }
 }
 
-// Spec "Testing Decisions": `read(write(D)) == D` and `write(read(write(D))) == write(D)`, `D`
-// the Interop read of each input.
+// `read(write(D)) == D` and `write(read(write(D))) == write(D)`, `D` the Interop read of each
+// input.
 BOOST_AUTO_TEST_CASE(each_interop_document_reads_back_and_writes_the_same_text) {
     for (auto const& test : selected()) {
         if (skipped.contains(test.id)) {

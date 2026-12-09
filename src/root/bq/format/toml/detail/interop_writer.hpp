@@ -20,7 +20,7 @@
 
 namespace bq::format::toml::detail {
 
-// ADR 0022, 0030: only TOML's own names are written; every token is checked by the scalar lexer.
+// Only TOML's own names are written; every token is checked by the scalar lexer.
 template <class Emitter>
 class interop_writer {
 public:
@@ -70,7 +70,7 @@ private:
         return descriptor && descriptor->qualifier == qualifier;
     }
 
-    // ADR 0022: a `$bq:[[]]` sequence whose elements are all tables.
+    // A `$bq:[[]]` sequence whose elements are all tables.
     template <class Tree>
     static bool is_table_array(Tree const& tree) {
         return bq::format::annotation::kind(tree) == node_kind::sequence &&
@@ -81,7 +81,7 @@ private:
                });
     }
 
-    // ADR 0022: a `$bq:{.}` table with no Child that needs a section.
+    // A `$bq:{.}` table with no Child that needs a section.
     template <class Tree>
     static bool is_dotted(Tree const& tree) {
         return bq::format::annotation::kind(tree) == node_kind::mapping &&
@@ -91,8 +91,8 @@ private:
                                     [](auto const& child) { return is_section(child.second); });
     }
 
-    // ADR 0022: unmarked and `$bq:{[]}` tables, table arrays, and dotted tables that fall back
-    // can be sections.
+    // Unmarked and `$bq:{[]}` tables, table arrays, and dotted tables that fall back can be
+    // sections.
     template <class Tree>
     static bool is_section(Tree const& tree) {
         switch (bq::format::annotation::kind(tree)) {
@@ -220,7 +220,7 @@ private:
         return true;
     }
 
-    // ADR 0022: a dotted table writes one `a.b = …` pair per Child.
+    // A dotted table writes one `a.b = …` pair per Child.
     template <class Tree>
     bool pairs(std::string_view name, Tree const& tree, std::vector<std::string_view>& keys,
                pair_run& run) {

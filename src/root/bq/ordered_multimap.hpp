@@ -115,7 +115,7 @@ template <class Allocator, template <class, class> class OrderContainer>
 using order_of =
     OrderContainer<slot, typename std::allocator_traits<Allocator>::template rebind_alloc<slot>>;
 
-// ADR 0061: the static check of the destructor skip.
+// Whether the destructor may skip destroying elements when the resource ignores deallocation.
 template <class Key, class Mapped, class Allocator, template <class, class> class OrderContainer,
           class Self>
 consteval bool releases_elements() {

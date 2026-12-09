@@ -2,7 +2,6 @@
 
 #include <string_view>
 
-// ADR 0041, 0042, 0043.
 namespace bq::format::xml::detail::names {
 
 inline constexpr std::string_view attributes = "@";

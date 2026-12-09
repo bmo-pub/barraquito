@@ -30,7 +30,6 @@ static_assert(std::is_same_v<bq::format::ubjson::write_error, bq::format::write_
 
 BOOST_AUTO_TEST_SUITE(ubjson_error)
 
-// Spec "Public API": category names.
 BOOST_AUTO_TEST_CASE(categories_have_the_format_names) {
     BOOST_TEST(std::string_view(bq::format::category<bq::format::ubjson::read_errc>().name()) ==
                "bq.ubjson.read");
@@ -38,7 +37,6 @@ BOOST_AUTO_TEST_CASE(categories_have_the_format_names) {
                "bq.ubjson.write");
 }
 
-// Spec "Public API": each read code maps to its condition.
 BOOST_AUTO_TEST_CASE(each_read_code_maps_to_its_condition) {
     using bq::format::ubjson::read_errc;
     BOOST_TEST(matches_only(read_errc::syntax, condition::syntax));
@@ -50,7 +48,6 @@ BOOST_AUTO_TEST_CASE(each_read_code_maps_to_its_condition) {
         matches_none(std::error_code(99, bq::format::category<bq::format::ubjson::read_errc>())));
 }
 
-// Spec "Public API": each write code maps to its condition.
 BOOST_AUTO_TEST_CASE(each_write_code_maps_to_its_condition) {
     using bq::format::ubjson::write_errc;
     BOOST_TEST(matches_only(write_errc::sink_full, condition::sink_full));
@@ -59,7 +56,7 @@ BOOST_AUTO_TEST_CASE(each_write_code_maps_to_its_condition) {
         matches_none(std::error_code(99, bq::format::category<bq::format::ubjson::write_errc>())));
 }
 
-// Spec "Public API": a read error has its code and byte offset.
+// A read error has its code and byte offset.
 BOOST_AUTO_TEST_CASE(a_failed_read_reports_its_code_and_byte_offset) {
     auto const result = bq::ubjson.read("[Si\x03"
                                         "ab"sv);
@@ -70,7 +67,7 @@ BOOST_AUTO_TEST_CASE(a_failed_read_reports_its_code_and_byte_offset) {
     BOOST_TEST(error.offset == 6u);
 }
 
-// Spec "Public API": a write error has its code and offset.
+// A write error has its code and offset.
 BOOST_AUTO_TEST_CASE(a_failed_write_reports_its_code_and_offset) {
     std::array<std::byte, 2> out{};
     auto const result = bq::ubjson.write(bq::make_doc({{bq::self, "abc"}}), out);

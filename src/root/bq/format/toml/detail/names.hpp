@@ -5,7 +5,6 @@
 #include <optional>
 #include <string_view>
 
-// ADR 0022, 0030.
 namespace bq::format::toml::detail::names {
 
 namespace types {
