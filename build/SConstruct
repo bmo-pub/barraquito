@@ -57,6 +57,7 @@ USES = {
     'yaml_interop.cpp': ('json',),
     'yaml_read.cpp': ('json',),
     'yaml_write.cpp': ('json',),
+    'bqt.cpp': ('json',),
 }
 
 vars.Add(ListVariable('formats', 'Formats to build', 'all', FORMAT_NAMES))
@@ -401,7 +402,56 @@ library = format_env.StaticLibrary(project.Dir(f'bin/{config}/lib').File('barraq
                                    built_sources(library_sources))
 env.Alias('library', library)
 
-test_sources = without_missing_corpora(built_sources(objects.glob('test/*.cpp')))
+
+# ADR 0069: Boost.ProgramOptions links into the tool and its tests, never into the library.
+# Returns the construction variables that link it, or None when it is missing.
+def find_program_options():
+    library_paths = [os.path.join(boost_path, folder) for folder in ('stage/lib', 'lib')
+                     if boost_path and os.path.isdir(os.path.join(boost_path, folder))]
+    check_env = env.Clone()
+    check_env.Append(LIBPATH=library_paths)
+    conf = Configure(check_env, conf_dir=f'#/{config}/sconf', log_file=f'#/{config}/config.log')
+    found = conf.CheckLibWithHeader(
+        'boost_program_options', 'boost/program_options.hpp', 'c++',
+        call='boost::program_options::options_description("bqt").add_options()("help", "");',
+        autoadd=False)
+    conf.Finish()
+    if not found:
+        return None
+    link = {'LIBPATH': library_paths, 'LIBS': ['boost_program_options']}
+    if toolchain != 'msvc':
+        link['RPATH'] = library_paths
+    return link
+
+
+program_options = find_program_options()
+if program_options is None:
+    print(f'barraquito: note: Boost.ProgramOptions not found for {config} in dep/boost, '
+          f'BOOST_ROOT or the system library path; skipping the bqt tool and its tests')
+
+tool_programs = []
+tool_module = []
+if program_options:
+    tool_env = format_env.Clone()
+    tool_env.Append(LIBS=[library] + yaml_libs + xml_libs)
+    tool_env.Append(**program_options)
+    tool_module = tool_env.Object(objects.Dir('tool').File('bqt.cpp'))
+    bqt_program = tool_env.Program(
+        project.Dir(f'bin/{config}/tool').File('bqt' + env['PROGSUFFIX']),
+        tool_module + [objects.Dir('tool').File('bqt_main.cpp')])
+    env.Alias('bqt', bqt_program)
+    tool_programs.append(bqt_program)
+
+
+def without_missing_program_options(sources):
+    if program_options:
+        return sources
+    tool_test = objects.Dir('test').File('bqt.cpp')
+    return [source for source in sources if source != tool_test]
+
+
+test_sources = without_missing_program_options(
+    without_missing_corpora(built_sources(objects.glob('test/*.cpp'))))
 test_binary = project.Dir(f'bin/{config}/test').File('barraquito_test' + env['PROGSUFFIX'])
 test_env = format_env.Clone()
 test_env.Append(CPPDEFINES=corpus_defines)
@@ -409,7 +459,10 @@ if toolchain == 'msvc':
     # C4702 comes from the optimizer after inlining; tests instantiate codecs that always fail,
     # and /external:W0 does not reach it inside Boost.Test.
     test_env.Append(CXXFLAGS=['/wd4702'])
-test_program = test_env.Program(test_binary, test_sources, LIBS=[library] + yaml_libs + xml_libs)
+test_env.Append(LIBS=[library] + yaml_libs + xml_libs)
+if program_options:
+    test_env.Append(**program_options)
+test_program = test_env.Program(test_binary, test_sources + tool_module)
 
 run_tests = env.Alias('test', test_program, f'"{test_program[0].abspath}"')
 AlwaysBuild(run_tests)
@@ -443,4 +496,4 @@ for bench_source in built_sources(objects.glob('bench/*.cpp')):
     bench_programs.append(bench_program)
 env.Alias('bench', bench_programs)
 
-Default(test_program)
+Default(test_program, tool_programs)

@@ -13,8 +13,6 @@
 
 #include <cstddef>
 #include <filesystem>
-#include <fstream>
-#include <iterator>
 #include <memory_resource>
 #include <sstream>
 #include <string>
@@ -26,6 +24,7 @@ namespace mux = bq::format::mux;
 
 namespace fid = bq::format::id;
 
+using bq::test::content_of;
 using bq::test::bqd;
 
 mux::base const& bqd_base = bq::format::bqd::mux_base();
@@ -33,11 +32,6 @@ mux::base const& bqd_base = bq::format::bqd::mux_base();
 template <class Tree = bq::doc>
 Tree small_document() {
     return bq::make_tree<Tree>({{"name", "bq"}, {"list", {{"", "1"}, {"", "2"}}}});
-}
-
-std::string content_of(std::filesystem::path const& file) {
-    std::ifstream in(file, std::ios_base::binary);
-    return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
 }
 
 std::string const small_bytes = bqd("^<02>name~bq<00>list^<02>~1~2");

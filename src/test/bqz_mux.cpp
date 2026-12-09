@@ -14,7 +14,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
-#include <fstream>
 #include <iterator>
 #include <memory_resource>
 #include <ranges>
@@ -27,6 +26,8 @@ namespace {
 namespace mux = bq::format::mux;
 namespace fid = bq::format::id;
 namespace bqz = bq::format::bqz;
+
+using bq::test::content_of;
 
 mux::base const& bqz_base = bq::format::bqz::mux_base();
 
@@ -56,11 +57,6 @@ bq::doc wordy_document() {
         text += static_cast<char>('a' + (state >> 8) % 26);
     }
     return bq::make_doc({{"text", text}});
-}
-
-std::string content_of(std::filesystem::path const& file) {
-    std::ifstream in(file, std::ios_base::binary);
-    return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
 }
 
 std::string direct_write(bq::doc const& tree, bqz::write_options const& options = {}) {

@@ -12,7 +12,6 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
-#include <iterator>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -35,13 +34,9 @@ namespace fs = std::filesystem;
 
 using namespace std::string_view_literals;
 
+using bq::test::content_of;
 using bq::test::mux_failure;
 using bq::test::scratch_directory;
-
-std::string content_of(fs::path const& file) {
-    std::ifstream in(file, std::ios_base::binary);
-    return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
-}
 
 constexpr std::size_t mebibyte = std::size_t(1) << 20;
 

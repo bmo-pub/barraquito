@@ -10,7 +10,13 @@ The build looks for Boost in this order and prints which one it used:
 2. the `BOOST_ROOT` environment variable
 3. the compiler's default include paths
 
-Only header-only Boost libraries are used, so no Boost build step is needed.
+The library and its tests use only header-only Boost libraries. The `bqt` tool
+([doc/bqt.md](../doc/bqt.md)) and its tests also link the compiled Boost.ProgramOptions library
+(ADR 0069). The build checks, for each toolchain and variant, that `boost_program_options` links:
+from `stage/lib` or `lib` under `dep/boost` or `BOOST_ROOT` (a built Boost tree), else from the
+system library path. The library must be built for the same standard library (so a system Boost
+built with libstdc++ does not serve `clang-libcxx`). Without it, the build prints a note and skips
+the tool and its tests.
 
 ## rapidyaml
 

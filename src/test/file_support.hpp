@@ -3,6 +3,7 @@
 #include <atomic>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <random>
 #include <string>
 #include <string_view>
@@ -41,5 +42,10 @@ public:
 private:
     std::filesystem::path path_;
 };
+
+inline std::string content_of(std::filesystem::path const& file) {
+    std::ifstream in(file, std::ios_base::binary);
+    return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+}
 
 } // namespace bq::test
