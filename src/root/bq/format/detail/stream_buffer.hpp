@@ -1,5 +1,7 @@
 #pragma once
 
+#include <bq/detail/config.hpp>
+
 #include <cstddef>
 #include <memory>
 #include <span>
@@ -13,7 +15,7 @@ inline constexpr std::size_t large_input_bytes = std::size_t(1) << 20;
 
 inline constexpr std::size_t stream_piece_bytes = std::size_t(64) << 10;
 
-class stream_buffer {
+class BQ_PUBLIC_API stream_buffer {
 public:
     char* data() noexcept { return data_.get(); }
     std::size_t size() const noexcept { return size_; }
@@ -39,7 +41,7 @@ private:
 
 // Takes the thread's buffer out of its slot and puts it back at the end; a nested lease finds the
 // slot empty and gets a new buffer.
-class stream_buffer_lease {
+class BQ_PUBLIC_API stream_buffer_lease {
 public:
     stream_buffer_lease() noexcept;
     ~stream_buffer_lease();

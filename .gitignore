@@ -5,4 +5,6 @@ build/.*
 /dep/*
 !/dep/README.md
 !/dep/rapidyaml.cpp
+!/dep/ryml_private.hpp
 !/dep/expat_config.h
+!/dep/expat_rename.h

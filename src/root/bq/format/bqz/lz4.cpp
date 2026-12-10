@@ -21,8 +21,6 @@ static int LZ4_decompress_safe_partial_forceExtDict(const char*, char*, int, int
 #include <lz4.c>
 #include <xxhash.h>
 
-static_assert(LZ4_VERSION_NUMBER == 11101, "bqz is built and tested with lz4 1.11.1");
-
 namespace bq::format::bqz::detail {
 
 static_assert(sizeof(LZ4_stream_t) == lz4_stream_size);

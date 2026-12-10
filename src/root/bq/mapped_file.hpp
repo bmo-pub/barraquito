@@ -1,5 +1,7 @@
 #pragma once
 
+#include <bq/detail/config.hpp>
+
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -23,7 +25,7 @@ struct mapped_window {
 // A read-only memory mapping of a byte range of a file. Not handled: a file that shrinks while
 // mapped raises `SIGBUS` on POSIX; an I/O error in a mapped page raises `EXCEPTION_IN_PAGE_ERROR`
 // on Win32.
-class mapped_file {
+class BQ_PUBLIC_API mapped_file {
 public:
     mapped_file() noexcept = default;
     explicit mapped_file(std::filesystem::path const& file, std::uint64_t offset = 0,

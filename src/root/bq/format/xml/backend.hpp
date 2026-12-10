@@ -3,7 +3,7 @@
 #include <bq/format/frontend.hpp>
 #include <bq/format/profile.hpp>
 #include <bq/format/xml/detail/emitter.hpp>
-#include <bq/format/xml/detail/expat.hpp>
+#include <bq/format/xml/detail/events.hpp>
 #include <bq/format/xml/detail/interop_builder.hpp>
 #include <bq/format/xml/detail/interop_writer.hpp>
 #include <bq/format/xml/detail/native_builder.hpp>

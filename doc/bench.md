@@ -116,7 +116,9 @@ python3 ../src/bench/compress_bench.py ../bin/gcc-release/bench/compress_bench -
   On a WSL2 drvfs mount (a Windows folder), opening a file costs about 1–3 ms, so path loads of
   small files are 100× slower there (`scene-4KiB`: 2.8 ms against 17 µs). Generating the
   default corpus takes about 10 s.
-- **lz4 baseline.** `lz4` v1.11.1 from `dep/lz4` (dep/README.md), or `--lz4=PATH` or `LZ4`.
+- **lz4 baseline.** Any `lz4` CLI (an upstream release binary or an OS package; the results below
+  use v1.11.1), from `--lz4=PATH` or `BQ_LZ4_CLI` (dep/README.md). Without one, the script prints
+  a note and skips the lz4 columns and CLI checks.
   Flags: `-1 -B7 -BI -T1` (level 1, 4 MiB independent blocks, content checksum, one thread). The
   defaults change to `-B5 -BD` in v1.12.0, so the flags are always explicit. Columns: the frame
   size; `comp`/`dec (mem)`, the in-memory speed of `lz4 -b1 -B7 -BI -T1 -i1` (fastest run,
@@ -404,15 +406,16 @@ On Windows, in a "x64 Native Tools Command Prompt for VS 2022" (so that `cl.exe`
 
 ```bat
 pip install scons
-set BOOST_ROOT=C:\path\to\boost_1_86_0
+python build\fetch.py --bench
 cd build
 scons toolchain=msvc variant=release bench
 ..\bin\msvc-release\bench\json_bench.exe <inputs> > ..\bin\msvc-release\bench\json_bench.txt
 python ..\src\bench\bqd_bench.py ..\bin\msvc-release\bench\bqd_bench.exe --cpu=3 > ..\bin\msvc-release\bench\bqd_bench.txt
 ```
 
-- Boost must be a full release (1.83 or later). Only headers are used, so no Boost build step is
-  needed. `dep/boost` works instead of `BOOST_ROOT` (see `dep/README.md`).
+- `build/fetch.py` puts Boost in `dep/boost`; `BQ_BOOST_ROOT` names another Boost (1.83 or later;
+  see `dep/README.md`). SCons compiles Boost.ProgramOptions from its sources, so there is no Boost
+  build step.
 - MSVC builds define `BOOST_ALL_NO_LIB`, because Boost's auto-linking would otherwise ask for
   compiled Boost libraries that are not used.
 - `cmd.exe` does not expand wildcards such as `*.json`. Benchmarks link `setargv.obj` on MSVC, so

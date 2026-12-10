@@ -4,7 +4,8 @@
 Generates the synthetic corpus with compress_bench (if a file is missing), copies the real samples
 from dep/bqd-samples, then for each file runs compress_bench processes (bqd rows pinned to --cpu,
 bqz rows pinned to --bqz-cpus) and the pinned lz4 CLI (size, in-memory speed, file-to-file wall
-time), and checks that the CLI and bqz read each other's frames. See doc/bench.md.
+time), and checks that the CLI and bqz read each other's frames. The lz4 CLI comes from --lz4=PATH,
+then BQ_LZ4_CLI; without one, the lz4 columns and CLI checks are skipped. See doc/bench.md.
 """
 
 import argparse
@@ -28,9 +29,8 @@ BQZ_SAVES = ['bqz-save/1', 'bqz-save/4']
 BENCH_LINE = re.compile(r':\s*(\d+)\s*->\s*(\d+)\s*\(\s*[\d.]+\),\s*([\d.]+) MB/s,\s*([\d.]+) MB/s')
 
 
-def default_lz4():
-    name = 'lz4.exe' if sys.platform == 'win32' else 'lz4'
-    return os.environ.get('LZ4') or os.path.join(PROJECT, 'dep', 'lz4', 'programs', name)
+def lz4_cli(option, environ):
+    return option or environ.get('BQ_LZ4_CLI') or None
 
 
 def lz4_version(lz4):
@@ -95,14 +95,16 @@ def wall_seconds(command, repeat, cpu):
 
 def lz4_measure(lz4, path, args):
     packed = path + '.lz4'
-    subprocess.run([lz4, *LZ4_FLAGS, '-f', '-q', path, packed], check=True, stderr=subprocess.DEVNULL)
+    subprocess.run([lz4, *LZ4_FLAGS, '-f', '-q', path, packed], check=True,
+                   stderr=subprocess.DEVNULL)
     result = {'lz4-bytes': os.path.getsize(packed)}
     result['cli-comp'] = wall_seconds([lz4, *LZ4_FLAGS, '-f', '-q', path, packed], args.repeat,
                                       args.cpu)
     result['cli-dec'] = wall_seconds([lz4, '-d', '-f', '-q', packed, os.devnull], args.repeat,
                                      args.cpu)
     bench = subprocess.run([lz4, f'-b{LZ4_FLAGS[0][1:]}', *LZ4_FLAGS[1:], f'-i{args.lz4_seconds}',
-                            path], check=True, capture_output=True, text=True, preexec_fn=pinned(args.cpu))
+                            path], check=True, capture_output=True, text=True,
+                           preexec_fn=pinned(args.cpu))
     matches = BENCH_LINE.findall((bench.stdout + bench.stderr).replace('\r', '\n'))
     if matches:
         _, _, comp, dec = matches[-1]
@@ -172,11 +174,13 @@ def print_bqz(results, title):
           + f' {"us":>10} {"us":>10} {"us":>10} {"":>6}')
     totals = {}
     for name, loads, packed, checked in results:
-        lz4_ns = loads['bytes'] / packed['mem-comp'] * 1e3 if packed.get('mem-comp') else None
+        lz4_ns = (loads['bytes'] / packed['mem-comp'] * 1e3
+                  if packed and packed.get('mem-comp') else None)
+        vs_lz4 = (f'{(loads.get("bqz-bytes", 0) / packed["lz4-bytes"] - 1) * 100:7.2f}' if packed
+                  else f'{"-":>7}')
         target = (loads['bqz-save/1'] / (loads['bqd-save'] + lz4_ns)
                   if lz4_ns and loads.get('bqz-save/1') and loads.get('bqd-save') else None)
-        print(f'{name:24} {loads.get("bqz-bytes", 0):11} '
-              f'{(loads.get("bqz-bytes", 0) / packed["lz4-bytes"] - 1) * 100:7.2f} '
+        print(f'{name:24} {loads.get("bqz-bytes", 0):11} {vs_lz4} '
               + ' '.join(f'{gbps(loads["bytes"], loads.get(op)):>13}' for op in BQZ_LOADS)
               + f' {microseconds(loads.get("bqd-save"))} {microseconds(loads.get("bqz-save/1"))}'
               f' {microseconds(loads.get("bqz-save/4"))}'
@@ -186,17 +190,19 @@ def print_bqz(results, title):
             total = totals.setdefault(key, {'bytes': 0, 'bqz-bytes': 0, 'lz4-bytes': 0})
             total['bytes'] += loads['bytes']
             total['bqz-bytes'] += loads.get('bqz-bytes', 0)
-            total['lz4-bytes'] += packed['lz4-bytes']
+            total['lz4-bytes'] += packed['lz4-bytes'] if packed else 0
             for op in BQZ_LOADS + BQZ_SAVES + SAVES + ['doc-buffer', 'view-buffer']:
                 total[op] = total.get(op, 0) + (loads.get(op) or 0)
             total['lz4-comp'] = total.get('lz4-comp', 0) + (lz4_ns or 0)
     for key, total in totals.items():
-        target = total['bqz-save/1'] / (total['bqd-save'] + total['lz4-comp'])
-        print(f'{key:24} {total["bqz-bytes"]:11} '
-              f'{(total["bqz-bytes"] / total["lz4-bytes"] - 1) * 100:7.2f} '
+        target = (f'{total["bqz-save/1"] / (total["bqd-save"] + total["lz4-comp"]):6.2f}'
+                  if total['lz4-comp'] else f'{"-":>6}')
+        vs_lz4 = (f'{(total["bqz-bytes"] / total["lz4-bytes"] - 1) * 100:7.2f}'
+                  if total['lz4-bytes'] else f'{"-":>7}')
+        print(f'{key:24} {total["bqz-bytes"]:11} {vs_lz4} '
               + ' '.join(f'{gbps(total["bytes"], total[op]):>13}' for op in BQZ_LOADS)
               + f' {microseconds(total["bqd-save"])} {microseconds(total["bqz-save/1"])}'
-              f' {microseconds(total["bqz-save/4"])} {target:6.2f}')
+              f' {microseconds(total["bqz-save/4"])} {target}')
         print(f'{"":24} bqd doc-buffer {gbps(total["bytes"], total["doc-buffer"])} GB/s, '
               f'view-buffer {gbps(total["bytes"], total["view-buffer"])} GB/s')
 
@@ -210,9 +216,11 @@ def main():
     parser.add_argument('--samples-dir', default=os.path.join(PROJECT, 'dep', 'bqd-samples'),
                         help='real sample Documents (*.bqd), copied into the corpus')
     parser.add_argument('--no-samples', action='store_true')
-    parser.add_argument('--shape', help='comma list of shape names, or all (default: the default shapes)')
-    parser.add_argument('--lz4', default=default_lz4())
-    parser.add_argument('--lz4-seconds', type=int, default=1, help='lz4 -i: seconds per in-memory bench')
+    parser.add_argument('--shape',
+                        help='comma list of shape names, or all (default: the default shapes)')
+    parser.add_argument('--lz4', help='lz4 CLI (default: the BQ_LZ4_CLI environment variable)')
+    parser.add_argument('--lz4-seconds', type=int, default=1,
+                        help='lz4 -i: seconds per in-memory bench')
     parser.add_argument('--samples', type=int, default=3)
     parser.add_argument('--seconds', type=float, default=0.1)
     parser.add_argument('--warmup', type=float, default=0.5)
@@ -225,10 +233,15 @@ def main():
     parser.add_argument('--no-bqz', action='store_true', help='skip the bqz rows and checks')
     args = parser.parse_args()
 
-    if not os.path.exists(args.lz4):
-        sys.exit(f'lz4 not found at {args.lz4}: build it in dep/lz4 (dep/README.md) or set LZ4')
+    lz4 = lz4_cli(args.lz4, os.environ)
+    if lz4 and not os.path.exists(lz4):
+        sys.exit(f'lz4 CLI not found at {lz4}')
     started = time.monotonic()
-    print(f'# lz4 {lz4_version(args.lz4)} {" ".join(LZ4_FLAGS)}; corpus {args.corpus}')
+    if lz4:
+        print(f'# lz4 {lz4_version(lz4)} {" ".join(LZ4_FLAGS)}; corpus {args.corpus}')
+    else:
+        print(f'# no lz4 CLI (--lz4=PATH or BQ_LZ4_CLI): lz4 columns and CLI checks skipped; '
+              f'corpus {args.corpus}')
     print(f'{"file":24} {"bqd bytes":>11} {"entries":>8} {"lz4 bytes":>11} {"ratio":>7} '
           f'{"comp MB/s":>9} {"dec MB/s":>9} {"cli comp":>10} {"cli dec":>10} '
           + ' '.join(f'{op:>11}' for op in LOADS + SAVES))
@@ -237,16 +250,21 @@ def main():
     results = []
     for path in corpus_files(args, args.binary):
         loads = load_measure(args.binary, path, args, 'bqd', args.cpu)
-        packed = lz4_measure(args.lz4, path, args)
+        packed = lz4_measure(lz4, path, args) if lz4 else None
         name = os.path.relpath(path, args.corpus).removesuffix('.bqd')
-        print(f'{name:24} {loads["bytes"]:11} {loads["entries"]:8} {packed["lz4-bytes"]:11} '
-              f'{loads["bytes"] / packed["lz4-bytes"]:7.3f} '
-              f'{packed.get("mem-comp", 0):9.1f} {packed.get("mem-dec", 0):9.1f} '
-              f'{microseconds(packed["cli-comp"] * 1e9)} {microseconds(packed["cli-dec"] * 1e9)} '
+        if packed:
+            lz4_columns = (f'{packed["lz4-bytes"]:11} {loads["bytes"] / packed["lz4-bytes"]:7.3f} '
+                           f'{packed.get("mem-comp", 0):9.1f} {packed.get("mem-dec", 0):9.1f} '
+                           f'{microseconds(packed["cli-comp"] * 1e9)} '
+                           f'{microseconds(packed["cli-dec"] * 1e9)}')
+        else:
+            lz4_columns = (f'{"-":>11} {"-":>7} {"-":>9} {"-":>9} {microseconds(None)} '
+                           f'{microseconds(None)}')
+        print(f'{name:24} {loads["bytes"]:11} {loads["entries"]:8} {lz4_columns} '
               + ' '.join(f' {microseconds(loads.get(op))}' for op in LOADS + SAVES), flush=True)
         if not args.no_bqz:
             loads.update(load_measure(args.binary, path, args, 'bqz', args.bqz_cpus))
-            checked = cli_checks(args.binary, args.lz4, path, loads['bqz-file'])
+            checked = cli_checks(args.binary, lz4, path, loads['bqz-file']) if lz4 else '-'
             results.append((name, loads, packed, checked))
     if results:
         print_bqz(results, f'--executor={args.executor}')

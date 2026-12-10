@@ -159,6 +159,6 @@ cd build
 scons toolchain=gcc variant=release bqt
 ```
 
-The binary is `bin/<config>/tool/bqt`. The tool needs the compiled Boost.ProgramOptions library
-(see [dep/README.md](../dep/README.md)). Without it, the build prints a note and skips the tool
-and its tests. The library never includes or links it.
+The binary is `bin/<config>/tool/bqt`. The tool and its tests link Boost.ProgramOptions, which SCons
+compiles from the Boost sources into `bin/<config>/lib/boost_program_options` (see
+[dep/README.md](../dep/README.md)). The library never includes or links it.

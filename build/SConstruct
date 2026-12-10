@@ -1,5 +1,22 @@
 import os
+import subprocess
 import sys
+
+sys.path.insert(0, Dir('#').abspath)
+import deps
+import fetch
+import symbol_guard
+
+for fetch_flag, _ in fetch.FLAGS:
+    AddOption(fetch_flag, dest=f'fetch_{fetch_flag[2:]}', action='store_true')
+
+# `scons fetch` runs build/fetch.py, the only step that uses the network.
+if 'fetch' in COMMAND_LINE_TARGETS:
+    fetch_flags = [flag for flag, _ in fetch.FLAGS if GetOption(f'fetch_{flag[2:]}')]
+    fetch_status = subprocess.call([sys.executable, File('#/fetch.py').abspath] + fetch_flags)
+    if fetch_status or COMMAND_LINE_TARGETS == ['fetch']:
+        Exit(fetch_status)
+    Alias('fetch', [])
 
 TOOLCHAINS = ('gcc', 'clang', 'clang-libcxx', 'msvc')
 VARIANTS = ('debug', 'release')
@@ -8,6 +25,8 @@ vars = Variables(None, ARGUMENTS)
 vars.Add(EnumVariable('toolchain', 'Compiler toolchain', 'msvc' if os.name == 'nt' else 'gcc',
                       allowed_values=TOOLCHAINS))
 vars.Add(EnumVariable('variant', 'Build variant', 'debug', allowed_values=VARIANTS))
+vars.Add(EnumVariable('link', 'Library kind; shared output goes to bin/<config>-shared', 'static',
+                      allowed_values=('static', 'shared')))
 vars.Add(BoolVariable('sanitize', 'Use AddressSanitizer and UBSan in debug builds', True))
 
 
@@ -24,7 +43,7 @@ class Format:
                 source.name.startswith((f'{self.name}_', f'{self.name}.')))
 
 
-# ADR 0056: one entry per Format. A source belongs to the Format whose name is a path component
+# One entry per Format. A source belongs to the Format whose name is a path component
 # or starts its file name (`<name>_`, `<name>.`), or that lists it in `extras`.
 FORMATS = (
     Format('bqd'),
@@ -33,7 +52,7 @@ FORMATS = (
     Format('yaml', dependency='rapidyaml'),
     Format('toml'),
     Format('ue_ini'),
-    Format('xml', dependency='Expat'),
+    Format('xml', dependency='expat'),
     Format('cbor'),
     Format('msgpack'),
     Format('bson'),
@@ -66,84 +85,100 @@ probe = Environment(variables=vars, tools=[])
 toolchain = probe['toolchain']
 variant = probe['variant']
 config = f'{toolchain}-{variant}'
+shared = probe['link'] == 'shared'
+# The build and output folder: the config, plus `-shared` for the shared library.
+build_name = f'{config}-shared' if shared else config
+# No ABI promise: the soname changes with every version.
+LIBRARY_VERSION = '0.1'
 
 project = Dir('#/..')
 source_root = project.Dir('src/root')
 
 
-def find_boost():
-    bundled = project.Dir('dep/boost')
-    if os.path.isfile(os.path.join(bundled.abspath, 'boost', 'version.hpp')):
-        return bundled.abspath, 'dep/boost'
-    if os.environ.get('BOOST_ROOT'):
-        return os.environ['BOOST_ROOT'], 'BOOST_ROOT'
-    return None, 'system include path'
+if not GetOption('help'):
+    release_note = fetch.daily_check(
+        deps.MANIFEST, File('#/deps.lock').abspath, project.Dir('dep/.cache').abspath,
+        list_releases=lambda repository: fetch.github_releases(repository, timeout=5))
+    if release_note:
+        print(f'barraquito: note: {release_note}')
 
 
-def find_rapidyaml():
-    bundled = project.Dir('dep/rapidyaml').abspath
-    if os.path.isfile(os.path.join(bundled, 'ryml_all.hpp')):
-        return bundled, 'dep/rapidyaml'
-    root = os.environ.get('RYML_ROOT')
-    if root and os.path.isfile(os.path.join(root, 'ryml_all.hpp')):
-        return root, 'RYML_ROOT'
-    return None, None
+class Use:
+    """How the build uses one manifest entry of build/deps.py.
+
+    The entry is used when one of `formats` is built, or always when `formats` is empty. The build
+    uses the folder `subfolder` of the entry. `define` names the macro for a corpus folder (a
+    string literal, forward slashes) or a bench baseline (1). Test `sources` build only when the
+    entry is used and found. `skipped` names what the build skips without the entry; None means
+    the entry is required.
+    """
+
+    def __init__(self, skipped, formats=(), subfolder='', define=None, sources=()):
+        self.skipped = skipped
+        self.formats = formats
+        self.subfolder = subfolder
+        self.define = define
+        self.sources = sources
 
 
-def find_expat():
-    bundled = project.Dir('dep/expat').abspath
-    if os.path.isfile(os.path.join(bundled, 'lib', 'xmlparse.c')):
-        return bundled, 'dep/expat'
-    root = os.environ.get('EXPAT_ROOT')
-    if root and os.path.isfile(os.path.join(root, 'lib', 'xmlparse.c')):
-        return os.path.abspath(root), 'EXPAT_ROOT'
-    return None, None
-
-
-# ADR 0066: bqz compiles a private copy of lz4's block API (src/root/bq/format/bqz/lz4.cpp).
-def find_lz4():
-    bundled = project.Dir('dep/lz4').abspath
-    if os.path.isfile(os.path.join(bundled, 'lib', 'lz4.c')):
-        return bundled, 'dep/lz4'
-    root = os.environ.get('LZ4_ROOT')
-    if root and os.path.isfile(os.path.join(root, 'lib', 'lz4.c')):
-        return os.path.abspath(root), 'LZ4_ROOT'
-    return None, None
-
-
-# Benchmark-only dependencies (doc/bench.md): (name, dep folder, environment variable, file that
-# marks the include folder, include subfolder, define). The library and tests never see them.
-BENCH_DEPENDENCIES = (
-    ('FlexBuffers', 'flatbuffers', 'FLATBUFFERS_ROOT', 'include/flatbuffers/flexbuffers.h',
-     'include', 'BQ_BENCH_FLEXBUFFERS'),
-    ('zpp_bits', 'zpp_bits', 'ZPP_BITS_ROOT', 'zpp_bits.h', '', 'BQ_BENCH_ZPP_BITS'),
-)
-
-
-def find_bench_dependency(folder, env_var, marker):
-    bundled = project.Dir('dep').Dir(folder).abspath
-    if os.path.isfile(os.path.join(bundled, marker)):
-        return bundled, f'dep/{folder}'
-    root = os.environ.get(env_var)
-    if root and os.path.isfile(os.path.join(root, marker)):
-        return os.path.abspath(root), env_var
-    return None, None
-
-
-boost_path, boost_origin = find_boost()
-print(f'barraquito: {config}, Boost from {boost_origin}' +
-      (f' ({boost_path})' if boost_path else ''))
-
-rapidyaml_path, rapidyaml_origin = find_rapidyaml()
-expat_path, expat_origin = find_expat()
-lz4_path, lz4_origin = find_lz4()
-dependency_paths = {'rapidyaml': rapidyaml_path, 'Expat': expat_path, 'lz4': lz4_path}
-dependency_notes = {
-    'rapidyaml': 'rapidyaml not found in dep/rapidyaml or RYML_ROOT; '
-                 'skipping the YAML library, tests and bench',
-    'Expat': 'Expat not found in dep/expat or EXPAT_ROOT; skipping the XML library and tests',
-    'lz4': 'lz4 not found in dep/lz4 or LZ4_ROOT; skipping the bqz library, tests and bench',
+DEPENDENCY_USES = {
+    'boost': Use(None),
+    'rapidyaml': Use('the YAML library, tests and bench', ('yaml',)),
+    'expat': Use('the XML library and tests', ('xml',)),
+    'lz4': Use('the bqz library, tests and bench', ('bqz',)),
+    'json': Use('the JSON bench-file round-trip test and json_bench defaults', ('json',),
+                'bench/data', 'BQ_CORPUS_JSON_BENCH_DATA'),
+    'JSONTestSuite': Use('the JSONTestSuite corpus test', ('json',), 'test_parsing',
+                         'BQ_CORPUS_JSON_TEST_SUITE'),
+    'json5-tests': Use('the json5-tests corpus test', ('json',), define='BQ_CORPUS_JSON5_TESTS'),
+    'yaml-test-suite': Use('the yaml-test-suite corpus test', ('yaml',),
+                           define='BQ_CORPUS_YAML_TEST_SUITE', sources=('yaml_corpus.cpp',)),
+    'toml-test': Use('the toml-test corpus test', ('toml',), define='BQ_CORPUS_TOML_TEST',
+                     sources=('toml_corpus.cpp',)),
+    'cbor-test-vectors': Use('the cbor-test-vectors corpus test', ('cbor',),
+                             define='BQ_CORPUS_CBOR_TEST_VECTORS', sources=('cbor_corpus.cpp',)),
+    'msgpack-test-suite': Use('the msgpack-test-suite corpus test', ('msgpack',),
+                              define='BQ_CORPUS_MSGPACK_TEST_SUITE',
+                              sources=('msgpack_corpus.cpp',)),
+    'json_test_data': Use('the json_test_data corpus test', ('ubjson', 'bson'),
+                          define='BQ_CORPUS_JSON_TEST_DATA', sources=('ubjson_corpus.cpp',)),
+    'bson-corpus': Use('the bson-corpus corpus test', ('bson',), define='BQ_CORPUS_BSON_CORPUS',
+                       sources=('bson_corpus.cpp',)),
+    'csv-spectrum': Use('the csv-spectrum corpus test', ('csv',), define='BQ_CORPUS_CSV_SPECTRUM',
+                        sources=('csv_corpus.cpp',)),
+    'UnrealEngine': Use('the Unreal INI corpus test', ('ue_ini',), 'Engine/Config',
+                        'BQ_CORPUS_UNREAL_ENGINE_CONFIG', sources=('ue_ini_corpus.cpp',)),
+    'xmlts': Use('the xmlts corpus test', ('xml',), define='BQ_CORPUS_XMLTS',
+                 sources=('xml_corpus.cpp',)),
+    'flatbuffers': Use('its bqd_bench rows', subfolder='include', define='BQ_BENCH_FLEXBUFFERS'),
+    'zpp_bits': Use('its bqd_bench rows', define='BQ_BENCH_ZPP_BITS'),
 }
+
+
+class LocalDependency:
+    """One manifest entry as this build finds and uses it. `path` is set when it is used."""
+
+    def __init__(self, entry, location):
+        self.entry = entry
+        self.location = location
+        self.use = DEPENDENCY_USES[entry.name]
+        self.missing_note = deps.missing_note(entry)
+        self.path = None
+
+    def is_wanted(self, formats):
+        return not self.use.formats or bool(formats.intersection(self.use.formats))
+
+
+dependencies = {entry.name: LocalDependency(
+                    entry, deps.locate(entry, project.Dir('dep').abspath, os.environ))
+                for entry in deps.MANIFEST}
+
+boost = dependencies['boost']
+if not boost.location:
+    print(f'barraquito: error: Boost is required; {boost.missing_note}')
+    Exit(1)
+boost_path = boost.path = boost.location.path
+print(f'barraquito: {build_name}, Boost from {boost.location.origin} ({boost_path})')
 
 
 def select_formats():
@@ -153,12 +188,14 @@ def select_formats():
     for format in FORMATS:
         if format.name not in selected:
             continue
-        if format.dependency and not dependency_paths[format.dependency]:
+        dependency = dependencies.get(format.dependency)
+        if dependency and not dependency.location:
             if format.name in requested:
-                print(f'barraquito: error: formats={format.name} needs {format.dependency}, '
-                      f'which is missing')
+                print(f'barraquito: error: formats={format.name} needs {format.dependency}; '
+                      f'{dependency.missing_note}')
                 Exit(1)
-            print(f'barraquito: note: {dependency_notes[format.dependency]}')
+            print(f'barraquito: note: {dependency.missing_note}; '
+                  f'skipping {dependency.use.skipped}')
             continue
         built.add(format.name)
     return built
@@ -169,18 +206,38 @@ print('barraquito: formats: ' +
       (', '.join(name for name in FORMAT_NAMES if name in built_formats) or 'none'))
 format_defines = [(format.define, int(format.name in built_formats)) for format in FORMATS]
 
-if 'yaml' not in built_formats:
-    rapidyaml_path = None
-if 'xml' not in built_formats:
-    expat_path = None
-if 'bqz' not in built_formats:
-    lz4_path = None
-if rapidyaml_path:
-    print(f'barraquito: rapidyaml from {rapidyaml_origin} ({rapidyaml_path})')
-if expat_path:
-    print(f'barraquito: Expat from {expat_origin} ({expat_path})')
-if lz4_path:
-    print(f'barraquito: lz4 from {lz4_origin} ({lz4_path})')
+DEPENDENCY_LABELS = {deps.LIBRARY: '', deps.TESTS: 'corpus ', deps.BENCH: 'bench baseline '}
+
+
+def use_found_dependencies():
+    for name, dependency in dependencies.items():
+        if dependency.use.skipped is None or not dependency.is_wanted(built_formats):
+            continue
+        if dependency.location:
+            dependency.path = os.path.join(dependency.location.path,
+                                           *filter(None, [dependency.use.subfolder]))
+            print(f'barraquito: {DEPENDENCY_LABELS[dependency.entry.group]}{name} from '
+                  f'{dependency.location.origin} ({dependency.path})')
+        else:
+            print(f'barraquito: note: {dependency.missing_note}; '
+                  f'skipping {dependency.use.skipped}')
+
+
+use_found_dependencies()
+rapidyaml_path = dependencies['rapidyaml'].path
+expat_path = dependencies['expat'].path
+lz4_path = dependencies['lz4'].path
+
+
+def used_in(group):
+    return [dependency for dependency in dependencies.values()
+            if dependency.entry.group == group and dependency.path]
+
+
+corpus_defines = [(corpus.use.define, '\\"{}\\"'.format(corpus.path.replace(os.sep, '/')))
+                  for corpus in used_in(deps.TESTS)]
+bench_includes = [baseline.path for baseline in used_in(deps.BENCH)]
+bench_defines = [(baseline.use.define, 1) for baseline in used_in(deps.BENCH)]
 
 
 def required_formats(source):
@@ -196,107 +253,26 @@ def built_sources(sources):
     return [source for source in sources if is_built(source)]
 
 
-bench_includes = []
-bench_defines = []
-for name, folder, env_var, marker, subfolder, define in BENCH_DEPENDENCIES:
-    path, origin = find_bench_dependency(folder, env_var, marker)
-    if path:
-        print(f'barraquito: bench dependency {name} from {origin} ({path})')
-        bench_includes.append(os.path.join(path, subfolder) if subfolder else path)
-        bench_defines.append((define, 1))
-    else:
-        print(f'barraquito: note: {name} not found in dep/{folder} or {env_var}; '
-              f'skipping its bqd_bench rows')
-
-
-class Corpus:
-    def __init__(self, folder, define, user, formats, sources=(), env_var=None,
-                 env_subfolder=None):
-        self.folder = folder
-        self.define = define
-        self.user = user
-        self.sources = sources
-        self.env_var = env_var
-        self.env_subfolder = env_subfolder
-        self.formats = formats
-        self.path = None
-
-
-# A corpus is present when its folder exists, or else the folder named by its environment variable
-# (with `env_subfolder` beneath it when set). The define holds the folder's absolute path as a
-# string literal (forward slashes). Test sources listed in `sources` build only with the corpus.
-# A corpus is skipped when none of its `formats` is built.
-CORPORA = (
-    Corpus('json/bench/data', 'BQ_CORPUS_JSON_BENCH_DATA',
-           'the JSON bench-file round-trip test and json_bench defaults', ('json',)),
-    Corpus('JSONTestSuite/test_parsing', 'BQ_CORPUS_JSON_TEST_SUITE',
-           'the JSONTestSuite corpus test', ('json',)),
-    Corpus('json5-tests', 'BQ_CORPUS_JSON5_TESTS', 'the json5-tests corpus test', ('json',)),
-    Corpus('yaml-test-suite', 'BQ_CORPUS_YAML_TEST_SUITE', 'the yaml-test-suite corpus test',
-           ('yaml',), sources=('yaml_corpus.cpp',)),
-    Corpus('toml-test', 'BQ_CORPUS_TOML_TEST', 'the toml-test corpus test', ('toml',),
-           sources=('toml_corpus.cpp',), env_var='TOML_TEST_ROOT'),
-    Corpus('cbor-test-vectors', 'BQ_CORPUS_CBOR_TEST_VECTORS', 'the cbor-test-vectors corpus test',
-           ('cbor',), sources=('cbor_corpus.cpp',), env_var='CBOR_TEST_VECTORS_ROOT'),
-    Corpus('msgpack-test-suite', 'BQ_CORPUS_MSGPACK_TEST_SUITE',
-           'the msgpack-test-suite corpus test', ('msgpack',), sources=('msgpack_corpus.cpp',),
-           env_var='MSGPACK_TEST_SUITE_ROOT'),
-    Corpus('json_test_data', 'BQ_CORPUS_JSON_TEST_DATA', 'the json_test_data corpus test',
-           ('ubjson', 'bson'), sources=('ubjson_corpus.cpp',), env_var='JSON_TEST_DATA_ROOT'),
-    Corpus('bson-corpus', 'BQ_CORPUS_BSON_CORPUS', 'the bson-corpus corpus test', ('bson',),
-           sources=('bson_corpus.cpp',), env_var='BSON_CORPUS_ROOT'),
-    Corpus('csv-spectrum', 'BQ_CORPUS_CSV_SPECTRUM', 'the csv-spectrum corpus test', ('csv',),
-           sources=('csv_corpus.cpp',), env_var='CSV_SPECTRUM_ROOT'),
-    Corpus('UnrealEngine/Engine/Config', 'BQ_CORPUS_UNREAL_ENGINE_CONFIG',
-           'the Unreal INI corpus test', ('ue_ini',), sources=('ue_ini_corpus.cpp',),
-           env_var='UNREAL_ENGINE_ROOT', env_subfolder='Engine/Config'),
-    Corpus('xmlts', 'BQ_CORPUS_XMLTS', 'the xmlts corpus test', ('xml',),
-           sources=('xml_corpus.cpp',), env_var='XMLTS_ROOT'),
-)
-
-
-def find_corpora():
-    for corpus in CORPORA:
-        if not built_formats.intersection(corpus.formats):
-            continue
-        folder = project.Dir('dep').Dir(corpus.folder).abspath
-        fallback = os.environ.get(corpus.env_var) if corpus.env_var else None
-        if fallback and corpus.env_subfolder:
-            fallback = os.path.join(fallback, corpus.env_subfolder)
-        if os.path.isdir(folder):
-            corpus.path = folder.replace(os.sep, '/')
-            print(f'barraquito: corpus dep/{corpus.folder} found')
-        elif fallback and os.path.isdir(fallback):
-            corpus.path = os.path.abspath(fallback).replace(os.sep, '/')
-            print(f'barraquito: corpus {corpus.folder} from {corpus.env_var} ({corpus.path})')
-        else:
-            env_folder = '/'.join(filter(None, (corpus.env_var, corpus.env_subfolder)))
-            searched = f'dep/{corpus.folder}' + (f' or {env_folder}' if corpus.env_var else '')
-            print(f'barraquito: note: {searched} not found; skipping {corpus.user}')
-
-
-find_corpora()
-corpus_defines = [(corpus.define, f'\\"{corpus.path}\\"') for corpus in CORPORA if corpus.path]
-
-
 def without_missing_corpora(sources):
-    missing = {name for corpus in CORPORA if not corpus.path for name in corpus.sources}
+    missing = {name for dependency in dependencies.values() if not dependency.path
+               for name in dependency.use.sources}
     return [source for source in sources if source.name not in missing]
+
+
+def by_toolchain(msvc, gnu):
+    return msvc if toolchain == 'msvc' else gnu
+
+
+def add_system_include(target_env, path):
+    target_env.Append(CXXFLAGS=by_toolchain([f'/external:I{path}', '/external:W0'],
+                                            ['-isystem', path]))
+
 
 def gnu_environment(compiler, tools, libcxx=False):
     env = Environment(variables=vars, tools=tools, CXX=compiler, LINK=compiler,
                       ENV={'PATH': os.environ.get('PATH', '')})
     env.Append(CXXFLAGS=['-std=c++23', '-Wall', '-Wextra', '-Wpedantic'],
                CPPPATH=[source_root])
-    if boost_path:
-        env.Append(CXXFLAGS=['-isystem', boost_path])
-    if rapidyaml_path:
-        env.Append(CXXFLAGS=['-isystem', rapidyaml_path], CPPDEFINES=[('RYML_USE_ASSERT', 0)])
-    if expat_path:
-        env.Append(CXXFLAGS=['-isystem', os.path.join(expat_path, 'lib')],
-                   CPPDEFINES=['XML_STATIC'])
-    if lz4_path:
-        env.Append(CXXFLAGS=['-isystem', os.path.join(lz4_path, 'lib')])
     if libcxx:
         env.Append(CXXFLAGS=['-stdlib=libc++'], LINKFLAGS=['-stdlib=libc++'])
     if variant == 'debug':
@@ -318,21 +294,14 @@ def msvc_environment():
                          # C4324 only reports padding that an alignas asks for.
                          '/wd4324'],
                CPPPATH=[source_root], CPPDEFINES=['BOOST_ALL_NO_LIB'])
-    if boost_path:
-        env.Append(CXXFLAGS=[f'/external:I{boost_path}', '/external:W0'])
-    if rapidyaml_path:
-        env.Append(CXXFLAGS=[f'/external:I{rapidyaml_path}', '/external:W0'],
-                   CPPDEFINES=[('RYML_USE_ASSERT', 0)])
-    if expat_path:
-        env.Append(CXXFLAGS=[f'/external:I{os.path.join(expat_path, "lib")}', '/external:W0'],
-                   CPPDEFINES=['XML_STATIC'])
-    if lz4_path:
-        env.Append(CXXFLAGS=[f'/external:I{os.path.join(lz4_path, "lib")}', '/external:W0'])
     if variant == 'debug':
         env.Append(BQ_VARIANT_FLAGS=['/Od', '/Z7', '/MDd'], LINKFLAGS=['/DEBUG'])
     else:
         env.Append(BQ_VARIANT_FLAGS=['/O2', '/MD'], CPPDEFINES=['NDEBUG'])
     env.Append(CXXFLAGS=['$BQ_VARIANT_FLAGS'])
+    if shared:
+        # C4251/C4275: exported classes with members or bases from the standard library.
+        env.Append(CXXFLAGS=['/wd4251', '/wd4275'])
     return env
 
 
@@ -344,21 +313,49 @@ elif toolchain == 'clang-libcxx':
     env = gnu_environment('clang++', ['clangxx', 'gnulink', 'ar'], libcxx=True)
 else:
     env = msvc_environment()
+add_system_include(env, boost_path)
+if lz4_path:
+    add_system_include(env, os.path.join(lz4_path, 'lib'))
 
-Help(vars.GenerateHelpText(env))
+Help('scons fetch options:\n' +
+     ''.join(f'  {flag:<10}{text}\n' for flag, text in fetch.FLAGS) +
+     vars.GenerateHelpText(env))
 
-objects = Dir(f'#/{config}/obj')
+objects = Dir(f'#/{build_name}/obj')
 VariantDir(objects, project.Dir('src'), duplicate=False)
 
 
-yaml_libs = []
+# The shared library exports only what BQ_PUBLIC_API (bq/detail/config.hpp) marks.
+def use_library_visibility(target_env):
+    if shared and toolchain != 'msvc':
+        target_env.Append(CCFLAGS=['-fPIC', '-fvisibility=hidden'])
+
+
+def library_object(target_env, source):
+    if shared:
+        return target_env.SharedObject(source)
+    return target_env.Object(source)
+
+
+rapidyaml_wrapper = project.File('dep/ryml_private.hpp')
+
+
+# rapidyaml under the bq_ names of dep/ryml_private.hpp, the only header that includes it.
+def use_private_rapidyaml(target_env):
+    add_system_include(target_env, rapidyaml_path)
+    add_system_include(target_env, project.Dir('dep').abspath)
+    target_env.Append(CPPDEFINES=[('RYML_USE_ASSERT', 0)])
+
+
+rapidyaml_objects = []
 if rapidyaml_path:
-    dep_objects = Dir(f'#/{config}/dep')
+    dep_objects = Dir(f'#/{build_name}/dep')
     VariantDir(dep_objects, project.Dir('dep'), duplicate=False)
-    rapidyaml_library = env.StaticLibrary(project.Dir(f'bin/{config}/lib').File('rapidyaml').abspath,
-                                          dep_objects.File('rapidyaml.cpp'))
-    env.Alias('rapidyaml', rapidyaml_library)
-    yaml_libs = list(rapidyaml_library)
+    rapidyaml_env = env.Clone()
+    use_private_rapidyaml(rapidyaml_env)
+    use_library_visibility(rapidyaml_env)
+    rapidyaml_objects = library_object(rapidyaml_env, dep_objects.File('rapidyaml.cpp'))
+    env.Alias('rapidyaml', rapidyaml_objects)
 
 
 # The same platform test as dep/expat_config.h, which keys on _WIN32, __APPLE__ and the BSDs.
@@ -370,10 +367,22 @@ def expat_random_source():
     return 'random_getrandom.c'
 
 
-# ADR 0035: Expat is C, built with the toolchain and variant flags of the C++ code.
-xml_libs = []
+expat_rename = project.File('dep/expat_rename.h')
+
+
+# Expat and the XML .cpp files see Expat's symbols under the bq_ names of dep/expat_rename.h.
+def use_private_expat(target_env):
+    target_env.Append(CPPDEFINES=['XML_STATIC'])
+    target_env.Append(CCFLAGS=by_toolchain([f'/FI{expat_rename.abspath}'],
+                                           ['-include', expat_rename.abspath]))
+
+
+# Expat is C, built with the toolchain and variant flags of the C++ code.
+expat_objects = []
 if expat_path:
     expat_env = env.Clone()
+    use_private_expat(expat_env)
+    use_library_visibility(expat_env)
     if toolchain == 'msvc':
         expat_env.Append(CFLAGS=['$BQ_VARIANT_FLAGS', '/W0'],
                          CPPDEFINES=['_CRT_SECURE_NO_WARNINGS'])
@@ -381,14 +390,13 @@ if expat_path:
         expat_env.Tool('gcc' if toolchain == 'gcc' else 'clang')
         expat_env.Append(CFLAGS=['-std=c11', '$BQ_VARIANT_FLAGS'])
     expat_env.Append(CPPPATH=[project.Dir('dep')])
-    expat_objects = Dir(f'#/{config}/expat')
-    VariantDir(expat_objects, Dir(expat_path), duplicate=False)
+    expat_sources_dir = Dir(f'#/{build_name}/expat')
+    VariantDir(expat_sources_dir, Dir(expat_path), duplicate=False)
     expat_sources = ('xmlparse.c', 'xmlrole.c', 'xmltok.c', 'xcs.c', expat_random_source())
-    expat_library = expat_env.StaticLibrary(
-        project.Dir(f'bin/{config}/lib').File('expat').abspath,
-        [expat_objects.Dir('lib').File(name) for name in expat_sources])
-    env.Alias('expat', expat_library)
-    xml_libs = list(expat_library)
+    expat_objects = [library_object(expat_env, expat_sources_dir.Dir('lib').File(name))
+                     for name in expat_sources]
+    Depends(expat_objects, expat_rename)
+    env.Alias('expat', expat_objects)
 
 format_env = env.Clone()
 format_env.Append(CPPDEFINES=format_defines)
@@ -398,102 +406,141 @@ for directory, _, files in sorted(os.walk(source_root.abspath)):
     relative = os.path.relpath(directory, project.Dir('src').abspath)
     library_sources += [objects.Dir(relative).File(name) for name in sorted(files)
                         if name.endswith('.cpp')]
-library = format_env.StaticLibrary(project.Dir(f'bin/{config}/lib').File('barraquito').abspath,
-                                   built_sources(library_sources))
+xml_format = next(format for format in FORMATS if format.name == 'xml')
+yaml_format = next(format for format in FORMATS if format.name == 'yaml')
+library_env = format_env.Clone()
+use_library_visibility(library_env)
+if shared:
+    library_env.Append(CPPDEFINES=['BQ_SHARED_BUILD'])
+library_objects = expat_objects + rapidyaml_objects
+if expat_path:
+    xml_env = library_env.Clone()
+    use_private_expat(xml_env)
+    add_system_include(xml_env, os.path.join(expat_path, 'lib'))
+    xml_objects = [library_object(xml_env, source) for source in built_sources(library_sources)
+                   if xml_format.owns(source)]
+    Depends(xml_objects, expat_rename)
+    library_objects += xml_objects
+if rapidyaml_path:
+    yaml_env = library_env.Clone()
+    use_private_rapidyaml(yaml_env)
+    yaml_objects = [library_object(yaml_env, source) for source in built_sources(library_sources)
+                    if yaml_format.owns(source)]
+    Depends(yaml_objects, rapidyaml_wrapper)
+    library_objects += yaml_objects
+library_objects += [library_object(library_env, source)
+                    for source in built_sources(library_sources)
+                    if not xml_format.owns(source) and not yaml_format.owns(source)]
+library_dir = project.Dir(f'bin/{build_name}/lib')
+if not shared:
+    library = library_env.StaticLibrary(library_dir.File('barraquito').abspath, library_objects)
+    library_libs = dict(LIBS=[library])
+elif toolchain == 'msvc':
+    # An unversioned barraquito.dll with its import library barraquito.lib.
+    library = library_env.SharedLibrary(library_dir.File('barraquito').abspath, library_objects)
+    library_libs = dict(LIBS=['barraquito'], LIBPATH=[library_dir])
+else:
+    library_env.Append(SHLINKFLAGS=['-Wl,--exclude-libs,ALL'])
+    library = library_env.SharedLibrary(
+        library_dir.File('barraquito').abspath, library_objects,
+        SHLIBVERSION=LIBRARY_VERSION, SONAME=f'libbarraquito.so.{LIBRARY_VERSION}')
+    library_libs = dict(LIBS=['barraquito'], LIBPATH=[library_dir], RPATH=[library_dir.abspath])
+
+
+def guard_library_symbols(target, source, env):
+    errors = symbol_guard.check(target[0].abspath, toolchain,
+                                expat_objects=[node.abspath for node in Flatten(expat_objects)],
+                                env=env['ENV'])
+    for error in errors:
+        print(error)
+    if errors:
+        os.remove(target[0].abspath)
+        return 1
+    return 0
+
+
+# build/symbol_guard.py: a strong symbol outside bq::, bq_ and bq_c4:: means a private
+# dependency leaks.
+AddPostAction(library, Action(guard_library_symbols, 'barraquito: checking library symbols'))
 env.Alias('library', library)
 
-
-# ADR 0069: Boost.ProgramOptions links into the tool and its tests, never into the library.
-# Returns the construction variables that link it, or None when it is missing.
-def find_program_options():
-    library_paths = [os.path.join(boost_path, folder) for folder in ('stage/lib', 'lib')
-                     if boost_path and os.path.isdir(os.path.join(boost_path, folder))]
-    check_env = env.Clone()
-    check_env.Append(LIBPATH=library_paths)
-    conf = Configure(check_env, conf_dir=f'#/{config}/sconf', log_file=f'#/{config}/config.log')
-    found = conf.CheckLibWithHeader(
-        'boost_program_options', 'boost/program_options.hpp', 'c++',
-        call='boost::program_options::options_description("bqt").add_options()("help", "");',
-        autoadd=False)
-    conf.Finish()
-    if not found:
-        return None
-    link = {'LIBPATH': library_paths, 'LIBS': ['boost_program_options']}
-    if toolchain != 'msvc':
-        link['RPATH'] = library_paths
-    return link
+if shared:
+    # Programs that link the shared library build with BQ_SHARED_LINK, as users do.
+    format_env.Append(CPPDEFINES=['BQ_SHARED_LINK'])
 
 
-program_options = find_program_options()
-if program_options is None:
-    print(f'barraquito: note: Boost.ProgramOptions not found for {config} in dep/boost, '
-          f'BOOST_ROOT or the system library path; skipping the bqt tool and its tests')
-
-tool_programs = []
-tool_module = []
-if program_options:
-    tool_env = format_env.Clone()
-    tool_env.Append(LIBS=[library] + yaml_libs + xml_libs)
-    tool_env.Append(**program_options)
-    tool_module = tool_env.Object(objects.Dir('tool').File('bqt.cpp'))
-    bqt_program = tool_env.Program(
-        project.Dir(f'bin/{config}/tool').File('bqt' + env['PROGSUFFIX']),
-        tool_module + [objects.Dir('tool').File('bqt_main.cpp')])
-    env.Alias('bqt', bqt_program)
-    tool_programs.append(bqt_program)
+def link_library(program, program_env):
+    if shared:
+        program_env.Depends(program, library)
+        if toolchain == 'msvc':
+            # Windows finds barraquito.dll next to the program.
+            program_env.Depends(program, program_env.Install(
+                program[0].dir, [node for node in library if node.name.endswith('.dll')]))
+    return program
 
 
-def without_missing_program_options(sources):
-    if program_options:
-        return sources
-    tool_test = objects.Dir('test').File('bqt.cpp')
-    return [source for source in sources if source != tool_test]
+# Boost.ProgramOptions is compiled from the Boost sources and links into the tool and its tests,
+# never into the library.
+program_options_objects = Dir(f'#/{build_name}/boost_program_options')
+VariantDir(program_options_objects, Dir(boost_path).Dir('libs/program_options/src'),
+           duplicate=False)
+program_options_env = env.Clone()
+if toolchain == 'msvc':
+    program_options_env['CXXFLAGS'] = [flag for flag in program_options_env['CXXFLAGS']
+                                       if flag != '/W4']
+program_options_env.Append(CXXFLAGS=by_toolchain(['/W0'], ['-w']))
+program_options_library = program_options_env.StaticLibrary(
+    project.Dir(f'bin/{build_name}/lib').File('boost_program_options').abspath,
+    [program_options_objects.File(name) for name in sorted(
+        os.listdir(os.path.join(boost_path, 'libs/program_options/src'))) if name.endswith('.cpp')])
+env.Alias('boost_program_options', program_options_library)
+
+tool_env = format_env.Clone()
+tool_env.Append(**library_libs)
+tool_env.Append(LIBS=program_options_library)
+tool_module = tool_env.Object(objects.Dir('tool').File('bqt.cpp'))
+bqt_program = link_library(tool_env.Program(
+    project.Dir(f'bin/{build_name}/tool').File('bqt' + env['PROGSUFFIX']),
+    tool_module + [objects.Dir('tool').File('bqt_main.cpp')]), tool_env)
+env.Alias('bqt', bqt_program)
 
 
-test_sources = without_missing_program_options(
-    without_missing_corpora(built_sources(objects.glob('test/*.cpp'))))
-test_binary = project.Dir(f'bin/{config}/test').File('barraquito_test' + env['PROGSUFFIX'])
+test_sources = without_missing_corpora(built_sources(objects.glob('test/*.cpp')))
+test_binary = project.Dir(f'bin/{build_name}/test').File('barraquito_test' + env['PROGSUFFIX'])
 test_env = format_env.Clone()
 test_env.Append(CPPDEFINES=corpus_defines)
+if rapidyaml_path:
+    # Some tests use rapidyaml itself, through dep/ryml_private.hpp, as a reference parser.
+    use_private_rapidyaml(test_env)
 if toolchain == 'msvc':
     # C4702 comes from the optimizer after inlining; tests instantiate codecs that always fail,
     # and /external:W0 does not reach it inside Boost.Test.
     test_env.Append(CXXFLAGS=['/wd4702'])
-test_env.Append(LIBS=[library] + yaml_libs + xml_libs)
-if program_options:
-    test_env.Append(**program_options)
-test_program = test_env.Program(test_binary, test_sources + tool_module)
+test_env.Append(**library_libs)
+test_env.Append(LIBS=program_options_library)
+# The shared library hides rapidyaml, so the tests link their own copy of its objects.
+test_rapidyaml = rapidyaml_objects if shared else []
+test_program = link_library(
+    test_env.Program(test_binary, test_sources + tool_module + test_rapidyaml), test_env)
 
 run_tests = env.Alias('test', test_program, f'"{test_program[0].abspath}"')
 AlwaysBuild(run_tests)
 
 
-# Sources that use the Multiplexer, which registers every built Format.
-MULTIPLEXER_USERS = {'bqd_bench.cpp', 'compress_bench.cpp'}
-
-
-def dependency_libs(source):
-    formats = built_formats if source.name in MULTIPLEXER_USERS else required_formats(source)
-    return (yaml_libs if 'yaml' in formats else []) + (xml_libs if 'xml' in formats else [])
-
-
 bench_env = format_env.Clone()
 bench_env.Append(CPPDEFINES=corpus_defines + bench_defines)
 for include in bench_includes:
-    if toolchain == 'msvc':
-        bench_env.Append(CXXFLAGS=[f'/external:I{include}', '/external:W0'])
-    else:
-        bench_env.Append(CXXFLAGS=['-isystem', include])
+    add_system_include(bench_env, include)
 if toolchain == 'msvc':
     bench_env.Append(LINKFLAGS=['setargv.obj'])
-bench_dir = project.Dir(f'bin/{config}/bench')
+bench_dir = project.Dir(f'bin/{build_name}/bench')
 bench_programs = []
 for bench_source in built_sources(objects.glob('bench/*.cpp')):
     bench_name = os.path.splitext(bench_source.name)[0]
-    bench_program = bench_env.Program(bench_dir.File(bench_name + env['PROGSUFFIX']), bench_source,
-                                      LIBS=[library] + dependency_libs(bench_source))
+    bench_program = link_library(bench_env.Program(
+        bench_dir.File(bench_name + env['PROGSUFFIX']), bench_source, **library_libs), bench_env)
     env.Alias(bench_name, bench_program)
     bench_programs.append(bench_program)
 env.Alias('bench', bench_programs)
 
-Default(test_program, tool_programs)
+Default(test_program, bqt_program)

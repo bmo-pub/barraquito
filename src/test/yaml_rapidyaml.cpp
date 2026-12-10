@@ -1,4 +1,4 @@
-#include <ryml_all.hpp>
+#include <ryml_private.hpp>
 
 #include <boost/test/unit_test.hpp>
 

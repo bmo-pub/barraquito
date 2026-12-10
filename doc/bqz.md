@@ -228,8 +228,8 @@ balance. Measured results are in [bench.md](bench.md#bqz-results).
 
 ## Build
 
-bqz needs [lz4](../dep/README.md#lz4) 1.11.1 (the `lib/` sources, BSD-2-Clause) in `dep/lz4` or
-in `$LZ4_ROOT`. The build compiles lz4 into `barraquito` with internal linkage, so a program can
+bqz needs [lz4](../dep/README.md#lz4) (the `lib/` sources, BSD-2-Clause) in `dep/lz4` or in
+`BQ_LZ4_ROOT`. The build compiles lz4 into `barraquito` with internal linkage, so a program can
 also link its own lz4. Public headers do not include `lz4.h` or `xxhash.h`.
 
 - Without lz4, the build prints a note and has no bqz (no library code, tests or bench rows).

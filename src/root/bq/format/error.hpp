@@ -1,5 +1,7 @@
 #pragma once
 
+#include <bq/detail/config.hpp>
+
 #include <concepts>
 #include <cstddef>
 #include <string>
@@ -26,7 +28,7 @@ struct error_info {
     errc condition{};
 };
 
-std::error_category const& category(errc) noexcept;
+BQ_PUBLIC_API std::error_category const& category(errc) noexcept;
 
 template <class E>
 concept format_errc = std::is_enum_v<E> && !std::is_error_condition_enum_v<E> && requires(E e) {
@@ -56,7 +58,7 @@ concept described = requires(E e) {
 };
 
 template <described E>
-class error_category final : public std::error_category {
+class BQ_PUBLIC_TEMPLATE error_category final : public std::error_category {
 public:
     constexpr explicit error_category(char const* name) noexcept : name_(name) {}
 

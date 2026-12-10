@@ -1,5 +1,7 @@
 #pragma once
 
+#include <bq/detail/config.hpp>
+
 #include <cstddef>
 #include <functional>
 #include <memory>
@@ -7,7 +9,7 @@
 namespace bq {
 
 // Where parallel calls get their helper threads. The library keeps no pool.
-class executor {
+class BQ_PUBLIC_API executor {
 public:
     virtual ~executor() = default;
     // Runs `work` up to `count` times on other threads. May return at once, and may run each
@@ -17,7 +19,7 @@ public:
     virtual std::size_t max_concurrency() const;
 };
 
-class thread_pool final : public executor {
+class BQ_PUBLIC_API thread_pool final : public executor {
 public:
     // 0 = hardware_concurrency(), at least 1.
     explicit thread_pool(std::size_t threads = 0);
@@ -35,11 +37,11 @@ private:
 };
 
 // Swaps the process default atomically. Null: each parallel call starts its own threads.
-void set_default_executor(std::shared_ptr<executor> executor);
+BQ_PUBLIC_API void set_default_executor(std::shared_ptr<executor> executor);
 
 // Makes a caller-owned Executor this thread's innermost one until destroyed. Null hides the
 // default.
-class scoped_executor {
+class BQ_PUBLIC_API scoped_executor {
 public:
     explicit scoped_executor(executor* executor) noexcept;
     scoped_executor(scoped_executor const&) = delete;
@@ -54,6 +56,6 @@ private:
 };
 
 // The innermost scope on this thread (non-owning), else the process default, else null.
-std::shared_ptr<executor> current_executor();
+BQ_PUBLIC_API std::shared_ptr<executor> current_executor();
 
 } // namespace bq

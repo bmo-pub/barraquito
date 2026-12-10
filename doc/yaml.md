@@ -78,6 +78,7 @@ The writer has no options.
 
 ## Build
 
-The build looks for rapidyaml in `dep/rapidyaml`, then `RYML_ROOT`. Without it, the build prints a
-note and builds the library and tests without YAML. A program that uses YAML links the
-`rapidyaml` library.
+The build looks for rapidyaml in `dep/rapidyaml`, then `BQ_RYML_ROOT`, and compiles it into
+`barraquito` under private `bq_` names (see [dep/README.md](../dep/README.md#rapidyaml)). Without
+it, the build prints a note and builds the library and tests without YAML. A program that uses
+YAML needs no rapidyaml headers or library, and can link its own rapidyaml.

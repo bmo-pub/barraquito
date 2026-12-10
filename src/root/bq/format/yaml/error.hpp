@@ -1,5 +1,7 @@
 #pragma once
 
+#include <bq/detail/config.hpp>
+
 #include <bq/format/error.hpp>
 
 #include <system_error>
@@ -84,9 +86,9 @@ constexpr error_info describe(dereference_errc code) noexcept {
     return {};
 }
 
-std::error_category const& category(read_errc) noexcept;
-std::error_category const& category(write_errc) noexcept;
-std::error_category const& category(dereference_errc) noexcept;
+BQ_PUBLIC_API std::error_category const& category(read_errc) noexcept;
+BQ_PUBLIC_API std::error_category const& category(write_errc) noexcept;
+BQ_PUBLIC_API std::error_category const& category(dereference_errc) noexcept;
 
 using bq::format::make_error_code;
 

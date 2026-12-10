@@ -1,5 +1,7 @@
 #pragma once
 
+#include <bq/detail/config.hpp>
+
 #include <bq/detail/binary.hpp>
 #include <bq/doc.hpp>
 #include <bq/format/bqd/mux.hpp>
@@ -69,7 +71,7 @@ constexpr error_info describe(errc code) noexcept {
     return {};
 }
 
-std::error_category const& category(errc) noexcept;
+BQ_PUBLIC_API std::error_category const& category(errc) noexcept;
 
 using bq::format::make_error_code;
 
@@ -271,7 +273,7 @@ inline constexpr format_id csv{std::string_view("csv")};
 namespace registry {
 
 // An immutable snapshot; it never sees a later `add`.
-class registry_t {
+class BQ_PUBLIC_API registry_t {
 public:
     auto begin() const noexcept { return formats_->begin(); }
     auto end() const noexcept { return formats_->end(); }
@@ -294,16 +296,16 @@ private:
     std::shared_ptr<list const> formats_;
 };
 
-registry_t get() noexcept;
+BQ_PUBLIC_API registry_t get() noexcept;
 
 // Adds `format` last, or replaces the Format with the same name. `format` must live until the
 // program ends.
-void add(mux::base const& format);
+BQ_PUBLIC_API void add(mux::base const& format);
 
 } // namespace registry
 
 // Makes a caller-owned Document this thread's innermost Settings until destroyed.
-class scoped_settings {
+class BQ_PUBLIC_API scoped_settings {
 public:
     explicit scoped_settings(bq::doc const& settings) noexcept;
     scoped_settings(bq::doc&&) = delete;
@@ -316,12 +318,12 @@ private:
 };
 
 // Swaps `settings` in atomically. The default starts empty.
-void set_default_settings(bq::doc settings);
+BQ_PUBLIC_API void set_default_settings(bq::doc settings);
 
 // The innermost scope on this thread (non-owning), else the process default.
-std::shared_ptr<bq::doc const> current_settings();
+BQ_PUBLIC_API std::shared_ptr<bq::doc const> current_settings();
 
-class exception : public std::system_error {
+class BQ_PUBLIC_API exception : public std::system_error {
 public:
     explicit exception(mux::error failure);
 
@@ -685,8 +687,10 @@ private:
                        bq::doc const* settings) const;
 };
 
-extern template class basic_frontend<bq::doc>;
-extern template class basic_frontend<bq::pmr::doc>;
+// The attribute is here, not on the class: on GCC and Clang an instantiation is otherwise no more
+// visible than its hidden Tree type.
+extern template class BQ_PUBLIC_API basic_frontend<bq::doc>;
+extern template class BQ_PUBLIC_API basic_frontend<bq::pmr::doc>;
 
 using frontend = basic_frontend<bq::doc>;
 

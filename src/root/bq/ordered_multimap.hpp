@@ -2,6 +2,7 @@
 
 #include <bq/allocator.hpp>
 #include <bq/compact_vector.hpp>
+#include <bq/detail/boost_version.hpp>
 #include <bq/detail/config.hpp>
 
 #include <boost/intrusive/unordered_set.hpp>

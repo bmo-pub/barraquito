@@ -1,13 +1,11 @@
 #pragma once
 
 #include <bq/format/detail/document.hpp>
-#include <bq/format/xml/detail/expat.hpp>
+#include <bq/format/xml/detail/events.hpp>
 #include <bq/format/xml/detail/handler.hpp>
 #include <bq/format/xml/detail/names.hpp>
 #include <bq/format/xml/detail/start_tag.hpp>
 #include <bq/format/xml/error.hpp>
-
-#include <expat.h>
 
 #include <cstddef>
 #include <string>
@@ -28,7 +26,7 @@ public:
           drop_whitespace_(options.whitespace == decltype(options.whitespace)::drop),
           drop_comments_(options.comments == decltype(options.comments)::drop) {}
 
-    void attach(XML_Parser parser) noexcept { parser_ = parser; }
+    void attach(expat_reader& reader) noexcept { reader_ = &reader; }
 
     bool start_element(char const* name, char const**) {
         if (!state_.enter() || !add_piece()) {
@@ -74,7 +72,7 @@ public:
 
     bool comment(std::string_view data) {
         if (in_doctype_) {
-            XML_DefaultCurrent(parser_);
+            default_current(*reader_);
             return true;
         }
         return drop_comments_ || add_markup(names::comment, data);
@@ -82,7 +80,7 @@ public:
 
     bool processing_instruction(char const* target, char const* data) {
         if (in_doctype_) {
-            XML_DefaultCurrent(parser_);
+            default_current(*reader_);
             return true;
         }
         key_.assign(1, names::processing_instruction_prefix).append(target);
@@ -158,11 +156,10 @@ private:
     bool add_attributes(Tree& element) {
         tag_.clear();
         capturing_tag_ = true;
-        XML_DefaultCurrent(parser_);
+        default_current(*reader_);
         capturing_tag_ = false;
         auto const lexed = raw_attributes(tag_);
-        if (!lexed || lexed->size() * 2 !=
-                          static_cast<std::size_t>(XML_GetSpecifiedAttributeCount(parser_))) {
+        if (!lexed || lexed->size() * 2 != specified_attribute_count(*reader_)) {
             return state_.fail(bq::format::xml::read_errc::syntax);
         }
         if (lexed->empty()) {
@@ -183,7 +180,7 @@ private:
 
     Tree root_;
     handler_state<Tree> state_;
-    XML_Parser parser_ = nullptr;
+    expat_reader* reader_ = nullptr;
     std::string tag_;
     std::string doctype_;
     std::string key_;

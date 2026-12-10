@@ -1,5 +1,7 @@
 #pragma once
 
+#include <bq/detail/config.hpp>
+
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -9,15 +11,17 @@
 namespace bq::format::bqz::detail {
 
 // LZ4_decompress_safe. Returns the decoded size, or -1.
-std::ptrdiff_t decode_block(std::span<std::byte const> data, std::byte* out, std::size_t capacity);
+BQ_PUBLIC_API std::ptrdiff_t decode_block(std::span<std::byte const> data, std::byte* out,
+                                          std::size_t capacity);
 
 // LZ4_decompress_safe_usingDict; `dictionary` is the raw output just before `out` (up to 64 KiB).
 // Returns the decoded size, or -1.
-std::ptrdiff_t decode_block_linked(std::span<std::byte const> data, std::byte* out,
-                                   std::size_t capacity, std::span<std::byte const> dictionary);
+BQ_PUBLIC_API std::ptrdiff_t decode_block_linked(std::span<std::byte const> data, std::byte* out,
+                                                 std::size_t capacity,
+                                                 std::span<std::byte const> dictionary);
 
 // LZ4_compressBound.
-std::size_t compress_bound(std::size_t raw_size);
+BQ_PUBLIC_API std::size_t compress_bound(std::size_t raw_size);
 
 // sizeof and alignof of LZ4_stream_t (LZ4_MEMORY_USAGE 14) and XXH32_state_t; lz4.cpp checks them.
 inline constexpr std::size_t lz4_stream_size = (std::size_t{1} << 14) + 32;
@@ -26,7 +30,7 @@ inline constexpr std::size_t xxh32_state_size = 48;
 inline constexpr std::size_t xxh32_state_alignment = 4;
 
 // One per compressing thread.
-class compressor {
+class BQ_PUBLIC_API compressor {
 public:
     compressor() noexcept;
     compressor(compressor const&) = delete;
@@ -41,9 +45,9 @@ private:
 };
 
 // XXH32 with seed 0.
-std::uint32_t xxh32(std::span<std::byte const> bytes) noexcept;
+BQ_PUBLIC_API std::uint32_t xxh32(std::span<std::byte const> bytes) noexcept;
 
-class xxh32_state {
+class BQ_PUBLIC_API xxh32_state {
 public:
     xxh32_state() noexcept;
 

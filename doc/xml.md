@@ -104,5 +104,7 @@ and written with `indent` pretty-prints XML.
 
 ## Build
 
-The build compiles Expat from `dep/expat`, then `EXPAT_ROOT`. Without it, the build prints a note
-and builds the library and tests without XML. A program that uses XML links the `expat` library.
+The build compiles Expat from `dep/expat`, then `BQ_EXPAT_ROOT`, into `barraquito` under private
+`bq_` names (see [dep/README.md](../dep/README.md#expat)). Without it, the build prints a note and
+builds the library and tests without XML. A program that uses XML needs no Expat headers or
+library, and can link its own Expat.
