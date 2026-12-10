@@ -211,12 +211,12 @@ public:
         return walk_path<segment_type>(std::move(segments));
     }
 
-    [[nodiscard]] auto to_locator() const
+    [[nodiscard]] auto to_locator(bool shortest = false) const
         requires bq::detail::traversal::locator_tree<Tree>
     {
         using char_type = key_type::value_type;
         std::basic_string<char_type> text;
-        append_locator(text);
+        append_locator(text, shortest);
         return text;
     }
 
@@ -248,17 +248,25 @@ private:
     }
 
     template <class CharT>
-    void append_locator(std::basic_string<CharT>& text) const {
+    void append_locator(std::basic_string<CharT>& text, bool shortest) const {
         if (!parent_) {
             return;
         }
         if (parent_->parent_) {
-            parent_->append_locator(text);
+            parent_->append_locator(text, shortest);
             text += CharT('/');
         }
         bq::detail::append_escaped_key(text, *key_);
+        if (shortest && key_is_unique()) {
+            return;
+        }
         text += CharT('#');
         bq::detail::traversal::append_ordinal(text, ordinal());
+    }
+
+    bool key_is_unique() const {
+        auto const same_key = std::as_const(parent_->tree_->children()).equal_range(*key_);
+        return std::ranges::next(std::ranges::begin(same_key)) == std::ranges::end(same_key);
     }
 
     std::ptrdiff_t ordinal() const {

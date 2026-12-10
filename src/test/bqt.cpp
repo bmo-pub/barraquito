@@ -1,5 +1,7 @@
 #include <bq/format.hpp>
 #include <bq/make_tree.hpp>
+#include <bq/path.hpp>
+#include <bq/traversal.hpp>
 
 #include "../tool/bqt.hpp"
 #include "file_support.hpp"
@@ -458,16 +460,16 @@ BOOST_AUTO_TEST_CASE(replace_in_front_of_the_sink_is_a_usage_error) {
     BOOST_TEST(content_of(sink) == "kept");
 }
 
-BOOST_AUTO_TEST_CASE(erase_removes_its_tree_in_order_between_sources) {
+BOOST_AUTO_TEST_CASE(erase_removes_the_tree_at_from_in_order_between_sources) {
     scratch_directory scratch;
     auto const first = scratch.write(
         "a.json", text_of(bq::make_doc({{"net", {{"old", "1"}, {"port", "80"}}}}), fid::json));
     auto const second =
         scratch.write("b.json", text_of(bq::make_doc({{"net", {{"old", "2"}}}}), fid::json));
 
-    auto const before = run({first.string(), "--erase", "net/old", "-f", "json"});
-    auto const between =
-        run({first.string(), "-e", "net/old", second.string(), "-e", "net/port", "-f", "json"});
+    auto const before = run({first.string(), "--from", "net/old", "--erase", "-f", "json"});
+    auto const between = run({first.string(), "--from", "net/old", "-e", second.string(), "--from",
+                              "net/port", "-e", "-f", "json"});
 
     BOOST_TEST(before.code == 0);
     BOOST_TEST(before.err == "");
@@ -477,9 +479,9 @@ BOOST_AUTO_TEST_CASE(erase_removes_its_tree_in_order_between_sources) {
 }
 
 BOOST_AUTO_TEST_CASE(erase_on_a_miss_is_a_no_op) {
-    auto const result =
-        run({"-", "--erase", "net/nope", "-e", "nope/x", "-e", "net#5", "-f", "json"},
-            text_of(sample(), fid::bqd));
+    auto const result = run({"-", "--from", "net/nope", "--erase", "--from", "nope/x", "-e",
+                             "--from", "net#5", "-e", "-f", "json"},
+                            text_of(sample(), fid::bqd));
 
     BOOST_TEST(result.code == 0);
     BOOST_TEST(result.err == "");
@@ -491,27 +493,656 @@ BOOST_AUTO_TEST_CASE(erase_on_an_ambiguous_match_fails_names_the_step_and_writes
     auto const sink = scratch.write("out.bqd", "kept");
     auto const twice = text_of(bq::make_doc({{"x", {{"k", "1"}, {"k", "2"}}}}), fid::bqd);
 
-    auto const result = run({"-", "--erase", "x/k", "-o", sink.string()}, twice);
+    auto const result = run({"-", "--from", "x/k", "--erase", "-o", sink.string()}, twice);
 
     BOOST_TEST(result.code == 1);
-    BOOST_TEST(result.err.starts_with("bqt: step 2 (--erase x/k): "));
+    BOOST_TEST(result.err.starts_with("bqt: step 2 (--erase): "));
     BOOST_TEST(result.err.find("ambiguous") != std::string::npos);
     BOOST_TEST(content_of(sink) == "kept");
 }
 
-BOOST_AUTO_TEST_CASE(options_pending_when_erase_appears_are_a_usage_error) {
-    for (std::string const option : {"-f", "--from", "--into"}) {
-        auto const result =
-            run({"-", option, "json", "--erase", "net"}, text_of(sample(), fid::bqd));
+BOOST_AUTO_TEST_CASE(erase_without_from_clears_the_output) {
+    auto const result = run({"-t", "{a~1}", "--erase", "-t", "{b~2}", "-f", "json"});
 
+    BOOST_TEST(result.code == 0);
+    BOOST_TEST((doc_of(result.out, fid::json) == bq::make_doc({{"b", "2"}})));
+}
+
+BOOST_AUTO_TEST_CASE(options_reset_after_an_erase_step) {
+    auto const result = run({"-t", "{net{port~80}}", "--from", "net/port", "--erase", "-t",
+                             "{net{host~a}}", "-f", "json"});
+
+    BOOST_TEST(result.code == 0);
+    BOOST_TEST((doc_of(result.out, fid::json) == bq::make_doc({{"net", {{"host", "a"}}}})));
+}
+
+BOOST_AUTO_TEST_CASE(into_or_replace_in_front_of_erase_is_a_usage_error) {
+    auto const into = run({"-t", "{a~1}", "--into", "a", "--erase"});
+    auto const replace = run({"-t", "{a~1}", "--from", "a", "-r", "--erase"});
+
+    BOOST_TEST(into.code == 2);
+    BOOST_TEST(into.out == "");
+    BOOST_TEST(into.err.starts_with("bqt: '--into' does not apply to '--erase'"));
+    BOOST_TEST(replace.code == 2);
+    BOOST_TEST(replace.err.starts_with("bqt: '--replace' does not apply to '--erase'"));
+}
+
+BOOST_AUTO_TEST_CASE(endpoint_options_pending_in_front_of_erase_are_a_usage_error) {
+    outcome const results[] = {run({"-t", "{a~1}", "-f", "json", "--erase"}),
+                               run({"-t", "{a~1}", "-p", "native", "--erase"}),
+                               run({"-t", "{a~1}", "-s", "{bqd{max_depth~8}}", "--erase"}),
+                               run({"-t", "{a~1}", "--payload", "--erase"})};
+
+    for (auto const& result : results) {
         BOOST_TEST(result.code == 2);
         BOOST_TEST(result.out == "");
-        BOOST_TEST(result.err.find("--erase") != std::string::npos);
+        BOOST_TEST(result.err.find("does not apply to '--erase'") != std::string::npos);
     }
-    for (std::string const flag : {"-r", "--payload"}) {
-        auto const result = run({"-", flag, "--erase", "net"}, text_of(sample(), fid::bqd));
+}
 
+BOOST_AUTO_TEST_CASE(erase_takes_no_path_value) {
+    auto const result = run({"-t", "{net~1}", "--erase", "net", "-f", "json"});
+
+    BOOST_TEST(result.code == 1);
+    BOOST_TEST(result.err.starts_with("bqt: step 3 (net): "));
+}
+
+BOOST_AUTO_TEST_CASE(copy_merges_a_copy_of_from_at_a_new_into_path) {
+    auto const result = run(
+        {"-t", "{net{host~a}}", "--from", "net", "--into", "backup/net", "--copy", "-f", "json"});
+
+    BOOST_TEST(result.code == 0);
+    BOOST_TEST(result.err == "");
+    BOOST_TEST((doc_of(result.out, fid::json) ==
+                bq::make_doc({{"net", {{"host", "a"}}}, {"backup", {{"net", {{"host", "a"}}}}}})));
+}
+
+BOOST_AUTO_TEST_CASE(copy_merges_into_an_existing_tree) {
+    auto const input = text_of(bq::make_doc({{"net", {{"host", "a"}, {"port", "80"}}},
+                                             {"cfg", {{"port", "1"}, {"user", "u"}}}}),
+                               fid::bqd);
+
+    auto const result =
+        run({"-t", input, "--from", "net", "--into", "cfg", "--copy", "-f", "json"});
+
+    BOOST_TEST(result.code == 0);
+    BOOST_TEST((doc_of(result.out, fid::json) ==
+                bq::make_doc({{"net", {{"host", "a"}, {"port", "80"}}},
+                              {"cfg", {{"port", "80"}, {"user", "u"}, {"host", "a"}}}})));
+}
+
+BOOST_AUTO_TEST_CASE(copy_with_replace_erases_into_before_the_merge) {
+    auto const input =
+        text_of(bq::make_doc({{"net", {{"host", "a"}}}, {"cfg", {{"user", "u"}}}}), fid::bqd);
+
+    auto const result =
+        run({"-t", input, "--from", "net", "--into", "cfg", "-r", "--copy", "-f", "json"});
+
+    BOOST_TEST(result.code == 0);
+    BOOST_TEST((doc_of(result.out, fid::json) ==
+                bq::make_doc({{"net", {{"host", "a"}}}, {"cfg", {{"host", "a"}}}})));
+}
+
+BOOST_AUTO_TEST_CASE(copy_from_inside_into_merges_the_inner_tree_at_into) {
+    auto const result =
+        run({"-t", "{a{b{c~1}}}", "--from", "a/b", "--into", "a", "--copy", "-f", "json"});
+
+    BOOST_TEST(result.code == 0);
+    BOOST_TEST((doc_of(result.out, fid::json) ==
+                bq::make_doc({{"a", {{"b", {{"c", "1"}}}, {"c", "1"}}}})));
+}
+
+BOOST_AUTO_TEST_CASE(copy_into_a_path_inside_from_copies_the_tree_as_it_was) {
+    auto const result =
+        run({"-t", "{a{b~1}}", "--from", "a", "--into", "a/c", "--copy", "-f", "json"});
+
+    BOOST_TEST(result.code == 0);
+    BOOST_TEST((doc_of(result.out, fid::json) ==
+                bq::make_doc({{"a", {{"b", "1"}, {"c", {{"b", "1"}}}}}})));
+}
+
+BOOST_AUTO_TEST_CASE(copy_without_from_merges_a_copy_of_the_whole_output) {
+    auto const result = run({"-t", "{a~1}", "--into", "old", "--copy", "-f", "json"});
+
+    BOOST_TEST(result.code == 0);
+    BOOST_TEST(
+        (doc_of(result.out, fid::json) == bq::make_doc({{"a", "1"}, {"old", {{"a", "1"}}}})));
+}
+
+BOOST_AUTO_TEST_CASE(copy_works_on_the_output_of_a_stdin_source) {
+    auto const result = run({"-", "--from", "net/port", "--into", "port", "--copy", "-f", "json"},
+                            text_of(sample(), fid::bqd));
+
+    BOOST_TEST(result.code == 0);
+    BOOST_TEST((doc_of(result.out, fid::json) ==
+                bq::make_doc({{"net", {{"host", "a"}, {"port", "80"}}}, {"port", "80"}})));
+}
+
+BOOST_AUTO_TEST_CASE(options_reset_after_a_copy_step) {
+    auto const result = run(
+        {"-t", "{a~1}", "--from", "a", "--into", "b", "-r", "--copy", "-t", "{c~3}", "-f", "json"});
+
+    BOOST_TEST(result.code == 0);
+    BOOST_TEST(
+        (doc_of(result.out, fid::json) == bq::make_doc({{"a", "1"}, {"b", "1"}, {"c", "3"}})));
+}
+
+BOOST_AUTO_TEST_CASE(copy_fails_on_a_from_miss_or_ambiguous_match_and_names_the_step) {
+    scratch_directory scratch;
+    auto const sink = scratch.write("out.bqd", "kept");
+
+    auto const miss =
+        run({"-t", "{a~1}", "--from", "nope", "--into", "b", "--copy", "-o", sink.string()});
+    auto const twice = text_of(bq::make_doc({{"x", {{"k", "1"}, {"k", "2"}}}}), fid::bqd);
+    auto const ambiguous = run({"-t", twice, "--from", "x/k", "--into", "b", "--copy"});
+
+    BOOST_TEST(miss.code == 1);
+    BOOST_TEST(miss.err.starts_with("bqt: step 2 (--copy): "));
+    BOOST_TEST(content_of(sink) == "kept");
+    BOOST_TEST(ambiguous.code == 1);
+    BOOST_TEST(ambiguous.err.starts_with("bqt: step 2 (--copy): "));
+    BOOST_TEST(ambiguous.err.find("ambiguous") != std::string::npos);
+}
+
+BOOST_AUTO_TEST_CASE(copy_fails_on_an_ambiguous_into) {
+    auto const input =
+        text_of(bq::make_doc({{"a", "1"}, {"x", {{"k", "2"}, {"k", "3"}}}}), fid::bqd);
+
+    auto const result = run({"-t", input, "--from", "a", "--into", "x/k", "--copy"});
+
+    BOOST_TEST(result.code == 1);
+    BOOST_TEST(result.out == "");
+    BOOST_TEST(result.err.starts_with("bqt: step 2 (--copy): "));
+    BOOST_TEST(result.err.find("ambiguous") != std::string::npos);
+}
+
+BOOST_AUTO_TEST_CASE(endpoint_options_pending_in_front_of_copy_are_a_usage_error) {
+    outcome const results[] = {run({"-t", "{a~1}", "-f", "json", "--into", "b", "--copy"}),
+                               run({"-t", "{a~1}", "-p", "native", "--copy"}),
+                               run({"-t", "{a~1}", "-s", "{bqd{max_depth~8}}", "--copy"}),
+                               run({"-t", "{a~1}", "--payload", "--copy"})};
+
+    for (auto const& result : results) {
         BOOST_TEST(result.code == 2);
+        BOOST_TEST(result.out == "");
+        BOOST_TEST(result.err.find("does not apply to '--copy'") != std::string::npos);
+    }
+}
+
+BOOST_AUTO_TEST_CASE(move_takes_from_out_and_merges_it_at_a_new_into_path) {
+    auto const result = run({"-t", "{net{host~a}cfg~1}", "--from", "net", "--into", "backup/net",
+                             "--move", "-f", "json"});
+
+    BOOST_TEST(result.code == 0);
+    BOOST_TEST(result.err == "");
+    BOOST_TEST((doc_of(result.out, fid::json) ==
+                bq::make_doc({{"cfg", "1"}, {"backup", {{"net", {{"host", "a"}}}}}})));
+}
+
+BOOST_AUTO_TEST_CASE(move_into_a_path_inside_from_is_a_step_error) {
+    scratch_directory scratch;
+    auto const sink = scratch.write("out.bqd", "kept");
+    auto const input = text_of(bq::make_doc({{"a", {{"b", {{"c", "1"}}}}}}), fid::bqd);
+
+    outcome const results[] = {
+        run({"-t", input, "--from", "a", "--into", "a/b/new", "--move", "-o", sink.string()}),
+        run({"-t", input, "--from", "a", "--into", "a#0/x", "--move", "-o", sink.string()})};
+
+    for (auto const& result : results) {
+        BOOST_TEST(result.code == 1);
+        BOOST_TEST(result.err.starts_with("bqt: step 2 (--move): "));
+        BOOST_TEST(result.err.find("inside") != std::string::npos);
+    }
+    BOOST_TEST(content_of(sink) == "kept");
+}
+
+BOOST_AUTO_TEST_CASE(move_into_equal_to_from_puts_the_entry_at_the_end_of_its_parent) {
+    auto const input =
+        text_of(bq::make_doc({{"a", {{"b", "1"}, {"c", "2"}}}, {"z", "3"}}), fid::bqd);
+
+    auto const result =
+        run({"-t", input, "--from", "a/b", "--into", "a/b", "--move", "-f", "json"});
+
+    BOOST_TEST(result.code == 0, result.err);
+    BOOST_TEST((doc_of(result.out, fid::json) ==
+                bq::make_doc({{"a", {{"c", "2"}, {"b", "1"}}}, {"z", "3"}})));
+}
+
+BOOST_AUTO_TEST_CASE(move_merges_into_an_existing_tree) {
+    auto const input = text_of(bq::make_doc({{"net", {{"host", "a"}, {"port", "80"}}},
+                                             {"cfg", {{"port", "1"}, {"user", "u"}}}}),
+                               fid::bqd);
+
+    auto const result =
+        run({"-t", input, "--from", "net", "--into", "cfg", "--move", "-f", "json"});
+
+    BOOST_TEST(result.code == 0);
+    BOOST_TEST((doc_of(result.out, fid::json) ==
+                bq::make_doc({{"cfg", {{"port", "80"}, {"user", "u"}, {"host", "a"}}}})));
+}
+
+BOOST_AUTO_TEST_CASE(move_with_replace_erases_into_before_the_merge) {
+    auto const input =
+        text_of(bq::make_doc({{"net", {{"host", "a"}}}, {"cfg", {{"user", "u"}}}}), fid::bqd);
+
+    auto const result =
+        run({"-t", input, "--from", "net", "--into", "cfg", "-r", "--move", "-f", "json"});
+
+    BOOST_TEST(result.code == 0);
+    BOOST_TEST((doc_of(result.out, fid::json) == bq::make_doc({{"cfg", {{"host", "a"}}}})));
+}
+
+BOOST_AUTO_TEST_CASE(move_from_inside_into_merges_the_inner_tree_at_into) {
+    auto const result =
+        run({"-t", "{a{b{c~1}d~2}}", "--from", "a/b", "--into", "a", "--move", "-f", "json"});
+
+    BOOST_TEST(result.code == 0);
+    BOOST_TEST((doc_of(result.out, fid::json) == bq::make_doc({{"a", {{"d", "2"}, {"c", "1"}}}})));
+}
+
+BOOST_AUTO_TEST_CASE(move_puts_the_moved_entry_at_the_end_of_its_new_parent) {
+    auto const input = text_of(bq::make_doc({{"a", "1"}, {"b", "2"}, {"c", "3"}}), fid::bqd);
+
+    auto const result = run({"-t", input, "--from", "a", "--into", "z", "--move", "-f", "json"});
+
+    BOOST_TEST(result.code == 0);
+    BOOST_TEST(
+        (doc_of(result.out, fid::json) == bq::make_doc({{"b", "2"}, {"c", "3"}, {"z", "1"}})));
+}
+
+BOOST_AUTO_TEST_CASE(move_without_from_wraps_the_whole_output_at_into) {
+    auto const input = text_of(bq::make_doc({{"a", "1"}, {"b", "2"}}), fid::bqd);
+
+    auto const result = run({"-t", input, "--into", "old", "--move", "-f", "json"});
+
+    BOOST_TEST(result.code == 0);
+    BOOST_TEST(
+        (doc_of(result.out, fid::json) == bq::make_doc({{"old", {{"a", "1"}, {"b", "2"}}}})));
+}
+
+BOOST_AUTO_TEST_CASE(move_without_from_and_into_is_a_no_op) {
+    auto const input = text_of(bq::make_doc({{"a", "1"}, {"b", "2"}}), fid::bqd);
+
+    auto const plain = run({"-t", input, "--move", "-f", "json"});
+    auto const replaced = run({"-t", input, "-r", "--move", "-f", "json"});
+
+    for (auto const& result : {plain, replaced}) {
+        BOOST_TEST(result.code == 0);
+        BOOST_TEST((doc_of(result.out, fid::json) == bq::make_doc({{"a", "1"}, {"b", "2"}})));
+    }
+}
+
+BOOST_AUTO_TEST_CASE(options_reset_after_a_move_step) {
+    auto const result = run(
+        {"-t", "{a~1}", "--from", "a", "--into", "b", "-r", "--move", "-t", "{c~3}", "-f", "json"});
+
+    BOOST_TEST(result.code == 0);
+    BOOST_TEST((doc_of(result.out, fid::json) == bq::make_doc({{"b", "1"}, {"c", "3"}})));
+}
+
+BOOST_AUTO_TEST_CASE(move_fails_on_a_from_miss_or_ambiguous_match_and_names_the_step) {
+    scratch_directory scratch;
+    auto const sink = scratch.write("out.bqd", "kept");
+
+    auto const miss =
+        run({"-t", "{a~1}", "--from", "nope", "--into", "b", "--move", "-o", sink.string()});
+    auto const twice = text_of(bq::make_doc({{"x", {{"k", "1"}, {"k", "2"}}}}), fid::bqd);
+    auto const ambiguous = run({"-t", twice, "--from", "x/k", "--into", "b", "--move"});
+
+    BOOST_TEST(miss.code == 1);
+    BOOST_TEST(miss.err.starts_with("bqt: step 2 (--move): "));
+    BOOST_TEST(content_of(sink) == "kept");
+    BOOST_TEST(ambiguous.code == 1);
+    BOOST_TEST(ambiguous.err.starts_with("bqt: step 2 (--move): "));
+    BOOST_TEST(ambiguous.err.find("ambiguous") != std::string::npos);
+}
+
+BOOST_AUTO_TEST_CASE(move_fails_on_an_ambiguous_into) {
+    auto const input =
+        text_of(bq::make_doc({{"a", "1"}, {"x", {{"k", "2"}, {"k", "3"}}}}), fid::bqd);
+
+    auto const result = run({"-t", input, "--from", "a", "--into", "x/k", "--move"});
+
+    BOOST_TEST(result.code == 1);
+    BOOST_TEST(result.out == "");
+    BOOST_TEST(result.err.starts_with("bqt: step 2 (--move): "));
+    BOOST_TEST(result.err.find("ambiguous") != std::string::npos);
+}
+
+BOOST_AUTO_TEST_CASE(endpoint_options_pending_in_front_of_move_are_a_usage_error) {
+    outcome const results[] = {run({"-t", "{a~1}", "-f", "json", "--into", "b", "--move"}),
+                               run({"-t", "{a~1}", "-p", "native", "--move"}),
+                               run({"-t", "{a~1}", "-s", "{bqd{max_depth~8}}", "--move"}),
+                               run({"-t", "{a~1}", "--payload", "--move"})};
+
+    for (auto const& result : results) {
+        BOOST_TEST(result.code == 2);
+        BOOST_TEST(result.out == "");
+        BOOST_TEST(result.err.find("does not apply to '--move'") != std::string::npos);
+    }
+}
+
+BOOST_AUTO_TEST_CASE(ref_replaces_payloads_larger_than_n_bytes) {
+    auto const input = text_of(bq::make_doc({{"kept", "abc"}, {"big", "abcd"}}), fid::bqd);
+
+    auto const result = run({"-t", input, "--ref", "3"});
+
+    BOOST_TEST(result.code == 0);
+    BOOST_TEST(result.err == "");
+    BOOST_TEST(
+        (doc_of(result.out, fid::bqd) == bq::make_doc({{"kept", "abc"}, {"big", "$ref#4@big"}})));
+}
+
+BOOST_AUTO_TEST_CASE(ref_0_replaces_every_non_empty_payload_and_keeps_empty_ones) {
+    auto const input =
+        text_of(bq::make_doc({{"a", "1"}, {"e", ""}, {"n", {{"b", "22"}}}}), fid::bqd);
+
+    auto const result = run({"-t", input, "--ref", "0"});
+
+    BOOST_TEST(result.code == 0);
+    BOOST_TEST((doc_of(result.out, fid::bqd) ==
+                bq::make_doc({{"a", "$ref#1@a"}, {"e", ""}, {"n", {{"b", "$ref#2@n/b"}}}})));
+}
+
+BOOST_AUTO_TEST_CASE(ref_writes_the_root_payload_reference_without_a_locator) {
+    auto input = payload_doc("12345");
+    input.merge(bq::make_doc({{"a", "1"}}));
+
+    auto const result = run({"-t", text_of(input, fid::bqd), "--ref", "4"});
+
+    auto expected = payload_doc("$ref#5");
+    expected.merge(bq::make_doc({{"a", "1"}}));
+    BOOST_TEST(result.code == 0);
+    BOOST_TEST((doc_of(result.out, fid::bqd) == expected));
+}
+
+BOOST_AUTO_TEST_CASE(ref_with_from_changes_only_that_tree_and_writes_locators_from_the_root) {
+    auto const input =
+        text_of(bq::make_doc({{"a", "11"}, {"m", {{"x", {{"v", "22"}}}}}, {"z", "33"}}), fid::bqd);
+
+    auto const result = run({"-t", input, "--from", "m/x", "--ref", "1"});
+
+    BOOST_TEST(result.code == 0);
+    BOOST_TEST((doc_of(result.out, fid::bqd) ==
+                bq::make_doc({{"a", "11"}, {"m", {{"x", {{"v", "$ref#2@m/x/v"}}}}}, {"z", "33"}})));
+}
+
+BOOST_AUTO_TEST_CASE(ref_spells_repeated_empty_and_escaped_keys_as_shortest_locators) {
+    auto const original = bq::make_doc(
+        {{"", "30"},
+         {"d", {{"k", "10"}, {"k", "20"}, {"a/b", {{"", "40"}, {"", "50"}}}, {"$#~", "60"}}}});
+
+    auto const result = run({"-t", text_of(original, fid::bqd), "--ref", "0"});
+
+    BOOST_TEST(result.code == 0);
+    BOOST_TEST(result.err == "");
+    BOOST_TEST((doc_of(result.out, fid::bqd) ==
+                bq::make_doc({{"", "$ref#2@"},
+                              {"d",
+                               {{"k", "$ref#2@d/k#0"},
+                                {"k", "$ref#2@d/k#1"},
+                                {"a/b", {{"", "$ref#2@d/a~1b/#0"}, {"", "$ref#2@d/a~1b/#1"}}},
+                                {"$#~", "$ref#2@d/~2~3~0"}}}})));
+}
+
+BOOST_AUTO_TEST_CASE(each_payload_reference_locator_resolves_to_the_original_tree) {
+    auto const original = bq::make_doc({{"", "30"},
+                                        {"d",
+                                         {{"k", "10"},
+                                          {"k", {{"x", "200"}}},
+                                          {"a/b", {{"", "40"}, {"", "500"}}},
+                                          {"$#~", "60"}}}});
+
+    auto const result = run({"-t", text_of(original, fid::bqd), "--ref", "0"});
+
+    BOOST_TEST(result.code == 0);
+    BOOST_TEST(result.err == "");
+    auto const replaced = doc_of(result.out, fid::bqd);
+    std::size_t references = 0;
+    bq::traversal::pre(replaced, [&](bq::doc const& tree) {
+        auto const& bytes = tree.payload();
+        std::string const text(reinterpret_cast<char const*>(bytes.data()), bytes.size());
+        auto const at = text.find('@');
+        if (!text.starts_with("$ref#") || at == std::string::npos) {
+            return;
+        }
+        auto const& target = original.at(bq::locator(std::string_view(text).substr(at + 1)));
+        BOOST_TEST(text.substr(5, at - 5) == std::to_string(target.payload().size()));
+        BOOST_TEST(tree.children().size() == target.children().size());
+        ++references;
+    });
+    BOOST_TEST(references == 6U);
+}
+
+BOOST_AUTO_TEST_CASE(ref_replaces_a_payload_that_is_already_a_payload_reference) {
+    auto const result =
+        run({"-t", text_of(bq::make_doc({{"a", "$ref#1@b"}}), fid::bqd), "--ref", "0"});
+
+    BOOST_TEST(result.code == 0);
+    BOOST_TEST((doc_of(result.out, fid::bqd) == bq::make_doc({{"a", "$ref#8@a"}})));
+}
+
+BOOST_AUTO_TEST_CASE(options_reset_after_a_ref_step) {
+    auto const result = run({"-t", "{a~11}", "--from", "a", "--ref", "1", "-t", "{b~22}"});
+
+    BOOST_TEST(result.code == 0);
+    BOOST_TEST((doc_of(result.out, fid::bqd) == bq::make_doc({{"a", "$ref#2@a"}, {"b", "22"}})));
+}
+
+BOOST_AUTO_TEST_CASE(ref_fails_on_a_from_miss_or_ambiguous_match_and_names_the_step) {
+    auto const twice = text_of(bq::make_doc({{"x", {{"k", "1"}, {"k", "2"}}}}), fid::bqd);
+
+    auto const miss = run({"-t", "{a~1}", "--from", "nope", "--ref", "0"});
+    auto const ambiguous = run({"-t", twice, "--from", "x/k", "--ref", "0"});
+
+    BOOST_TEST(miss.code == 1);
+    BOOST_TEST(miss.err.starts_with("bqt: step 2 (--ref): "));
+    BOOST_TEST(ambiguous.code == 1);
+    BOOST_TEST(ambiguous.err.starts_with("bqt: step 2 (--ref): "));
+    BOOST_TEST(ambiguous.err.find("ambiguous") != std::string::npos);
+}
+
+BOOST_AUTO_TEST_CASE(ref_needs_a_plain_non_negative_integer_of_bytes) {
+    for (std::string const value : {"-1", "+1", "1k", "1.5", "x", "", "99999999999999999999999"}) {
+        auto const result = run({"-t", "{a~1}", "--ref", value});
+
+        BOOST_TEST(result.code == 2, value);
+        BOOST_TEST(result.out == "");
+        BOOST_TEST(result.err.find("non-negative integer of bytes") != std::string::npos, value);
+    }
+}
+
+BOOST_AUTO_TEST_CASE(into_replace_or_endpoint_options_in_front_of_ref_are_a_usage_error) {
+    outcome const results[] = {run({"-t", "{a~1}", "--into", "b", "--ref", "0"}),
+                               run({"-t", "{a~1}", "-r", "--ref", "0"}),
+                               run({"-t", "{a~1}", "-f", "json", "--ref", "0"}),
+                               run({"-t", "{a~1}", "-p", "native", "--ref", "0"}),
+                               run({"-t", "{a~1}", "-s", "{bqd{max_depth~8}}", "--ref", "0"}),
+                               run({"-t", "{a~1}", "--payload", "--ref", "0"})};
+
+    for (auto const& result : results) {
+        BOOST_TEST(result.code == 2);
+        BOOST_TEST(result.out == "");
+        BOOST_TEST(result.err.find("does not apply to '--ref'") != std::string::npos);
+    }
+}
+
+BOOST_AUTO_TEST_CASE(ref_0_to_yaml_shows_keys_nesting_and_payload_sizes) {
+    auto const input =
+        text_of(bq::make_doc({{"mesh", {{"name", "body"}, {"vertices", "0123456789"}}}}), fid::bqd);
+
+    auto const result = run({"-t", input, "--ref", "0", "-f", "yaml"});
+
+    BOOST_TEST(result.code == 0);
+    BOOST_TEST(
+        (doc_of(result.out, fid::yaml) ==
+         bq::make_doc(
+             {{"mesh", {{"name", "$ref#4@mesh/name"}, {"vertices", "$ref#10@mesh/vertices"}}}})));
+}
+
+BOOST_AUTO_TEST_CASE(deref_after_ref_0_through_native_json_gives_the_original_document) {
+    scratch_directory scratch;
+    auto const original =
+        bq::make_doc({{"mesh", {{"name", "body"}, {"vertices", "0123456789"}}}, {"e", ""}});
+    auto const store = scratch.write("big.bqd", text_of(original, fid::bqd));
+
+    auto const referenced = run({store.string(), "--ref", "0", "-f", "json"});
+    auto const restored = run({store.string(), "--deref", "-f", "json", "-"}, referenced.out);
+
+    BOOST_TEST(referenced.code == 0);
+    BOOST_TEST(restored.code == 0, restored.err);
+    BOOST_TEST((doc_of(restored.out, fid::bqd) == original));
+}
+
+BOOST_AUTO_TEST_CASE(deref_after_ref_through_interop_json_gives_the_original_document) {
+    scratch_directory scratch;
+    auto const json =
+        R"({"name":"a long string value","n":12345,"list":[1,"two",true],"o":{"x":null}})";
+    auto const store = scratch.write("big.json", json);
+    auto const original = run({"-p", "interop", store.string()});
+
+    auto const referenced =
+        run({"-p", "interop", store.string(), "--ref", "6", "-f", "json", "-p", "interop"});
+    auto const restored =
+        run({"-p", "interop", store.string(), "--deref", "-f", "json", "-p", "interop", "-"},
+            referenced.out);
+
+    BOOST_TEST(original.code == 0);
+    BOOST_TEST(referenced.code == 0, referenced.err);
+    BOOST_TEST(referenced.out.find("$ref#19@name") != std::string::npos);
+    BOOST_TEST(restored.code == 0, restored.err);
+    BOOST_TEST((doc_of(restored.out, fid::bqd) == doc_of(original.out, fid::bqd)));
+}
+
+BOOST_AUTO_TEST_CASE(deref_follows_references_that_moved_copied_or_lost_their_entries) {
+    auto const store =
+        text_of(bq::make_doc({{"a", "alpha"}, {"b", "beta"}, {"c", "gamma"}}), fid::bqd);
+    auto const edited = text_of(
+        bq::make_doc({{"moved", "$ref#5@a"}, {"b", "$ref#4@b"}, {"copy", "$ref#4@b"}}), fid::bqd);
+
+    auto const result = run({"-t", store, "--deref", "-t", edited});
+
+    BOOST_TEST(result.code == 0, result.err);
+    BOOST_TEST((doc_of(result.out, fid::bqd) ==
+                bq::make_doc({{"moved", "alpha"}, {"b", "beta"}, {"copy", "beta"}})));
+}
+
+BOOST_AUTO_TEST_CASE(deref_uses_a_store_built_from_two_sources) {
+    auto const edited =
+        text_of(bq::make_doc({{"x", "$ref#3@one/v"}, {"y", "$ref#3@two/v"}}), fid::bqd);
+
+    auto const result = run({"--into", "one", "-t", "{v~111}", "--into", "two", "-t", "{v~222}",
+                             "--deref", "-t", edited});
+
+    BOOST_TEST(result.code == 0, result.err);
+    BOOST_TEST((doc_of(result.out, fid::bqd) == bq::make_doc({{"x", "111"}, {"y", "222"}})));
+}
+
+BOOST_AUTO_TEST_CASE(deref_resolves_a_root_reference_and_an_empty_key_locator) {
+    auto store = bq::make_doc({{"", "empty"}});
+    store.payload().assign_range(std::as_bytes(std::span(std::string_view("rootbytes"))));
+    auto const edited = text_of(bq::make_doc({{"r", "$ref#9"}, {"e", "$ref#5@"}}), fid::bqd);
+
+    auto const result = run({"-t", text_of(store, fid::bqd), "--deref", "-t", edited});
+
+    BOOST_TEST(result.code == 0, result.err);
+    BOOST_TEST(
+        (doc_of(result.out, fid::bqd) == bq::make_doc({{"r", "rootbytes"}, {"e", "empty"}})));
+}
+
+BOOST_AUTO_TEST_CASE(deref_copies_a_store_payload_reference_as_it_is) {
+    auto const store = text_of(bq::make_doc({{"a", "$ref#1@b"}, {"b", "x"}}), fid::bqd);
+    auto const edited = text_of(bq::make_doc({{"c", "$ref#8@a"}}), fid::bqd);
+
+    auto const result = run({"-t", store, "--deref", "-t", edited});
+
+    BOOST_TEST(result.code == 0, result.err);
+    BOOST_TEST((doc_of(result.out, fid::bqd) == bq::make_doc({{"c", "$ref#1@b"}})));
+}
+
+BOOST_AUTO_TEST_CASE(deref_keeps_payloads_that_are_not_payload_references) {
+    auto const edited = text_of(
+        bq::make_doc({{"a", "$ref#"}, {"b", "$ref#x@a"}, {"c", "$ref#-1"}, {"d", "ref#1@a"}}),
+        fid::bqd);
+
+    auto const result = run({"-t", "{a~1}", "--deref", "-t", edited});
+
+    BOOST_TEST(result.code == 0, result.err);
+    BOOST_TEST((doc_of(result.out, fid::bqd) == doc_of(edited, fid::bqd)));
+}
+
+BOOST_AUTO_TEST_CASE(deref_takes_from_then_replaces_the_tree_at_into) {
+    auto const edited =
+        text_of(bq::make_doc({{"skip", "x"}, {"part", {{"v", "$ref#3@keep/v"}}}}), fid::bqd);
+
+    auto const store =
+        text_of(bq::make_doc({{"keep", {{"v", "abc"}}}, {"t", {{"old", "1"}}}}), fid::bqd);
+
+    auto const implied =
+        run({"-t", store, "--from", "part", "--into", "t", "--deref", "-t", edited});
+    auto const explicit_replace =
+        run({"-t", store, "--from", "part", "--into", "t", "-r", "--deref", "-t", edited});
+
+    auto const expected = bq::make_doc({{"keep", {{"v", "abc"}}}, {"t", {{"v", "abc"}}}});
+    BOOST_TEST(implied.code == 0, implied.err);
+    BOOST_TEST((doc_of(implied.out, fid::bqd) == expected));
+    BOOST_TEST(explicit_replace.code == 0, explicit_replace.err);
+    BOOST_TEST((doc_of(explicit_replace.out, fid::bqd) == expected));
+}
+
+BOOST_AUTO_TEST_CASE(deref_without_into_replaces_the_whole_output) {
+    auto const edited = text_of(bq::make_doc({{"c", "$ref#1@b"}}), fid::bqd);
+
+    auto const store = text_of(bq::make_doc({{"a", "1"}, {"b", "2"}}), fid::bqd);
+
+    auto const result = run({"-t", store, "--deref", "-t", edited});
+
+    BOOST_TEST(result.code == 0, result.err);
+    BOOST_TEST((doc_of(result.out, fid::bqd) == bq::make_doc({{"c", "2"}})));
+}
+
+BOOST_AUTO_TEST_CASE(options_reset_after_a_deref_source) {
+    auto const first = text_of(bq::make_doc({{"b", "$ref#1@a"}}), fid::bqd);
+    auto const second = text_of(bq::make_doc({{"c", "$ref#1@b"}}), fid::bqd);
+
+    auto const result = run({"-t", "{a~1}", "--deref", "-t", first, "-t", second});
+
+    BOOST_TEST(result.code == 0, result.err);
+    BOOST_TEST((doc_of(result.out, fid::bqd) == bq::make_doc({{"b", "1"}, {"c", "$ref#1@b"}})));
+}
+
+BOOST_AUTO_TEST_CASE(deref_fails_on_a_bad_payload_reference_and_names_the_source) {
+    scratch_directory scratch;
+    auto const sink = scratch.write("out.bqd", "kept");
+    auto const store =
+        text_of(bq::make_doc({{"x", {{"k", "1"}, {"k", "2"}}}, {"a", "abc"}}), fid::bqd);
+    std::string const references[] = {"$ref#1@nope",
+                                      "$ref#1@x/k",
+                                      "$ref#2@a",
+                                      "$ref#3@a#x",
+                                      "$ref#3@x/$z",
+                                      "$ref#99999999999999999999999@a",
+                                      "$ref#99999999999999999999999"};
+    for (auto const& reference : references) {
+        auto const edited = text_of(bq::make_doc({{"r", reference}}), fid::bqd);
+
+        auto const result = run({"-t", store, "--deref", "-t", edited, "-o", sink.string()});
+
+        BOOST_TEST(result.code == 1, reference);
+        BOOST_TEST(
+            result.err.starts_with("bqt: step 2 (--text): Payload Reference '" + reference + "': "),
+            result.err);
+        BOOST_TEST(content_of(sink) == "kept");
+    }
+}
+
+BOOST_AUTO_TEST_CASE(deref_on_a_payload_source_or_the_sink_or_a_step_is_a_usage_error) {
+    outcome const results[] = {
+        run({"-t", "{a~1}", "--deref", "--payload", "-t", "x"}), run({"-t", "{a~1}", "--deref"}),
+        run({"-t", "{a~1}", "--deref", "--ref", "0"}), run({"-t", "{a~1}", "--deref", "--erase"})};
+    for (auto const& result : results) {
+        BOOST_TEST(result.code == 2);
+        BOOST_TEST(result.err.find("'--deref'") != std::string::npos, result.err);
     }
 }
 
@@ -524,7 +1155,7 @@ BOOST_AUTO_TEST_CASE(replace_and_erase_examples_change_a_file_in_place) {
 
     auto const replaced =
         run({base.string(), "--into", "cfg", "-r", over.string(), "-o", base.string()});
-    auto const erased = run({base.string(), "--erase", "net/old", "-o", base.string()});
+    auto const erased = run({base.string(), "--from", "net/old", "--erase", "-o", base.string()});
 
     BOOST_TEST(replaced.code == 0);
     BOOST_TEST(erased.code == 0);
@@ -776,14 +1407,6 @@ BOOST_AUTO_TEST_CASE(an_unreadable_settings_file_fails_and_names_it) {
     BOOST_TEST(no_file.err.starts_with("bqt: settings file (" + missing.string() + "): "));
     BOOST_TEST(no_document.code == 1);
     BOOST_TEST(no_document.err.starts_with("bqt: settings file (" + broken.string() + "): "));
-}
-
-BOOST_AUTO_TEST_CASE(p_or_s_pending_when_erase_appears_are_a_usage_error) {
-    auto const profile = run({"-t", "{a~1}", "-p", "native", "--erase", "a"});
-    auto const settings = run({"-t", "{a~1}", "-s", "{bqd{max_depth~8}}", "--erase", "a"});
-
-    BOOST_TEST(profile.code == 2);
-    BOOST_TEST(settings.code == 2);
 }
 
 BOOST_AUTO_TEST_CASE(a_second_settings_file_is_a_usage_error) {

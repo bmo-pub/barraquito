@@ -65,7 +65,7 @@ Each callback receives one `bq::traversal::context<Tree> const&`:
 | `node.parent()` | the context of the parent; `nullptr` at the root |
 | `node.index()` | the position among the siblings; 0 at the root |
 | `node.to_path()` | an owning Path from the root to this Tree |
-| `node.to_locator()` | owning Locator text from the root to this Tree |
+| `node.to_locator(shortest = false)` | owning Locator text from the root to this Tree |
 
 - The context converts implicitly to `Tree&` (`Tree const&`), so a callback can take the Tree:
   `[](bq::doc& t) { … }`. A generic lambda (`auto const&`) receives the context.
@@ -97,12 +97,15 @@ bq::traversal::pre(t, [&](auto const& node) { assert(&t.at(node.to_path()) == &n
   siblings, so the cost is linear in their number.
 - For other Children, `to_path()` does not compile.
 
-### `to_locator()`
+### `to_locator(bool shortest = false)`
 
 Locator text of the same Path: components `key#i` joined by `/`, for example `item#1/v#0`. Keys
 are escaped (`~0`, `~1`, `~2`, `~3` for `~`, `/`, `$`, `#`), so `t.at(bq::locator(text))`
 resolves to the Tree. The result is a `std::basic_string` of the Key's character type.
 
+- With `shortest = true`, a component is the bare Key when no sibling has the same Key, else
+  `key#i`: `item#1/v` instead of `item#1/v#0`. Empty Keys follow the same rule (`a//b`, or `#1`).
+  Both texts resolve to the same Tree.
 - Only for Children where Locators work (see [Locators](path.md)).
 - At the root the text is empty. Empty text is not a Locator of the root; use `to_path()`.
 

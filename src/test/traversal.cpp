@@ -325,6 +325,50 @@ BOOST_AUTO_TEST_CASE(to_locator_escapes_keys_and_round_trips_through_at) {
         (locators == std::vector<std::string>{"~0a~1b~2c~3d#0", "~0a~1b~2c~3d#0/~2#0", "#0"}));
 }
 
+BOOST_AUTO_TEST_CASE(shortest_to_locator_writes_a_bare_key_when_the_key_is_unique) {
+    auto doc = make_repeated();
+    std::vector<std::string> locators;
+    bq::traversal::pre(doc, [&](auto const& node) { locators.push_back(node.to_locator(true)); });
+    BOOST_TEST((locators == std::vector<std::string>{"", "item#0", "item#0/v", "other", "item#1",
+                                                     "item#1/v#0", "item#1/v#1"}));
+}
+
+BOOST_AUTO_TEST_CASE(shortest_to_locator_handles_empty_and_escaped_keys) {
+    bq::doc doc;
+    doc(bq::append("~a/b$c#d"))(bq::single("~a/b$c#d") / bq::append("$"), 1);
+    doc(bq::append(""))(bq::nth("", 0) / bq::append(""), 2)(bq::nth("", 0) / bq::append("x"), 3);
+    doc(bq::nth("", 0) / bq::append(""), 4)(bq::append(""), 5);
+    std::vector<std::string> locators;
+    bq::traversal::pre(doc, [&](auto const& node) { locators.push_back(node.to_locator(true)); });
+    BOOST_TEST((locators == std::vector<std::string>{"", "~0a~1b~2c~3d", "~0a~1b~2c~3d/~2", "#0",
+                                                     "#0/#0", "#0/x", "#0/#1", "#1"}));
+}
+
+BOOST_AUTO_TEST_CASE(both_locator_forms_resolve_to_the_node) {
+    bq::doc unique;
+    unique(bq::append("a"))(bq::single("a") / bq::append("b"), 1)(bq::append("c"), 2);
+    bq::doc escaped;
+    escaped(bq::append("~/$#"))(bq::single("~/$#") / bq::append("~/$#"), 1)(bq::append("#"), 2);
+    escaped(bq::single("~/$#") / bq::append("$"), 3);
+    bq::doc empty_unique;
+    empty_unique(bq::append(""))(bq::single("") / bq::append(""), 1)(bq::append("k"), 2);
+    bq::doc empty_repeated;
+    empty_repeated(bq::append(""), 1)(bq::append(""), 2)(bq::nth("", 1) / bq::append(""), 3);
+    empty_repeated(bq::nth("", 1) / bq::append(""), 4);
+    for (auto* doc : {&unique, &escaped, &empty_unique, &empty_repeated}) {
+        auto repeated = make_repeated();
+        for (auto* tree : {doc, &repeated}) {
+            bq::traversal::pre(*tree, [&](auto const& node) {
+                if (node.parent()) {
+                    BOOST_TEST(&tree->at(bq::locator(node.to_locator(true))) == &node.tree());
+                    BOOST_TEST(&tree->at(bq::locator(node.to_locator(false))) == &node.tree());
+                    BOOST_TEST(node.to_locator() == node.to_locator(false));
+                }
+            });
+        }
+    }
+}
+
 BOOST_AUTO_TEST_CASE(children_added_by_a_pre_callback_are_visited) {
     auto doc = make_sample();
     std::vector<std::string> visited;
