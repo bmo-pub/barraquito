@@ -18,7 +18,8 @@
 
 ## Native Profile
 
-The common Native Forms as embedded documents, with BSON binary for binary Payloads. Every scalar
+The common Native Forms as embedded documents, with BSON binary for binary Payloads. A Payload
+of at most `text_limit` bytes that passes the text check is a string. Every scalar
 folds to its Interop Payload text. `timestamp` and `regex` fold to the same mapping without the
 Descriptor, `binData` to bytes without the subtype, `symbol` to text, and `null`, `undefined`,
 `minKey`, `maxKey`, `dbPointer`, `javascriptWithScope` to an empty Entry.
@@ -58,12 +59,11 @@ Output is byte-exact for every `canonical_bson` corpus case except NaN payloads.
 
 ## Options
 
-| Option | Side | Default |
-|---|---|---|
-| `max_depth` | read | 64 |
-| `max_entries` | read | 4 Mi |
-
-The writer has no options.
+| Option | Side | Default | Meaning |
+|---|---|---|---|
+| `max_depth` | read | 64 | |
+| `max_entries` | read | 4 Mi | |
+| `text_limit` | write | 4096 | Native: a larger Payload is binary subtype 0; `0` = no limit. No effect in Interop |
 
 ## Errors
 

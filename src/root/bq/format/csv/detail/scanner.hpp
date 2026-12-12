@@ -48,8 +48,8 @@ concept scan_visitor = requires(V& visitor, std::string_view bytes) {
 
 class scanner {
 public:
-    scanner(std::string_view input, char separator) noexcept
-        : input_(input), separator_(separator) {}
+    scanner(std::string_view input, char separator, char quote) noexcept
+        : input_(input), separator_(separator), quote_(quote) {}
 
     template <scan_visitor Visitor>
     std::optional<scan_failure> scan(Visitor& visitor) {
@@ -79,7 +79,7 @@ private:
         while (true) {
             std::size_t const start = at_;
             std::string_view bytes;
-            if (at_ < input_.size() && input_[at_] == '"') {
+            if (at_ < input_.size() && input_[at_] == quote_) {
                 if (!scan_quoted()) {
                     return scan_failure{bq::format::csv::read_errc::unexpected_end, input_.size()};
                 }
@@ -103,14 +103,14 @@ private:
         quoted_.clear();
         ++at_;
         while (true) {
-            auto const quote = input_.find('"', at_);
+            auto const quote = input_.find(quote_, at_);
             if (quote == std::string_view::npos) {
                 return false;
             }
             quoted_.append(input_.substr(at_, quote - at_));
             at_ = quote + 1;
-            if (at_ < input_.size() && input_[at_] == '"') {
-                quoted_.push_back('"');
+            if (at_ < input_.size() && input_[at_] == quote_) {
+                quoted_.push_back(quote_);
                 ++at_;
                 continue;
             }
@@ -145,6 +145,7 @@ private:
 
     std::string_view input_;
     char separator_;
+    char quote_;
     std::size_t at_ = 0;
     std::string quoted_;
 };

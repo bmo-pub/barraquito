@@ -59,6 +59,7 @@ lengths and counts, no `N`, and typed containers only as packed arrays or `bin`.
 | `max_depth` | read | 64 | |
 | `max_entries` | read | 4 Mi | |
 | `optimization` | write | `count` | `count` writes `[#n` / `{#n`; `none` writes end markers. Packed arrays and `bin` always have type and count. |
+| `text_limit` | write | 4096 | Native: a larger Payload is a `[$U#` byte array; `0` = no limit. No effect in Interop |
 
 ## Errors
 

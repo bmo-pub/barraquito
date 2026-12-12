@@ -40,10 +40,10 @@ struct backend {
     }
 
     template <class Profile, class Tree, class Sink>
-    static auto write(Tree const& tree, Sink& sink, write_options const&)
+    static auto write(Tree const& tree, Sink& sink, write_options const& options)
         -> std::expected<void, write_error> {
         return format::detail::binary::write_items<Profile, detail::codec, detail::interop_names,
-                                                   write_errc>(tree, sink);
+                                                   write_errc>(tree, sink, options.text_limit);
     }
 };
 

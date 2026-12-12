@@ -15,10 +15,10 @@ arrays and maps; never numbers, booleans, null, tags or ext.
 
 - **Binary**: a byte string replaces the `$b64` value, and a byte-string map key replaces the
   `$b64:` name. The reader also fits `{"$b64": …}` and `"$b64:…"`; the writer never writes them.
-- **Text or binary**: a Payload of at most 4 KiB that passes the text check (well-formed UTF-8, no
-  controls other than `\b\t\n\f\r`) is a text string; any other Payload is a byte string. A Key
-  that passes the text check is a text key at any length; any other Key is a byte-string key,
-  unescaped.
+- **Text or binary**: a Payload of at most `text_limit` bytes (default 4096) that passes the text
+  check (well-formed UTF-8, no controls other than `\b\t\n\f\r`) is a text string; any other
+  Payload is a byte string. A Key that passes the text check is a text key at any length; any
+  other Key is a byte-string key, unescaped.
 - **Folding on read**: integers to decimal text (CBOR −2^64 included); floats to the shortest
   `std::to_chars` text at the source width (`float` for binary16 and binary32, `double` for
   binary64: `0.1`, `inf`, `-inf`, `nan`); `true`, `false`; other CBOR simple values to their
@@ -66,12 +66,11 @@ Payloads hold decimal or shortest text, never wire bytes, so Codecs can read the
 
 ## Options
 
-| Option | Side | Default |
-|---|---|---|
-| `max_depth` | read | 64 |
-| `max_entries` | read | 4 Mi |
-
-The writers have no options.
+| Option | Side | Default | Meaning |
+|---|---|---|---|
+| `max_depth` | read | 64 | |
+| `max_entries` | read | 4 Mi | |
+| `text_limit` | write | 4096 | Native: a larger Payload is a byte string; `0` = no limit. No effect in Interop |
 
 ## Errors
 

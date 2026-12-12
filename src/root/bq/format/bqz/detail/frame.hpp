@@ -22,6 +22,7 @@ inline constexpr std::uint32_t frame_magic = 0x184D2204u;
 
 // Version 01, independent blocks, content size present.
 inline constexpr std::uint8_t written_flg = 0x68;
+inline constexpr std::uint8_t content_checksum_flag = 0x04;
 
 inline constexpr std::size_t max_acceleration = 65537;
 
@@ -39,7 +40,8 @@ inline constexpr std::size_t written_header_size = 15;
 
 // Magic, FLG, BD, content size and header checksum of a frame that bqz writes.
 inline std::array<std::byte, written_header_size> frame_header(std::uint8_t bd,
-                                                               std::uint64_t content_size) {
+                                                               std::uint64_t content_size,
+                                                               bool content_checksum) {
     std::array<std::byte, written_header_size> header{};
     auto const put = [&](std::size_t at, std::uint64_t value, std::size_t size) {
         for (std::size_t i = 0; i < size; ++i) {
@@ -47,7 +49,7 @@ inline std::array<std::byte, written_header_size> frame_header(std::uint8_t bd,
         }
     };
     put(0, frame_magic, 4);
-    put(4, written_flg, 1);
+    put(4, written_flg | (content_checksum ? content_checksum_flag : 0), 1);
     put(5, bd, 1);
     put(6, content_size, 8);
     auto const checksum = xxh32(std::span(header).subspan(4, 10));

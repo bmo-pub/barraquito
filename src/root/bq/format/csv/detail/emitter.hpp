@@ -18,13 +18,13 @@ inline bool starts_with_any_bom(std::string_view bytes) noexcept {
            starts_with_wide_bom(bytes);
 }
 
-inline constexpr std::string_view quote_and_line_ends = "\"\r\n";
-
 struct emit_style {
     char separator;
+    char quote;
     std::string_view line_end;
     bool quote_all;
     bool header;
+    bool bom;
 };
 
 template <class Sink>
@@ -41,6 +41,9 @@ public:
         }
         if (style_.header) {
             collect_header(root);
+        }
+        if (style_.bom && !put(bq::format::detail::utf8_byte_order_mark)) {
+            return false;
         }
         return emit(root);
     }
@@ -138,8 +141,8 @@ private:
     bool needs_quotes(std::string_view bytes, bool only_field) const noexcept {
         return style_.quote_all || (only_field && bytes.empty()) ||
                (first_output_field_ && starts_with_any_bom(bytes)) ||
-               bytes.find_first_of(quote_and_line_ends) != std::string_view::npos ||
-               bytes.contains(style_.separator);
+               bytes.find_first_of("\r\n") != std::string_view::npos ||
+               bytes.contains(style_.quote) || bytes.contains(style_.separator);
     }
 
     bool put_field(std::string_view bytes, bool only_field) {
@@ -148,15 +151,15 @@ private:
         if (!quoted) {
             return put(bytes);
         }
-        if (!sink_.put('"')) {
+        if (!sink_.put(style_.quote)) {
             return false;
         }
         for (char const c : bytes) {
-            if (!sink_.put(c) || (c == '"' && !sink_.put('"'))) {
+            if (!sink_.put(c) || (c == style_.quote && !sink_.put(style_.quote))) {
                 return false;
             }
         }
-        return sink_.put('"');
+        return sink_.put(style_.quote);
     }
 
     bool put(std::string_view text) { return sink_.put_run(text.begin(), text.end()); }

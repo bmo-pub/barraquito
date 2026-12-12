@@ -86,16 +86,19 @@ struct backend {
     static auto write(Tree const& tree, Sink& sink, write_options const& options)
         -> std::expected<void, write_error> {
         if constexpr (std::same_as<Profile, profile::native_t>) {
-            detail::emitter emitter(sink, options.indent);
-            if (!detail::native_writer(emitter).write(tree)) {
+            detail::emitter emitter(sink, options);
+            if (!detail::native_writer(emitter).write(tree) || !emitter.end()) {
                 return std::unexpected(write_error{{write_errc::sink_full, sink.written()}});
             }
         } else {
-            detail::emitter<Sink, detail::string_escapes::wtf8> emitter(sink, options.indent);
+            detail::emitter<Sink, detail::string_escapes::wtf8> emitter(sink, options);
             detail::interop_writer writer(emitter);
             if (!writer.write(tree)) {
                 return std::unexpected(
                     write_error{{writer.error(), sink.written()}, writer.failed_tree()});
+            }
+            if (!emitter.end()) {
+                return std::unexpected(write_error{{write_errc::sink_full, sink.written()}});
             }
         }
         return {};

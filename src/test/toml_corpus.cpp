@@ -397,14 +397,14 @@ BOOST_AUTO_TEST_CASE(valid_cases_read_as_their_tagged_json) {
     }
 }
 
-BOOST_AUTO_TEST_CASE(valid_cases_round_trip) {
+static void round_trip_valid_cases(bq::format::toml::write_options const& options) {
     for (auto const& test : checked_cases("valid/", listed_valid_cases, round_trip_skipped)) {
         BOOST_TEST_CHECKPOINT(test);
         auto const document = read(contents(tests_root / test));
         if (!document.has_value()) {
             continue;
         }
-        auto const text = bq::test::toml::write_text(*document, interop);
+        auto const text = bq::test::toml::write_text(*document, interop, options);
         if (!text.has_value()) {
             BOOST_TEST(text.has_value(), test << ": write fails: " << text.error().code.message());
             continue;
@@ -419,6 +419,29 @@ BOOST_AUTO_TEST_CASE(valid_cases_round_trip) {
         }
         BOOST_TEST((*back == *document), test << ": the Document read back differs\n" << *text);
     }
+}
+
+BOOST_AUTO_TEST_CASE(valid_cases_round_trip) {
+    round_trip_valid_cases({});
+}
+
+BOOST_AUTO_TEST_CASE(valid_cases_round_trip_with_each_write_option) {
+    using options = bq::format::toml::write_options;
+    round_trip_valid_cases({.line_width = 0});
+    round_trip_valid_cases({.line_width = 10});
+    round_trip_valid_cases({.base64_line_width = 0, .text_limit = 0});
+    round_trip_valid_cases({.indent = 0, .multiline_arrays = true});
+    round_trip_valid_cases({.literal_strings = true});
+    round_trip_valid_cases({.dotted_tables = true});
+    round_trip_valid_cases({.ascii = true});
+    round_trip_valid_cases({.compact = true});
+    round_trip_valid_cases(options{.line_width = 10,
+                                   .indent = 4,
+                                   .multiline_arrays = true,
+                                   .literal_strings = true,
+                                   .dotted_tables = true,
+                                   .ascii = true,
+                                   .compact = true});
 }
 
 BOOST_AUTO_TEST_SUITE_END()

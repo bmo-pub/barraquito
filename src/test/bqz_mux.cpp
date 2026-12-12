@@ -206,6 +206,11 @@ BOOST_AUTO_TEST_CASE(each_write_settings_key_reaches_its_option) {
     BOOST_TEST(written_with(wordy, "block_size", "65536") ==
                direct_write(wordy, {.block_size = 65536}));
     BOOST_TEST(written_with(wordy, "block_size", "65536") != direct_write(wordy));
+
+    BOOST_TEST(written_with(wordy, "content_checksum", "true") ==
+               direct_write(wordy, {.content_checksum = true}));
+    BOOST_TEST(written_with(wordy, "content_checksum", "true") != direct_write(wordy));
+    BOOST_TEST(written_with(wordy, "content_checksum", "false") == direct_write(wordy));
 }
 
 BOOST_AUTO_TEST_CASE(threads_is_one_key_that_both_sides_decode) {
@@ -277,7 +282,7 @@ BOOST_AUTO_TEST_CASE(an_invalid_acceleration_or_block_size_fails_at_write_time_w
 
             for (auto const& failure : {to_string, to_stream}) {
                 BOOST_TEST_REQUIRE(failure.has_value());
-                BOOST_TEST((failure->code == bqz::write_errc::invalid_value));
+                BOOST_TEST((failure->code == bqz::write_errc::invalid_option));
                 BOOST_TEST(failure->offset == 0u);
                 BOOST_TEST((failure->format == &bqz_base));
             }

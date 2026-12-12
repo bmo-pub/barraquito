@@ -79,11 +79,12 @@ bool fails_at(std::string_view data, bq::format::bson::read_errc errc, std::size
 }
 
 template <class Profile = bq::profile::native_t, class Tree>
-std::expected<std::vector<std::byte>, bq::format::bson::write_error> write_bytes(Tree const& tree) {
+std::expected<std::vector<std::byte>, bq::format::bson::write_error>
+write_bytes(Tree const& tree, bq::format::bson::write_options const& options = {}) {
     std::vector<std::byte> out;
     auto const result = bq::bson.write(
         tree, std::ranges::subrange(std::back_inserter(out), std::unreachable_sentinel),
-        profile_value<Profile>());
+        profile_value<Profile>(), options);
     if (!result) {
         BOOST_TEST_MESSAGE("write fails: " << result.error().code.message());
         return std::unexpected(result.error());
@@ -92,15 +93,15 @@ std::expected<std::vector<std::byte>, bq::format::bson::write_error> write_bytes
 }
 
 template <class Profile = bq::profile::native_t, class Tree>
-std::string written_hex(Tree const& tree) {
-    auto const out = write_bytes<Profile>(tree);
+std::string written_hex(Tree const& tree, bq::format::bson::write_options const& options = {}) {
+    auto const out = write_bytes<Profile>(tree, options);
     return out ? hex(*out) : "fails";
 }
 
 // The written bytes read back give the same Tree.
 template <class Tree>
-bool round_trips(Tree const& tree) {
-    auto const out = write_bytes(tree);
+bool round_trips(Tree const& tree, bq::format::bson::write_options const& options = {}) {
+    auto const out = write_bytes(tree, options);
     if (!out) {
         return false;
     }

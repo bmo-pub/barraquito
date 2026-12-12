@@ -10,6 +10,7 @@
 #include <bq/format/profile.hpp>
 
 #include <concepts>
+#include <cstddef>
 #include <expected>
 #include <ranges>
 #include <utility>
@@ -33,11 +34,12 @@ auto read_items(I&& input, Options const& options, Tree root)
 
 // Sizes above `Codec::max_size` are `invalid_value`, at the Tree that has them for Interop.
 template <class Profile, class Codec, class Names, class Errc, class Tree, class Sink>
-auto write_items(Tree const& tree, Sink& sink, container_style style = container_style::counted)
+auto write_items(Tree const& tree, Sink& sink, std::size_t text_limit,
+                 container_style style = container_style::counted)
     -> std::expected<void, bq::format::write_error> {
     emitter<Codec, Sink> items(sink, style);
     if constexpr (std::same_as<Profile, profile::native_t>) {
-        if (!native_writer(items).write(tree)) {
+        if (!native_writer(items, text_limit).write(tree)) {
             return std::unexpected(bq::format::write_error{
                 {items.too_large() ? Errc::invalid_value : Errc::sink_full, sink.written()}});
         }

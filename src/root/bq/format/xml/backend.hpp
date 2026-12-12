@@ -1,5 +1,6 @@
 #pragma once
 
+#include <bq/format/detail/base64_lines.hpp>
 #include <bq/format/frontend.hpp>
 #include <bq/format/profile.hpp>
 #include <bq/format/xml/detail/emitter.hpp>
@@ -69,9 +70,12 @@ struct backend {
     template <class Profile, class Tree, class Sink>
     static auto write(Tree const& tree, Sink& sink, write_options const& options)
         -> std::expected<void, write_error> {
-        detail::emitter emitter(sink, options.indent);
-        typename detail::writer_for<Profile, decltype(emitter)>::type writer(emitter);
-        if (!writer.write(tree)) {
+        if (!format::detail::is_base64_line_width(options.base64_line_width)) {
+            return std::unexpected(write_error{{write_errc::invalid_option, 0}});
+        }
+        detail::emitter emitter(sink, options);
+        typename detail::writer_for<Profile, decltype(emitter)>::type writer(emitter, options);
+        if (!writer.write(tree) || (options.final_newline && !emitter.line_end())) {
             return std::unexpected(
                 write_error{{writer.error(), sink.written()}, writer.failed_tree()});
         }

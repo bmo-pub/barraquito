@@ -67,10 +67,11 @@ bool reads_as(std::string_view text, Tree const& expected) {
 }
 
 template <class Tree>
-std::expected<std::string, bq::format::ue_ini::write_error> write_text(Tree const& tree) {
+std::expected<std::string, bq::format::ue_ini::write_error>
+write_text(Tree const& tree, bq::format::ue_ini::write_options const& options = {}) {
     std::string text;
     auto const result = bq::ue_ini.write(
-        tree, std::ranges::subrange(std::back_inserter(text), std::unreachable_sentinel));
+        tree, std::ranges::subrange(std::back_inserter(text), std::unreachable_sentinel), options);
     if (!result) {
         return std::unexpected(result.error());
     }

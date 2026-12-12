@@ -55,6 +55,7 @@ BOOST_AUTO_TEST_CASE(each_write_code_maps_to_its_condition) {
     BOOST_TEST(matches_only(write_errc::sink_full, condition::sink_full));
     BOOST_TEST(matches_only(write_errc::invalid_value, condition::invalid_value));
     BOOST_TEST(matches_only(write_errc::invalid_text, condition::invalid_text));
+    BOOST_TEST(matches_only(write_errc::invalid_option, condition::invalid_value));
     BOOST_TEST(
         matches_none(std::error_code(99, bq::format::category<bq::format::xml::write_errc>())));
 }

@@ -56,8 +56,8 @@ struct backend {
     static auto write(Tree const& tree, Sink& sink, write_options const& options)
         -> std::expected<void, write_error> {
         return format::detail::binary::write_items<Profile, detail::codec, detail::interop_names,
-                                                   write_errc>(tree, sink,
-                                                               detail::container_style_of(options));
+                                                   write_errc>(
+            tree, sink, options.text_limit, detail::container_style_of(options));
     }
 };
 

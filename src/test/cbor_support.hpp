@@ -56,10 +56,11 @@ bool fails_at(std::string_view data, bq::format::cbor::read_errc errc, std::size
 }
 
 template <class Tree>
-std::expected<std::vector<std::byte>, bq::format::cbor::write_error> write_bytes(Tree const& tree) {
+std::expected<std::vector<std::byte>, bq::format::cbor::write_error>
+write_bytes(Tree const& tree, bq::format::cbor::write_options const& options = {}) {
     std::vector<std::byte> out;
     auto const result = bq::cbor.write(
-        tree, std::ranges::subrange(std::back_inserter(out), std::unreachable_sentinel));
+        tree, std::ranges::subrange(std::back_inserter(out), std::unreachable_sentinel), options);
     if (!result) {
         return std::unexpected(result.error());
     }
@@ -67,8 +68,8 @@ std::expected<std::vector<std::byte>, bq::format::cbor::write_error> write_bytes
 }
 
 template <class Tree>
-std::string written_hex(Tree const& tree) {
-    auto const out = write_bytes(tree);
+std::string written_hex(Tree const& tree, bq::format::cbor::write_options const& options = {}) {
+    auto const out = write_bytes(tree, options);
     BOOST_TEST_REQUIRE(out.has_value());
     return hex(*out);
 }

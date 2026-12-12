@@ -349,6 +349,30 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(canonical_text_round_trips_byte_exact, Tree, docum
     BOOST_TEST(ini_text(*tree) == text);
 }
 
+BOOST_AUTO_TEST_CASE_TEMPLATE(crlf_ends_every_line_with_cr_lf, Tree, documents) {
+    auto const text =
+        write_text(bq::make_tree<Tree>({{"Empty", {}}, {"S", {{"+Paths", "a"}, {"K", ""}}}}),
+                   {.line_ending = bq::format::line_ending::crlf});
+    BOOST_TEST_REQUIRE(text.has_value());
+    BOOST_TEST(*text == "[Empty]\r\n\r\n[S]\r\n+Paths=a\r\nK=\r\n\r\n");
+}
+
+BOOST_AUTO_TEST_CASE_TEMPLATE(crlf_text_reads_back_the_same, Tree, documents) {
+    auto const tree = bq::make_tree<Tree>({
+        {"/Script/Engine.Engine",
+         {{"+ActiveClassRedirects", "(OldClassName=\"A\",NewClassName=\"B\")"},
+          {"Multiline", "a\r\nb\rc\nd"},
+          {"Padded", " x "},
+          {"", ""}}},
+        {"", {}},
+        {"Empty", {}},
+    });
+    auto const text = write_text(tree, {.line_ending = bq::format::line_ending::crlf});
+    BOOST_TEST_REQUIRE(text.has_value());
+    auto const back = bq::ue_ini.read<Tree>(*text);
+    BOOST_TEST((back.has_value() && *back == tree), "read back from:\n" << *text);
+}
+
 BOOST_AUTO_TEST_CASE_TEMPLATE(a_full_fixed_buffer_reports_the_bytes_written, Tree, documents) {
     std::array<char, 8> out{};
     auto const result = bq::ue_ini.write(bq::make_tree<Tree>({{"S", {{"Key", "Value"}}}}), out);

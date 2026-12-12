@@ -41,8 +41,8 @@
   - `<bq:root>`: the Document root written as an element (its `@`, Payload and Children). Omitted
     when the root Payload is empty and the root has exactly one child written as an element.
   - `<bq:payload>`: a Payload beside Children, as the first child element.
-  - `bq:enc="b64"`: the element's text is base64. Used for a Payload above 16 KiB, not valid UTF-8,
-    or with characters that are not XML `Char`.
+  - `bq:enc="b64"`: the element's text is base64. Used for a Payload above `text_limit` (16 KiB), not valid
+    UTF-8, or with characters that are not XML `Char`.
   - `<bq:key bq:name="…">` (or `bq:name64="…"` for a Key that is not valid text): an Entry whose Key
     is not an XML Name or starts with `bq:`.
 - A `#` Entry is written as bare text only when the reader would read it back as the same `#`;
@@ -50,8 +50,9 @@
   every child fits (no Children, text Payload, unique XML Name not starting with `bq:`); otherwise
   as `<bq:key bq:name="@">`.
 - **Escaping**: in text, `&`, `<` and `>` always, and CR as `&#xD;`. Attribute values are quoted
-  with `"` and escape `&`, `<`, `"`, TAB, LF and CR. Non-ASCII is raw UTF-8. Native writes no XML
-  declaration.
+  with `"` and escape `&`, `<`, `"`, TAB, LF and CR. Non-ASCII is raw UTF-8, or `&#xHHHH;` with
+  `ascii`. With `ascii`, a Key that is a non-ASCII XML Name is written as
+  `<bq:key bq:name="…">`, and an `@` Entry with such a name as `<bq:key bq:name="@">`. Native writes an XML declaration only with `declaration`.
 
 ## Interop Profile
 
@@ -76,13 +77,18 @@ The reader keeps text as written, so that the writer writes it back unchanged.
   `--` and no trailing `-`; a PI target is an XML Name and not `xml`, and the data has no `?>`;
   `encoding` is UTF-8; an attribute value does not hold both `"` and `'`. Ill-formed UTF-8 is
   `invalid_text`.
+- **`ascii`**: Interop has no escape, because the reader keeps references as written: `&#xE9;`
+  reads back as the Payload `&#xE9;`, not `é`. So with `ascii`, any non-ASCII byte in a Key or
+  Payload fails with `invalid_value`.
 
 ## Layout (both Profiles)
 
-With `indent = 0`, the writer writes no line ends. With more, it writes LF line ends and indents
-each level, except inside elements with `#` children, inside leaf elements and inside a text
+With `indent = 0`, the writer writes no line ends. With more, it writes `line_ending` line ends
+and indents each level, except inside elements with `#` children, inside leaf elements and inside a text
 `<bq:payload>`. Elements with no Payload and no Children besides `@` are written as `<a/>`. Native
-base64 wraps at 76 characters when `indent` is more than 0. Interop read with `whitespace = drop`
+base64 wraps at `base64_line_width` (76) characters when `indent` is more than 0. `final_newline`
+ends the output with one `line_ending`, after the last markup. An XML reader converts CRLF to LF, and
+the writer escapes CR in text, so `crlf` reads back as the same Document. Interop read with `whitespace = drop`
 and written with `indent` pretty-prints XML.
 
 ## Options
@@ -94,13 +100,23 @@ and written with `indent` pretty-prints XML.
 | `whitespace` | read (Interop) | `keep` | `drop` removes whitespace-only text pieces |
 | `comments` | read (Interop) | `keep` | `drop` removes comments |
 | `indent` | write | 0 | spaces per level |
+| `text_limit` | write | 16384 | Native: a larger Payload has `bq:enc="b64"`; `0` = no limit |
+| `base64_line_width` | write | 76 | Native base64 line length, used only when `indent > 0`; a multiple of 4; `0` = one line |
+| `declaration` | write | false | Native: write `<?xml version="1.0" encoding="UTF-8"?>` before the root element. Interop writes the `?xml` Entry, if any |
+| `ascii` | write | false | Native: write non-ASCII as `&#xHHHH;` in text and attribute values (also `bq:name`); a non-ASCII element or attribute name is written in the `bq:key` form. Interop: any non-ASCII byte fails with `invalid_value` |
+| `line_ending` | write | `lf` | `lf` or `crlf`; used when `indent > 0` or `final_newline` |
+| `final_newline` | write | false | end the output with one `line_ending` |
+
+Interop output with `indent > 0` or `final_newline` has whitespace-only text outside the elements
+of the Document; read it with `whitespace = drop` to get the same Document back.
 
 ## Errors
 
 `read_errc`: `syntax`, `unexpected_end`, `depth_limit`, `entry_limit`, `invalid_text`,
 `unsupported_encoding`, `unsupported_entity`, `entity_limit` (no shared condition).
-`write_errc`: `sink_full`, `invalid_value`, `invalid_text`. The Native writer fails only with
-`sink_full`.
+`write_errc`: `sink_full`, `invalid_value`, `invalid_text`, `invalid_option` (condition
+`invalid_value`: a `base64_line_width` that is not a multiple of 4, at offset 0 before any byte).
+The Native writer fails only with `sink_full`.
 
 ## Build
 

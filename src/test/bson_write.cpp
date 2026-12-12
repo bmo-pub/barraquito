@@ -130,6 +130,24 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(the_text_limit_is_4_kib, Tree, documents) {
                "0e 10 00 00 05 61 00 01 10 00 00 00");
 }
 
+BOOST_AUTO_TEST_CASE_TEMPLATE(text_limit_moves_the_string_and_binary_boundary, Tree, documents) {
+    auto const at_limit = bq::make_tree<Tree>({{"a", "aaaaaaaaaa"}});
+    auto const above = bq::make_tree<Tree>({{"a", "aaaaaaaaaaa"}});
+    BOOST_TEST(written_hex(at_limit, {.text_limit = 10}) ==
+               "17 00 00 00 02 61 00 0b 00 00 00 61 61 61 61 61 61 61 61 61 61 00 00");
+    BOOST_TEST(written_hex(above, {.text_limit = 10}) ==
+               "18 00 00 00 05 61 00 0b 00 00 00 00 61 61 61 61 61 61 61 61 61 61 61 00");
+    BOOST_TEST(round_trips(at_limit, {.text_limit = 10}));
+    BOOST_TEST(round_trips(above, {.text_limit = 10}));
+}
+
+BOOST_AUTO_TEST_CASE_TEMPLATE(a_text_limit_of_0_keeps_a_1_mib_text_as_a_string, Tree, documents) {
+    auto const tree = bq::make_tree<Tree>({{"a", std::string(1 << 20, 'a')}});
+    BOOST_TEST(written_hex(tree, {.text_limit = 0}).substr(0, 32) ==
+               "0d 00 10 00 02 61 00 01 00 10 00");
+    BOOST_TEST(round_trips(tree, {.text_limit = 0}));
+}
+
 // A Key that fails the text check is `$b64:` + base64.
 BOOST_AUTO_TEST_CASE_TEMPLATE(a_binary_key_is_a_b64_key, Tree, documents) {
     BOOST_TEST(written_hex(bq::make_tree<Tree>({{"\xFF", "v"}})) ==

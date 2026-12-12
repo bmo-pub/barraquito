@@ -4,6 +4,7 @@
 #include <bq/format/bson/error.hpp>
 #include <bq/format/detail/binary/native_text.hpp>
 #include <bq/format/detail/document.hpp>
+#include <bq/format/detail/limits.hpp>
 #include <bq/format/detail/markers.hpp>
 #include <bq/format/detail/native_form.hpp>
 #include <bq/format/detail/text_check.hpp>
@@ -18,7 +19,8 @@ namespace bq::format::bson::detail {
 template <class Output>
 class native_writer {
 public:
-    explicit native_writer(Output& out) : out_(out) {}
+    native_writer(Output& out, std::size_t text_limit)
+        : out_(out), text_limit_(format::detail::no_limit_if_zero(text_limit)) {}
 
     template <format::detail::source_document Tree>
     bool write(Tree const& tree) {
@@ -156,8 +158,8 @@ private:
 
     template <class Tree, class Element>
     bool payload_value(std::string_view payload, Tree const& tree, Element const& element) {
-        if (format::detail::native::payload_decision(
-                payload, format::detail::is_text, format::detail::binary::max_text_payload_size) ==
+        if (format::detail::native::payload_decision(payload, format::detail::is_text,
+                                                     text_limit_) ==
             format::detail::native::payload_kind::bytes) {
             return element(element_type::binary) && sized(out_.binary(0, payload), tree);
         }
@@ -178,6 +180,7 @@ private:
     }
 
     Output& out_;
+    std::size_t text_limit_;
     std::string key_text_;
     void const* failed_tree_ = nullptr;
 };

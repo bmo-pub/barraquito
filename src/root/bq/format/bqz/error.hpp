@@ -37,7 +37,7 @@ static_assert(detail::same_value(read_errc::trailing_data, bqd::read_errc::trail
 static_assert(detail::same_value(read_errc::depth_limit, bqd::read_errc::depth_limit));
 static_assert(detail::same_value(read_errc::entry_limit, bqd::read_errc::entry_limit));
 
-enum class write_errc { sink_full = 1, invalid_value };
+enum class write_errc { sink_full = 1, invalid_value, invalid_option };
 
 constexpr error_info describe(read_errc code) noexcept {
     switch (code) {
@@ -71,6 +71,8 @@ constexpr error_info describe(write_errc code) noexcept {
         return {"output is full", errc::sink_full};
     case write_errc::invalid_value:
         return {"value cannot be written as bqz", errc::invalid_value};
+    case write_errc::invalid_option:
+        return {"invalid option value", errc::invalid_value};
     }
     return {};
 }

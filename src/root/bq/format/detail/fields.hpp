@@ -3,7 +3,9 @@
 #include <bq/codec.hpp>
 #include <bq/codec/fieldset.hpp>
 #include <bq/detail/flexarray_codec.hpp>
+#include <bq/format/line_ending.hpp>
 
+#include <array>
 #include <expected>
 #include <span>
 #include <string_view>
@@ -47,3 +49,17 @@ constexpr auto limit_fields() {
 }
 
 } // namespace bq::format::detail
+
+namespace bq::format {
+
+constexpr std::array<detail::enumerator_text<line_ending>, 2> enumerators(type_tag<line_ending>) {
+    return {{{"lf", line_ending::lf}, {"crlf", line_ending::crlf}}};
+}
+
+template <bq::detail::flexarray_codec::byte_tree Tree>
+auto decode_tree(Tree&& source, type_tag<line_ending> tag)
+    -> std::expected<line_ending, conversion_failure> {
+    return detail::decode_tree(std::forward<Tree>(source), tag);
+}
+
+} // namespace bq::format

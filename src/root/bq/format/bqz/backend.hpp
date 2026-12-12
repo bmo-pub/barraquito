@@ -247,14 +247,15 @@ struct backend {
     static auto write(Tree const& tree, Sink& sink, write_options const& options)
         -> std::expected<void, write_error> {
         if (!detail::valid(options)) {
-            return std::unexpected(write_error{{write_errc::invalid_value, 0}});
+            return std::unexpected(write_error{{write_errc::invalid_option, 0}});
         }
         auto const raw_options = detail::bqd_options(options);
         bqd::detail::counting_sink counter;
         bqd::detail::writer<bqd::detail::counting_sink>(counter, raw_options).root(tree);
 
         auto const header =
-            detail::frame_header(*detail::block_descriptor(options.block_size), counter.written());
+            detail::frame_header(*detail::block_descriptor(options.block_size), counter.written(),
+                                 options.content_checksum);
         if (!sink.put_bytes({reinterpret_cast<char const*>(header.data()), header.size()})) {
             return std::unexpected(write_error{{write_errc::sink_full, sink.written()}});
         }
@@ -267,10 +268,12 @@ struct backend {
         bool const complete = [&] {
             if (plan.threads > 1) {
                 detail::parallel_compressing_sink<Sink> raw(sink, options.block_size, acceleration,
-                                                            plan.executor.get(), plan.threads);
+                                                            plan.executor.get(), plan.threads,
+                                                            options.content_checksum);
                 return written(raw);
             }
-            detail::compressing_sink<Sink> raw(sink, options.block_size, acceleration);
+            detail::compressing_sink<Sink> raw(sink, options.block_size, acceleration,
+                                            options.content_checksum);
             return written(raw);
         }();
         if (!complete) {

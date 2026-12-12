@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -50,6 +51,10 @@ constexpr std::size_t utf8_sequence_size(std::string_view text, std::size_t at) 
         }
     }
     return size;
+}
+
+constexpr bool is_ascii(std::string_view text) noexcept {
+    return std::ranges::all_of(text, [](char c) { return static_cast<unsigned char>(c) < 0x80; });
 }
 
 constexpr bool is_text(std::string_view text) noexcept {

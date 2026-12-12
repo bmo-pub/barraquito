@@ -13,7 +13,7 @@ constexpr auto field_table(type_tag<read_options>) {
 }
 
 constexpr auto field_table(type_tag<write_options>) {
-    return fieldset{};
+    return fieldset{std::pair{"text_limit", &write_options::text_limit}};
 }
 
 } // namespace bq::format::bson

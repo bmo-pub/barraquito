@@ -19,7 +19,7 @@ enum class read_errc {
     entity_limit
 };
 
-enum class write_errc { sink_full = 1, invalid_value, invalid_text };
+enum class write_errc { sink_full = 1, invalid_value, invalid_text, invalid_option };
 
 constexpr error_info describe(read_errc code) noexcept {
     switch (code) {
@@ -51,6 +51,8 @@ constexpr error_info describe(write_errc code) noexcept {
         return {"value cannot be written as XML", errc::invalid_value};
     case write_errc::invalid_text:
         return {"text is not well-formed UTF-8", errc::invalid_text};
+    case write_errc::invalid_option:
+        return {"invalid option value", errc::invalid_value};
     }
     return {};
 }

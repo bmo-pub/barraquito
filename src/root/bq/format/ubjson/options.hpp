@@ -15,6 +15,7 @@ enum class optimization { count, none };
 
 struct write_options {
     ubjson::optimization optimization = optimization::count;
+    std::size_t text_limit = bq::format::detail::binary_format_text_limit;
 };
 
 } // namespace bq::format::ubjson

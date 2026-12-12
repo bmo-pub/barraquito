@@ -87,9 +87,12 @@ struct backend {
     }
 
     template <class Profile, class Tree, class Sink>
-    static auto write(Tree const& tree, Sink& sink, write_options const&)
+    static auto write(Tree const& tree, Sink& sink, write_options const& options)
         -> std::expected<void, write_error> {
-        detail::emitter emitter(sink);
+        if (!detail::valid(options)) {
+            return std::unexpected(write_error{{write_errc::invalid_option, 0}});
+        }
+        detail::emitter emitter(sink, options);
         if constexpr (std::same_as<Profile, profile::native_t>) {
             if (!detail::native_writer(emitter).write(tree)) {
                 return std::unexpected(write_error{{write_errc::sink_full, sink.written()}});

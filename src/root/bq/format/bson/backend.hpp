@@ -38,18 +38,19 @@ auto read_with(I&& input, Builder& builder, std::size_t max_depth)
 }
 
 // BSON prefixes each document with its size: measure first (no output on failure), then write
-// with the measured sizes.
-template <template <class> class Writer, class Tree, class Sink>
-auto write_measured(Tree const& tree, Sink& sink) -> std::expected<void, write_error> {
+// with the measured sizes. Both passes get the same `writer_args`, so their sizes agree.
+template <template <class> class Writer, class Tree, class Sink, class... WriterArgs>
+auto write_measured(Tree const& tree, Sink& sink, WriterArgs const&... writer_args)
+    -> std::expected<void, write_error> {
     std::vector<std::uint32_t> sizes;
     counting_sink counter;
     element_sink<counting_sink, pass::measure> measured(counter, sizes);
-    Writer<decltype(measured)> measure(measured);
+    Writer<decltype(measured)> measure(measured, writer_args...);
     if (!measure.write(tree)) {
         return std::unexpected(write_error{{measure.failure(), 0}, measure.failed_tree()});
     }
     element_sink<Sink, pass::write> output(sink, sizes);
-    if (!Writer<decltype(output)>(output).write(tree)) {
+    if (!Writer<decltype(output)>(output, writer_args...).write(tree)) {
         return std::unexpected(write_error{{write_errc::sink_full, sink.written()}});
     }
     return {};
@@ -82,10 +83,10 @@ struct backend {
     }
 
     template <class Profile, class Tree, class Sink>
-    static auto write(Tree const& tree, Sink& sink, write_options const&)
+    static auto write(Tree const& tree, Sink& sink, write_options const& options)
         -> std::expected<void, write_error> {
         if constexpr (std::same_as<Profile, profile::native_t>) {
-            return detail::write_measured<detail::native_writer>(tree, sink);
+            return detail::write_measured<detail::native_writer>(tree, sink, options.text_limit);
         } else {
             return detail::write_measured<detail::interop_writer>(tree, sink);
         }

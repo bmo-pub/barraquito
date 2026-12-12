@@ -29,7 +29,13 @@ constexpr auto field_table(type_tag<read_options>) {
 }
 
 constexpr auto field_table(type_tag<write_options>) {
-    return fieldset{std::pair{"indent", &write_options::indent}};
+    return fieldset{std::pair{"indent", &write_options::indent},
+                    std::pair{"text_limit", &write_options::text_limit},
+                    std::pair{"base64_line_width", &write_options::base64_line_width},
+                    std::pair{"declaration", &write_options::declaration},
+                    std::pair{"ascii", &write_options::ascii},
+                    std::pair{"line_ending", &write_options::line_ending},
+                    std::pair{"final_newline", &write_options::final_newline}};
 }
 
 } // namespace bq::format::xml

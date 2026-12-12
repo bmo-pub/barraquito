@@ -32,6 +32,7 @@ static_assert(static_cast<int>(read_errc::truncated_frame) == 6);
 static_assert(static_cast<int>(read_errc::size_limit) == 12);
 static_assert(static_cast<int>(write_errc::sink_full) == 1);
 static_assert(static_cast<int>(write_errc::invalid_value) == 2);
+static_assert(static_cast<int>(write_errc::invalid_option) == 3);
 
 BOOST_AUTO_TEST_SUITE(bqz_error)
 
@@ -85,6 +86,9 @@ BOOST_AUTO_TEST_CASE(each_write_code_has_a_message_and_its_condition) {
     BOOST_TEST(bq::test::matches_only(full, condition::sink_full));
     BOOST_TEST(bq::test::matches_only(invalid, condition::invalid_value));
     BOOST_TEST(invalid.message() == "value cannot be written as bqz");
+    std::error_code const option = write_errc::invalid_option;
+    BOOST_TEST(bq::test::matches_only(option, condition::invalid_value));
+    BOOST_TEST(option.message() == "invalid option value");
 }
 
 BOOST_AUTO_TEST_SUITE_END()

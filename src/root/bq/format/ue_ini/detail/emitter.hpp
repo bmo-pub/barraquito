@@ -1,6 +1,7 @@
 #pragma once
 
 #include <bq/format/detail/document.hpp>
+#include <bq/format/line_ending.hpp>
 #include <bq/format/ue_ini/detail/text.hpp>
 #include <bq/format/ue_ini/error.hpp>
 
@@ -88,7 +89,8 @@ class emitter {
 public:
     using errc = bq::format::ue_ini::write_errc;
 
-    explicit emitter(Sink& sink) noexcept : sink_(sink) {}
+    emitter(Sink& sink, format::line_ending line_ending) noexcept
+        : sink_(sink), line_end_(line_ending == format::line_ending::crlf ? "\r\n" : "\n") {}
 
     template <format::detail::source_document Tree>
     bool write(Tree const& root) {
@@ -134,16 +136,17 @@ private:
     template <class Tree>
     bool emit(Tree const& root) {
         for (auto const& [name, section] : root.children()) {
-            if (!put("[") || !put(name) || !put("]\n")) {
+            if (!put("[") || !put(name) || !put("]") || !put(line_end_)) {
                 return false;
             }
             for (auto const& [key, entry] : section.children()) {
                 if (!put(key) || !put("=") ||
-                    !put_value(bq::format::detail::payload_text(entry.payload())) || !put("\n")) {
+                    !put_value(bq::format::detail::payload_text(entry.payload())) ||
+                    !put(line_end_)) {
                     return false;
                 }
             }
-            if (!put("\n")) {
+            if (!put(line_end_)) {
                 return false;
             }
         }
@@ -204,6 +207,7 @@ private:
     }
 
     Sink& sink_;
+    std::string_view line_end_;
     // Every failure stops the write, so an error that `fail` did not set is a full sink.
     errc error_ = errc::sink_full;
     void const* failed_tree_ = nullptr;

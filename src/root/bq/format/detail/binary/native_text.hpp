@@ -10,9 +10,6 @@
 
 namespace bq::format::detail::binary {
 
-// A Payload up to this size that passes the text check is written as a text string.
-inline constexpr std::size_t max_text_payload_size = 4096;
-
 // `$b64:` + the standard base64 of the Key bytes, for Formats without byte-string keys.
 inline std::string_view binary_key_text(std::string_view key, std::string& buffer) {
     constexpr auto prefix = markers::binary_key;

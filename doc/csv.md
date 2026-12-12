@@ -23,7 +23,7 @@ with that name. A row is written up to its last present column; gaps are empty c
 
 ## Reading
 
-- `separator` is one byte (default `,`). The quote is `"`, escaped by doubling. No comment lines,
+- `separator` is one byte (default `,`). `quote` is one byte (default `"`), escaped by doubling. No comment lines,
   no trimming, no sniffing, no type inference.
 - Records end at CR, LF or CRLF; bytes inside quoted fields stay as written. A bare quote in an
   unquoted field, and text after a closing quote, are literal bytes. An unterminated quoted field
@@ -34,27 +34,31 @@ with that name. A row is written up to its last present column; gaps are empty c
 
 ## Writing
 
-- `quoting = minimal` quotes cells that contain the separator, `"`, CR or LF; a single empty cell;
+- `quoting = minimal` quotes cells that contain the separator, the quote, CR or LF; a single empty cell;
   and a first cell that starts with a BOM byte sequence. `all` quotes every cell.
-- Every record ends with the line ending, also the last. No BOM.
+- Every record ends with the line ending, also the last. `bom = true` writes a UTF-8 BOM first
+  (Excel needs it to detect UTF-8), also for an empty root; the first-cell BOM guard stays.
 - `invalid_value`: a Payload on the root or a row, a row with a non-empty Key, Children on a cell,
   a row with no cells, and a non-empty cell Key when `header = false`.
-- A `separator` of `"`, CR or LF is a precondition violation (checked by `assert`).
+- `separator` and `quote` must differ, and neither can be CR or LF. Otherwise `read` and `write`
+  fail with `invalid_option` at offset 0 (line and column 0) before any byte.
 
 Reading and then writing can change bytes (quoting, line endings, BOM, padded header names), but
 not the Document.
 
 ## Options
 
-| Option | Side | Default |
-|---|---|---|
-| `header` | read, write | `true` |
-| `separator` | read, write | `,` |
-| `max_entries` | read | 1 Mi |
-| `line_ending` | write | `crlf` (or `lf`) |
-| `quoting` | write | `minimal` (or `all`) |
+| Option | Side | Default | Meaning |
+|---|---|---|---|
+| `header` | read, write | `true` | the first record holds the column names; see [Shapes](#shapes) |
+| `separator` | read, write | `,` | the byte between cells; not `quote`, CR or LF |
+| `quote` | read, write | `"` | the byte that quotes a cell, escaped by doubling; not `separator`, CR or LF |
+| `max_entries` | read | 1 Mi | the most rows and cells; `0` = no limit |
+| `line_ending` | write | `crlf` | `crlf` or `lf`; ends every record, also the last |
+| `quoting` | write | `minimal` | `minimal` quotes only cells that need it; `all` quotes every cell |
+| `bom` | write | `false` | write a UTF-8 BOM first, also for an empty root |
 
 ## Errors
 
-`read_errc`: `unexpected_end`, `unsupported_encoding`, `entry_limit`.
-`write_errc`: `sink_full`, `invalid_value`.
+`read_errc`: `unexpected_end`, `unsupported_encoding`, `entry_limit`, `invalid_option`.
+`write_errc`: `sink_full`, `invalid_value`, `invalid_option`.

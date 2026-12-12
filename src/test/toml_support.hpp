@@ -26,10 +26,12 @@ bool reads_as(std::string_view text, Tree const& expected, Profile profile = bq:
 
 template <class Tree, class Profile = bq::profile::native_t>
 std::expected<std::string, bq::format::toml::write_error>
-write_text(Tree const& tree, Profile profile = bq::profile::native) {
+write_text(Tree const& tree, Profile profile = bq::profile::native,
+           bq::format::toml::write_options const& options = {}) {
     std::string text;
     auto const result = bq::toml.write(
-        tree, std::ranges::subrange(std::back_inserter(text), std::unreachable_sentinel), profile);
+        tree, std::ranges::subrange(std::back_inserter(text), std::unreachable_sentinel), profile,
+        options);
     if (!result) {
         return std::unexpected(result.error());
     }

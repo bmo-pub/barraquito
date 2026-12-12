@@ -27,6 +27,7 @@ struct write_options {
     std::size_t acceleration = 1;     // 1 = LZ4 level 1; N = `lz4 --fast N`
     std::size_t block_size = 1048576; // 65536, 262144, 1048576 or 4194304
     std::size_t threads = 1;          // 0 = max_concurrency()
+    bool content_checksum = false;
 };
 
 static_assert(read_options{}.max_depth == bqd::read_options{}.max_depth);

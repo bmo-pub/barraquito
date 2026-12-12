@@ -16,6 +16,14 @@ inline constexpr tier_limits configuration_tier{32, 16384};
 inline constexpr tier_limits text_data_tier{64, 1048576};
 inline constexpr tier_limits binary_data_tier{64, 4194304};
 
+// The default Native `text_limit` of the text and the binary Formats.
+inline constexpr std::size_t text_format_text_limit = 16384;
+inline constexpr std::size_t binary_format_text_limit = 4096;
+
+constexpr std::size_t no_limit_if_zero(std::size_t limit) noexcept {
+    return limit == 0 ? SIZE_MAX : limit;
+}
+
 class depth_limit {
 public:
     explicit constexpr depth_limit(std::size_t max_depth) noexcept : max_depth_(max_depth) {}

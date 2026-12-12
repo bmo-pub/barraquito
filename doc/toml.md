@@ -22,10 +22,11 @@
 ## Writing
 
 Both Profiles write only text that TOML 1.0 accepts (no multi-line inline tables, no `\x` or `\e`,
-seconds always written) and never a BOM. The layout is fixed:
+seconds always written) and never a BOM. The default layout is below; the
+[Options](#options) change it:
 
 - **Strings**: basic `"…"`; multi-line basic `"""…"""` when the text has LF; CR always as `\r`;
-  never literal strings. Strings and lines longer than 120 bytes wrap with the line-ending
+  no literal strings. Strings and lines longer than 120 bytes wrap with the line-ending
   backslash, never before a space or tab, inside an escape or inside a UTF-8 character.
 - **Keys**: bare when `[A-Za-z0-9_-]+`, else a quoted basic string. Never wrapped. No dotted keys
   outside header paths, unless Interop asks for them.
@@ -42,7 +43,8 @@ seconds always written) and never a BOM. The layout is fixed:
   `"$items" = […]` or `[["$items"]]` sections; an empty root is an empty file.
 - **Leaves**: an empty Entry is `""`; the reader reads `""`, `{}` and `[]` as an empty Entry.
 - **Binary**: `{ "$b64" = "…" }`; base64 longer than 76 characters is a multi-line literal string
-  with 76-character lines. Binary Keys are the quoted name `"$b64:…"`. Text limit 16 KiB.
+  with 76-character lines. Binary Keys are the quoted name `"$b64:…"`. Text limit 16 KiB
+  (`text_limit`).
 - Native writes every Payload as a string: `port = 8080` comes back as `port = "8080"`.
 
 ## Interop Profile
@@ -73,15 +75,40 @@ not UTF-8 fails with `invalid_text`.
 
 ## Options
 
-| Option | Side | Default |
-|---|---|---|
-| `max_depth` | read | 32 |
-| `max_entries` | read | 16 Ki |
+Shared rules: [Common options](formats.md#common-options). The writer stays TOML 1.0 with every
+option.
 
-The writer has no options.
+| Option | Side | Default | Meaning |
+|---|---|---|---|
+| `max_depth` | read | 32 | |
+| `max_entries` | read | 16 Ki | |
+| `line_width` | write | 120 | basic strings wrap after this many content bytes, and an array of scalars is one line when it fits in this many bytes with its Key; `0` = no wrap, and arrays are one line when possible. At least 6, or 10 with `ascii` (one escape) |
+| `base64_line_width` | write | 76 | Native: the `'''` base64 line length; a multiple of 4; `0` = one line `"…"` |
+| `text_limit` | write | 16384 | Native: a larger Payload is `{ "$b64" = … }`; `0` = no limit |
+| `indent` | write | 2 | spaces before each element of a multi-line array; `0` is allowed |
+| `multiline_arrays` | write | false | write each non-empty array with one element per line |
+| `literal_strings` | write | false | write `'…'` when the text has no `'`, no LF and no control character but tab; `'''…'''` when the text has LF, no `'''`, no control character but tab and LF, and does not end with `'`. Other text stays basic. A literal string does not wrap, so it can be longer than `line_width`. Keys stay basic |
+| `dotted_tables` | write | false | a table that is not a section (a scalar follows it) is written as `c.x = 1` lines, not `c = { x = 1 }`, recursively. Arrays of tables in that position stay inline |
+| `ascii` | write | false | escape non-ASCII as `\uXXXX`/`\UXXXXXXXX` in strings and quoted Keys. Text with non-ASCII is never a literal string |
+| `compact` | write | false | no spaces around `=` and after `,`: `k=v`, `[a,b]`, `{x=1}` |
+
+For a string, `line_width` counts content bytes without the quotes; for an array, the whole line
+from the Key, without the indent. An invalid write
+option (a `base64_line_width` that is not a multiple of 4, a `line_width` below one escape) fails
+with `invalid_option` at offset 0 before any byte.
+
+In Interop, the table and array style that was read is kept: `dotted_tables` changes only
+unmarked tables (no Descriptor), and only outside inline tables; a `$bq:{}` table stays inline.
+An unmarked table written with dotted keys reads back as `$bq:{.}`. `multiline_arrays`, `indent`
+and `line_width` change only the line layout of an inline array, so a `$bq:[]` array reads back
+the same; an array of tables (`$bq:[[]]`) stays sections.
+
+There is no `line_ending` option: multi-line strings keep raw line breaks, and the reader keeps
+their bytes, so CRLF output reads back as different content. There is no `final_newline`: the
+output already ends with LF.
 
 ## Errors
 
 `read_errc`: `syntax`, `unexpected_end`, `depth_limit`, `entry_limit`, `invalid_text`,
 `redefinition`.
-`write_errc`: `sink_full`, `invalid_value`, `invalid_text`.
+`write_errc`: `sink_full`, `invalid_value`, `invalid_text`, `invalid_option`.

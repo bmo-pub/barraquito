@@ -9,7 +9,6 @@
 #include <bq/format/profile.hpp>
 
 #include <array>
-#include <cassert>
 #include <cstddef>
 #include <expected>
 #include <ranges>
@@ -93,10 +92,15 @@ private:
     std::size_t column_ = 0;
 };
 
+constexpr bool valid_characters(char separator, char quote) noexcept {
+    return separator != quote && separator != '\r' && separator != '\n' && quote != '\r' &&
+           quote != '\n';
+}
+
 template <class Visitor>
-auto scan_into(std::string_view input, char separator, Visitor& visitor)
+auto scan_into(std::string_view input, csv::read_options const& options, Visitor& visitor)
     -> std::expected<void, csv::read_error> {
-    if (auto const failure = scanner(input, separator).scan(visitor)) {
+    if (auto const failure = scanner(input, options.separator, options.quote).scan(visitor)) {
         auto const [line, column] = position_of(input, failure->offset);
         return std::unexpected(csv::read_error{{failure->code, failure->offset}, line, column});
     }
@@ -106,9 +110,11 @@ auto scan_into(std::string_view input, char separator, Visitor& visitor)
 template <class Tree>
 auto read(std::string_view input, csv::read_options const& options, Tree root)
     -> std::expected<Tree, csv::read_error> {
-    assert(options.separator != '"' && options.separator != '\r' && options.separator != '\n');
+    if (!valid_characters(options.separator, options.quote)) {
+        return std::unexpected(csv::read_error{{read_errc::invalid_option, 0}});
+    }
     auto const scanned = [&]<class Visitor>(Visitor visitor) {
-        return scan_into(input, options.separator, visitor);
+        return scan_into(input, options, visitor);
     };
     if (auto const result = options.header
                                 ? scanned(rows_keyed_by_header<Tree>(root, options.max_entries))
@@ -145,12 +151,16 @@ struct backend {
     template <class Profile, class Tree, class Sink>
     static auto write(Tree const& tree, Sink& sink, write_options const& options)
         -> std::expected<void, write_error> {
-        assert(options.separator != '"' && options.separator != '\r' && options.separator != '\n');
+        if (!detail::valid_characters(options.separator, options.quote)) {
+            return std::unexpected(write_error{{write_errc::invalid_option, 0}});
+        }
         detail::emitter emitter(
             sink, {.separator = options.separator,
+                   .quote = options.quote,
                    .line_end = options.line_ending == line_ending::crlf ? "\r\n" : "\n",
                    .quote_all = options.quoting == quoting::all,
-                   .header = options.header});
+                   .header = options.header,
+                   .bom = options.bom});
         if (!emitter.write(tree)) {
             return std::unexpected(
                 write_error{{emitter.error(), sink.written()}, emitter.failed_tree()});

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <bq/codec/fieldset.hpp>
+#include <bq/format/detail/fields.hpp>
 #include <bq/format/ue_ini/options.hpp>
 
 #include <utility>
@@ -12,7 +13,7 @@ constexpr auto field_table(type_tag<read_options>) {
 }
 
 constexpr auto field_table(type_tag<write_options>) {
-    return fieldset{};
+    return fieldset{std::pair{"line_ending", &write_options::line_ending}};
 }
 
 } // namespace bq::format::ue_ini

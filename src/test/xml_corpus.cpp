@@ -6,6 +6,7 @@
 
 #include <boost/test/unit_test.hpp>
 
+#include <algorithm>
 #include <cstddef>
 #include <expected>
 #include <filesystem>
@@ -188,6 +189,81 @@ BOOST_AUTO_TEST_CASE(each_native_document_reads_back_from_its_written_text) {
             BOOST_TEST((*reread == *document), *text);
         }
     }
+}
+
+std::vector<bq::format::xml::write_options> const option_variants = {
+    {.indent = 2},
+    {.text_limit = 8},
+    {.indent = 2, .text_limit = 8, .base64_line_width = 8},
+    {.declaration = true},
+    {.ascii = true},
+    {.indent = 1, .line_ending = bq::format::line_ending::crlf},
+    {.line_ending = bq::format::line_ending::crlf, .final_newline = true},
+};
+
+bool is_ascii(std::string_view text) {
+    return std::ranges::all_of(text, [](char c) { return static_cast<unsigned char>(c) < 0x80; });
+}
+
+// `read(write(D)) == D` with each write option, `D` the Native read of each input. With
+// `ascii`, a Document with a non-ASCII name fails with `invalid_value`.
+BOOST_AUTO_TEST_CASE(each_native_document_written_with_each_option_reads_back) {
+    for (auto const& test : selected()) {
+        BOOST_TEST_CONTEXT(test.id) {
+            auto const document = bq::xml.read(contents(test.input));
+            BOOST_TEST_REQUIRE(document.has_value(), failure_of(document));
+            for (std::size_t variant = 0; variant < option_variants.size(); ++variant) {
+                BOOST_TEST_CONTEXT("option variant " << variant) {
+                    auto const& options = option_variants[variant];
+                    auto const text = bq::test::xml::write_text(*document, options);
+                    if (options.ascii && !text.has_value()) {
+                        BOOST_TEST(
+                            (text.error().code == bq::format::xml::write_errc::invalid_value));
+                        continue;
+                    }
+                    BOOST_TEST_REQUIRE(text.has_value());
+                    BOOST_TEST((!options.ascii || is_ascii(*text)));
+                    auto const reread = bq::xml.read(*text);
+                    BOOST_TEST_REQUIRE(reread.has_value(), failure_of(reread));
+                    BOOST_TEST((*reread == *document), *text);
+                }
+            }
+        }
+    }
+}
+
+// `read(write(D)) == D` with each write option, `D` the Interop read of each input with
+// `whitespace = drop`. With `ascii`, a Document with non-ASCII text fails with `invalid_value`.
+BOOST_AUTO_TEST_CASE(each_interop_document_written_with_each_option_reads_back) {
+    bq::format::xml::read_options const drop{.whitespace = bq::format::xml::whitespace::drop};
+    std::size_t ascii_writes = 0;
+    for (auto const& test : selected()) {
+        BOOST_TEST_CONTEXT(test.id) {
+            auto const document = bq::xml.read(contents(test.input), bq::profile::interop, drop);
+            BOOST_TEST_REQUIRE(document.has_value(), failure_of(document));
+            for (std::size_t variant = 0; variant < option_variants.size(); ++variant) {
+                BOOST_TEST_CONTEXT("option variant " << variant) {
+                    auto const& options = option_variants[variant];
+                    auto const text =
+                        bq::test::xml::write_text(*document, options, bq::profile::interop);
+                    if (options.ascii && !text.has_value()) {
+                        BOOST_TEST(
+                            (text.error().code == bq::format::xml::write_errc::invalid_value));
+                        continue;
+                    }
+                    BOOST_TEST_REQUIRE(text.has_value(), "write fails");
+                    if (options.ascii) {
+                        BOOST_TEST(is_ascii(*text));
+                        ++ascii_writes;
+                    }
+                    auto const reread = bq::xml.read(*text, bq::profile::interop, drop);
+                    BOOST_TEST_REQUIRE(reread.has_value(), failure_of(reread));
+                    BOOST_TEST((*reread == *document), *text);
+                }
+            }
+        }
+    }
+    BOOST_TEST(ascii_writes > 0u);
 }
 
 // `read(write(D)) == D` and `write(read(write(D))) == write(D)`, `D` the Interop read of each

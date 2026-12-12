@@ -3,12 +3,14 @@
 #include <bq/format/annotation.hpp>
 #include <bq/format/detail/annotation.hpp>
 #include <bq/format/detail/document.hpp>
+#include <bq/format/detail/flow.hpp>
 #include <bq/format/json/detail/names.hpp>
 #include <bq/format/json/detail/text_check.hpp>
 #include <bq/format/json/detail/token_kind.hpp>
 #include <bq/format/json/error.hpp>
 
 #include <cstddef>
+#include <optional>
 #include <string_view>
 
 namespace bq::format::json::detail {
@@ -116,6 +118,14 @@ private:
     bool sequence(Tree const& tree) {
         if (!is_plain_descriptor(format::detail::payload_text(tree.payload()))) {
             return fail(errc::invalid_value, tree);
+        }
+        auto const& element_text = format::detail::interop_flow_text;
+        auto const written_size = [this](std::string_view text) -> std::optional<std::size_t> {
+            return is_wtf8(text) ? emitter_.flow_element_size(text) : std::nullopt;
+        };
+        if (format::detail::fits_flow(emitter_, tree.children(), element_text, written_size)) {
+            return emitted(
+                emitter_.flow_sequence(format::detail::flow_texts(tree.children(), element_text)));
         }
         if (!emitted(emitter_.begin_sequence())) {
             return false;

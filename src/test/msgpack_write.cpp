@@ -24,8 +24,8 @@ using bq::test::documents;
 using bq::test::msgpack::written_hex;
 
 template <class Tree>
-bool round_trips(Tree const& tree) {
-    auto const out = bq::test::msgpack::write_bytes(tree);
+bool round_trips(Tree const& tree, bq::format::msgpack::write_options const& options = {}) {
+    auto const out = bq::test::msgpack::write_bytes(tree, options);
     BOOST_TEST_REQUIRE(out.has_value());
     auto const result = bq::msgpack.read<Tree>(*out);
     if (!result.has_value()) {
@@ -136,6 +136,21 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(a_payload_of_4096_bytes_is_str_and_of_4097_bytes_i
     };
     BOOST_TEST(head_of(4096) == "da 10 00");
     BOOST_TEST(head_of(4097) == "c5 10 01");
+}
+
+BOOST_AUTO_TEST_CASE_TEMPLATE(text_limit_moves_the_str_and_bin_boundary, Tree, documents) {
+    auto const at_limit = bq::make_tree<Tree>({{bq::self, "aaaaaaaaaa"}});
+    auto const above = bq::make_tree<Tree>({{bq::self, "aaaaaaaaaaa"}});
+    BOOST_TEST(written_hex(at_limit, {.text_limit = 10}) == "aa 61 61 61 61 61 61 61 61 61 61");
+    BOOST_TEST(written_hex(above, {.text_limit = 10}) == "c4 0b 61 61 61 61 61 61 61 61 61 61 61");
+    BOOST_TEST(round_trips(at_limit, {.text_limit = 10}));
+    BOOST_TEST(round_trips(above, {.text_limit = 10}));
+}
+
+BOOST_AUTO_TEST_CASE_TEMPLATE(a_text_limit_of_0_keeps_a_1_mib_text_as_str, Tree, documents) {
+    auto const tree = bq::make_tree<Tree>({{bq::self, std::string(1 << 20, 'a')}});
+    BOOST_TEST(written_hex(tree, {.text_limit = 0}).substr(0, 14) == "db 00 10 00 00");
+    BOOST_TEST(round_trips(tree, {.text_limit = 0}));
 }
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(payloads_that_fail_the_text_check_are_bin, Tree, documents) {

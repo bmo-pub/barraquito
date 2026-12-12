@@ -21,7 +21,8 @@ constexpr auto field_table(type_tag<read_options>) {
 }
 
 constexpr auto field_table(type_tag<write_options>) {
-    return fieldset{std::pair{"optimization", &write_options::optimization}};
+    return fieldset{std::pair{"optimization", &write_options::optimization},
+                    std::pair{"text_limit", &write_options::text_limit}};
 }
 
 } // namespace bq::format::ubjson

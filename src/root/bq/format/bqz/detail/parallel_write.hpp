@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <cstring>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string_view>
 
@@ -30,7 +31,7 @@ template <class Sink>
 class parallel_compressing_sink {
 public:
     parallel_compressing_sink(Sink& outer, std::size_t block_size, int acceleration,
-                              executor* executor, std::size_t threads)
+                              executor* executor, std::size_t threads, bool content_checksum)
         : outer_(outer), block_size_(block_size), acceleration_(acceleration),
           compressed_capacity_(compress_bound(block_size)), ring_size_(2 * threads),
           ring_(std::make_unique<slot[]>(ring_size_)), compressor_(std::make_unique<compressor>()),
@@ -38,6 +39,9 @@ public:
         for (std::size_t i = 0; i < ring_size_; ++i) {
             ring_[i].raw = std::make_unique_for_overwrite<std::byte[]>(block_size);
             ring_[i].compressed = std::make_unique_for_overwrite<std::byte[]>(compressed_capacity_);
+        }
+        if (content_checksum) {
+            content_.emplace();
         }
         call_.start([this] { help(); });
     }
@@ -73,7 +77,7 @@ public:
 
     std::size_t written() const noexcept { return written_; }
 
-    // Puts the last blocks and the end mark. Rethrows the first exception of a helper.
+    // Puts the last blocks and the frame end. Rethrows the first exception of a helper.
     bool finish() {
         if (used_ != 0) {
             publish_block();
@@ -83,7 +87,7 @@ public:
                 return false;
             }
         }
-        if (!put_u32_to(outer_, 0)) {
+        if (!put_end_to(outer_, content_)) {
             return false;
         }
         close();
@@ -125,6 +129,9 @@ private:
 
     void publish_block() {
         filling().raw_size = used_;
+        if (content_) {
+            content_->update(std::span<std::byte const>(filling().raw.get(), used_));
+        }
         used_ = 0;
         state_.fetch_add(1, std::memory_order_release);
         state_.notify_one();
@@ -195,6 +202,7 @@ private:
     std::size_t ring_size_;
     std::unique_ptr<slot[]> ring_;
     std::unique_ptr<compressor> compressor_;
+    std::optional<xxh32_state> content_;
     std::size_t used_ = 0;
     std::size_t written_ = 0;
     std::uint64_t put_ = 0;

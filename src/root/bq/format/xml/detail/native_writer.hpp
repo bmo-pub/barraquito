@@ -1,10 +1,13 @@
 #pragma once
 
 #include <bq/format/detail/document.hpp>
+#include <bq/format/detail/limits.hpp>
+#include <bq/format/detail/text_check.hpp>
 #include <bq/format/xml/detail/names.hpp>
 #include <bq/format/xml/detail/syntax.hpp>
 #include <bq/format/xml/detail/tree.hpp>
 #include <bq/format/xml/error.hpp>
+#include <bq/format/xml/options.hpp>
 
 #include <algorithm>
 #include <cstddef>
@@ -17,27 +20,30 @@
 
 namespace bq::format::xml::detail {
 
-inline constexpr std::size_t max_text_payload = 16384;
-
-constexpr bool is_element_name(std::string_view key) noexcept {
-    return is_name(key) && !key.starts_with(names::marker_prefix);
+// With `ascii`, a non-ASCII name is written in the key form, where it is escaped.
+constexpr bool is_element_name(std::string_view key, bool ascii) noexcept {
+    return is_name(key) && !key.starts_with(names::marker_prefix) &&
+           (!ascii || format::detail::is_ascii(key));
 }
 
-constexpr bool is_text_form(std::string_view payload) noexcept {
-    return payload.size() <= max_text_payload && is_chars(payload);
+inline constexpr std::string_view xml_declaration = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>";
+
+constexpr bool is_text_form(std::string_view payload, std::size_t text_limit) noexcept {
+    return payload.size() <= format::detail::no_limit_if_zero(text_limit) && is_chars(payload);
 }
 
 enum class child_form { attributes, element, bare_text, key_form };
 
 template <class Tree>
-bool attributes_fit(Tree const& attribute_entry) {
+bool attributes_fit(Tree const& attribute_entry, std::size_t text_limit, bool ascii) {
     if (!attribute_entry.payload().empty() || is_leaf(attribute_entry)) {
         return false;
     }
     std::unordered_set<std::string_view> seen;
     for (auto const& [name, attribute] : attribute_entry.children()) {
-        if (!is_leaf(attribute) || !is_text_form(payload_of(attribute)) || !is_element_name(name) ||
-            name == names::marker_declaration || !seen.insert(name).second) {
+        if (!is_leaf(attribute) || !is_text_form(payload_of(attribute), text_limit) ||
+            !is_element_name(name, ascii) || name == names::marker_declaration ||
+            !seen.insert(name).second) {
             return false;
         }
     }
@@ -45,18 +51,20 @@ bool attributes_fit(Tree const& attribute_entry) {
 }
 
 template <class Tree>
-std::vector<child_form> child_forms(Tree const& tree) {
+std::vector<child_form> child_forms(Tree const& tree, std::size_t text_limit, bool ascii) {
     std::vector<child_form> forms;
     bool has_element = false;
     for (auto const& [key, child] : tree.children()) {
-        if (key == names::attributes && forms.empty() && attributes_fit(child)) {
+        if (key == names::attributes && forms.empty() && attributes_fit(child, text_limit, ascii)) {
             forms.push_back(child_form::attributes);
-        } else if (key == names::text && is_leaf(child) && is_text_form(payload_of(child)) &&
+        } else if (key == names::text && is_leaf(child) &&
+                   is_text_form(payload_of(child), text_limit) &&
                    !is_whitespace_only(payload_of(child)) &&
                    (forms.empty() || forms.back() != child_form::bare_text)) {
             forms.push_back(child_form::bare_text);
         } else {
-            forms.push_back(is_element_name(key) ? child_form::element : child_form::key_form);
+            forms.push_back(is_element_name(key, ascii) ? child_form::element
+                                                        : child_form::key_form);
             has_element = true;
         }
     }
@@ -84,6 +92,7 @@ public:
     static bool end_start_tag() noexcept { return true; }
     static bool end_empty_element() noexcept { return true; }
     static bool end_tag(std::string_view) noexcept { return true; }
+    static bool put(std::string_view) noexcept { return true; }
     static bool text(std::string_view) noexcept { return true; }
     static bool base64(std::span<std::byte const>, std::size_t, bool) noexcept { return true; }
 
@@ -93,21 +102,27 @@ private:
     }
 };
 
-// Fails only when the sink is full.
 template <class Emitter>
 class native_writer {
 public:
-    explicit native_writer(Emitter& emitter) noexcept : emitter_(emitter) {}
+    native_writer(Emitter& emitter, bq::format::xml::write_options const& options) noexcept
+        : emitter_(emitter), text_limit_(options.text_limit), declaration_(options.declaration),
+          ascii_(options.ascii) {}
 
     template <format::detail::source_document Tree>
     bool write(Tree const& root) {
         marker_probe probe;
-        declares_markers_ = !native_writer<marker_probe>(probe).write_root(root);
+        declares_markers_ =
+            !native_writer<marker_probe>(probe, {.text_limit = text_limit_, .ascii = ascii_})
+                 .write_root(root);
         return write_root(root);
     }
 
     template <format::detail::source_document Tree>
     bool write_root(Tree const& root) {
+        if (declaration_ && !(emitter_.put(xml_declaration) && emitter_.line(0))) {
+            return false;
+        }
         if (root.payload().empty() && std::ranges::distance(root.children()) == 1) {
             auto const& [key, child] = *std::ranges::begin(root.children());
             if (key != names::attributes && key != names::text) {
@@ -134,7 +149,7 @@ private:
 
     template <class Tree>
     bool entry(std::string_view key, Tree const& tree, std::size_t depth, bool layout) {
-        if (is_element_name(key)) {
+        if (is_element_name(key, ascii_)) {
             return element({key}, tree, depth, layout);
         }
         auto const spelling = is_chars(key) ? key_spelling::name : key_spelling::name64;
@@ -155,7 +170,7 @@ private:
     template <class Tree>
     bool element(tag const& t, Tree const& tree, std::size_t depth, bool layout) {
         bool const declares = std::exchange(declares_markers_, false);
-        auto const forms = child_forms(tree);
+        auto const forms = child_forms(tree, text_limit_, ascii_);
         if (!emitter_.start_tag(t.name) || !key_attribute(t)) {
             return false;
         }
@@ -172,7 +187,7 @@ private:
         }
         auto const payload = payload_of(tree);
         bool const leaf = form == forms.end();
-        if (leaf && !is_text_form(payload) &&
+        if (leaf && !text_form(payload) &&
             !emitter_.attribute(names::encoding, names::base64_encoding)) {
             return false;
         }
@@ -212,20 +227,27 @@ private:
 
     bool payload_element(std::string_view payload, std::size_t depth, bool layout) {
         return emitter_.start_tag(names::payload) &&
-               (is_text_form(payload) ||
+               (text_form(payload) ||
                 emitter_.attribute(names::encoding, names::base64_encoding)) &&
                emitter_.end_start_tag() && payload_content(payload, depth, layout) &&
                emitter_.end_tag(names::payload);
     }
 
     bool payload_content(std::string_view payload, std::size_t depth, bool layout) {
-        if (is_text_form(payload)) {
+        if (text_form(payload)) {
             return emitter_.text(payload);
         }
         return emitter_.base64(std::as_bytes(std::span(payload)), depth, layout);
     }
 
+    bool text_form(std::string_view payload) const noexcept {
+        return is_text_form(payload, text_limit_);
+    }
+
     Emitter& emitter_;
+    std::size_t text_limit_;
+    bool declaration_;
+    bool ascii_;
     bool declares_markers_ = false;
 };
 

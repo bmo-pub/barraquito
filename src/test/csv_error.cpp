@@ -41,6 +41,7 @@ BOOST_AUTO_TEST_CASE(each_read_code_maps_to_its_condition) {
     BOOST_TEST(matches_only(read_errc::unexpected_end, condition::syntax));
     BOOST_TEST(matches_only(read_errc::unsupported_encoding, condition::unsupported));
     BOOST_TEST(matches_only(read_errc::entry_limit, condition::entry_limit));
+    BOOST_TEST(matches_only(read_errc::invalid_option, condition::invalid_value));
     BOOST_TEST(
         matches_none(std::error_code(99, bq::format::category<bq::format::csv::read_errc>())));
 }
@@ -49,6 +50,7 @@ BOOST_AUTO_TEST_CASE(each_write_code_maps_to_its_condition) {
     using bq::format::csv::write_errc;
     BOOST_TEST(matches_only(write_errc::sink_full, condition::sink_full));
     BOOST_TEST(matches_only(write_errc::invalid_value, condition::invalid_value));
+    BOOST_TEST(matches_only(write_errc::invalid_option, condition::invalid_value));
     BOOST_TEST(
         matches_none(std::error_code(99, bq::format::category<bq::format::csv::write_errc>())));
 }

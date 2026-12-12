@@ -21,8 +21,8 @@ mode. RFC 8259 JSON is a subset, so it keeps its meaning.
 
 ## Native Profile
 
-The common Native Forms with JSON spelling. The text limit is 16 KiB. The writer writes strict
-RFC 8259 JSON.
+The common Native Forms with JSON spelling. The text limit is the write option `text_limit`
+(16 KiB). The writer writes strict RFC 8259 JSON.
 
 ## Interop Profile
 
@@ -40,7 +40,8 @@ qualifier.
 
 The writer accepts only `num`, `bool`, `null` and `str`. It checks `num` Payloads against the JSON5
 number grammar and writes them as read. It writes WTF-8 lone surrogates as `\uXXXX` and fails with
-`invalid_text` on other ill-formed UTF-8.
+`invalid_text` on other ill-formed UTF-8. With `ascii`, lone surrogates stay `\uXXXX` and every
+other non-ASCII code point is escaped too.
 
 ## Options
 
@@ -49,6 +50,13 @@ number grammar and writes them as read. It writes WTF-8 lone surrogates as `\uXX
 | `max_depth` | read | 64 | |
 | `max_entries` | read | 1 Mi | |
 | `indent` | write | 0 | spaces per level; 0 writes no line ends |
+| `text_limit` | write | 16384 | Native: a larger Payload is `{"$b64": …}`; `0` = no limit. No effect in Interop |
+| `ascii` | write | false | escape non-ASCII in strings and names as `\uXXXX`, with surrogate pairs above the BMP. The output is pure ASCII |
+| `final_newline` | write | false | end the output with one `line_ending` after the root value |
+| `line_ending` | write | `lf` | `lf` or `crlf`; used when `indent > 0` or `final_newline`. Line breaks in strings are always escaped, so the Document reads back the same |
+| `flow_width` | write | 0 | with `indent > 0`: write an array as `["a", "b"]` on one line when every element is a string and the whole `[…]` fits in this many bytes; `0` = never. See [Flow sequences](formats.md#flow-sequences) |
+
+`{` and `[` stay on the line of their name. No JSON write option has an invalid value.
 
 ## Errors
 

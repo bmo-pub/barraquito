@@ -259,6 +259,7 @@ BOOST_AUTO_TEST_CASE(the_default_options_are_those_of_the_spec) {
     BOOST_TEST(write.acceleration == 1u);
     BOOST_TEST(write.block_size == 1 * MiB);
     BOOST_TEST(write.threads == 1u);
+    BOOST_TEST(!write.content_checksum);
 }
 
 BOOST_AUTO_TEST_CASE(the_default_block_size_is_1_MiB) {
@@ -280,6 +281,54 @@ BOOST_AUTO_TEST_CASE(the_empty_document_is_a_frame_of_19_bytes_without_blocks) {
                        bq::test::binary::bytes(frames[i]));
         }
     }
+}
+
+// FLG 0x6c sets the content checksum bit; the header checksums and the XXH32 of no content
+// (0x02cc5d05) come from a separate XXH32 of the frame format's definition.
+BOOST_AUTO_TEST_CASE(content_checksum_puts_the_xxh32_of_no_content_after_the_end_mark) {
+    static constexpr std::string_view frames[] = {
+        "04 22 4d 18 6c 40 00 00 00 00 00 00 00 00 09 00 00 00 00 05 5d cc 02",
+        "04 22 4d 18 6c 50 00 00 00 00 00 00 00 00 23 00 00 00 00 05 5d cc 02",
+        "04 22 4d 18 6c 60 00 00 00 00 00 00 00 00 90 00 00 00 00 05 5d cc 02",
+        "04 22 4d 18 6c 70 00 00 00 00 00 00 00 00 03 00 00 00 00 05 5d cc 02",
+    };
+    for (std::size_t i = 0; i < std::size(frames); ++i) {
+        BOOST_TEST_CONTEXT("block size " << block_sizes[i]) {
+            BOOST_TEST(written(bq::doc{}, {.block_size = block_sizes[i], .content_checksum = true}) ==
+                       bq::test::binary::bytes(frames[i]));
+        }
+    }
+}
+
+// With threads 2 and 8, the checksum covers the content in order, so the bytes are the serial ones.
+BOOST_AUTO_TEST_CASE(content_checksum_follows_the_end_mark_and_reads_back_serial_and_parallel) {
+    auto const tree = five_block_document();
+    write_options const options{.block_size = 64 * KiB, .content_checksum = true};
+    auto const frame = written(tree, options);
+    BOOST_TEST(static_cast<unsigned char>(frame[4]) == 0x6c);
+    BOOST_TEST(load_u32(frame, frame.size() - 8) == 0u);
+    BOOST_TEST(load_u32(frame, frame.size() - 4) == xxh32(raw_bqd(tree)));
+    auto const read = bq::bqz.read<bq::doc>(std::as_bytes(std::span(frame)));
+    BOOST_TEST_REQUIRE(read.has_value());
+    BOOST_TEST((*read == tree));
+    for (std::size_t const threads : {2, 8}) {
+        for (auto const& store : parallel_stores) {
+            BOOST_TEST_CONTEXT("threads " << threads << ", " << store.name) {
+                BOOST_TEST((written_with(tree, options, threads, store.executor()) == frame));
+            }
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE(a_changed_content_byte_fails_the_content_checksum) {
+    auto const tree = bq::test::bqd_shapes::blobs<bq::doc>(1, 200 * KiB);
+    auto frame = written(tree, {.block_size = 64 * KiB, .content_checksum = true});
+    BOOST_TEST_REQUIRE(blocks_of(frame.substr(0, frame.size() - 4)).front().stored);
+    frame[15 + 4 + 100] = static_cast<char>(frame[15 + 4 + 100] ^ 1);
+    auto const read = bq::bqz.read<bq::doc>(std::as_bytes(std::span(frame)));
+    BOOST_TEST_REQUIRE(!read.has_value());
+    BOOST_TEST((read.error().code == bq::format::bqz::read_errc::checksum_mismatch));
+    BOOST_TEST(read.error().offset == frame.size() - 4);
 }
 
 // `lz4 -1 --content-size --no-frame-crc -B4` (lz4 1.11.1) of the 64 raw bytes.
@@ -357,7 +406,7 @@ BOOST_AUTO_TEST_CASE(acceleration_changes_the_compressed_bytes_but_not_the_raw_b
     BOOST_TEST((decoded(fast) == raw_bqd(tree)));
 }
 
-BOOST_AUTO_TEST_CASE(invalid_options_fail_with_invalid_value_before_any_byte) {
+BOOST_AUTO_TEST_CASE(invalid_options_fail_with_invalid_option_before_any_byte) {
     write_options const invalid[] = {
         {.acceleration = 0},  {.acceleration = 65538}, {.block_size = 0},
         {.block_size = 131072}, {.block_size = 8 * MiB}, {.max_alignment = 3},
@@ -373,7 +422,7 @@ BOOST_AUTO_TEST_CASE(invalid_options_fail_with_invalid_value_before_any_byte) {
                 tree, std::ranges::subrange(std::back_inserter(out), std::unreachable_sentinel),
                 options);
             BOOST_TEST_REQUIRE(!result.has_value());
-            BOOST_TEST((result.error().code == bq::format::bqz::write_errc::invalid_value));
+            BOOST_TEST((result.error().code == bq::format::bqz::write_errc::invalid_option));
             BOOST_TEST(bq::test::matches_only(result.error().code, bq::format::errc::invalid_value));
             BOOST_TEST(result.error().offset == 0u);
             BOOST_TEST(out.empty());
@@ -381,7 +430,7 @@ BOOST_AUTO_TEST_CASE(invalid_options_fail_with_invalid_value_before_any_byte) {
             bq::test::limited_streambuf buffer;
             auto const to_stream = bq::bqz.write(tree, buffer, options);
             BOOST_TEST_REQUIRE(!to_stream.has_value());
-            BOOST_TEST((to_stream.error().code == bq::format::bqz::write_errc::invalid_value));
+            BOOST_TEST((to_stream.error().code == bq::format::bqz::write_errc::invalid_option));
             BOOST_TEST(buffer.text().empty());
         }
     }

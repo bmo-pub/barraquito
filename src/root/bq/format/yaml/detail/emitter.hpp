@@ -1,11 +1,16 @@
 #pragma once
 
 #include <bq/base_encoding.hpp>
+#include <bq/format/detail/ascii_escape.hpp>
+#include <bq/format/detail/base64_lines.hpp>
+#include <bq/format/detail/limits.hpp>
 #include <bq/format/detail/markers.hpp>
 #include <bq/format/yaml/detail/scalar_style.hpp>
+#include <bq/format/yaml/options.hpp>
 
 #include <algorithm>
 #include <cstddef>
+#include <optional>
 #include <ranges>
 #include <span>
 #include <string>
@@ -16,18 +21,52 @@
 
 namespace bq::format::yaml::detail {
 
-inline constexpr std::size_t base64_line_size = 76;
-inline constexpr std::size_t base64_line_bytes = base64_line_size / 4 * 3;
-inline constexpr std::size_t indent_size = 2;
+inline constexpr std::size_t literal_block_limit = 16 * 1024;
+
+constexpr bool valid(yaml::write_options const& options) noexcept {
+    return options.indent != 0 && format::detail::is_base64_line_width(options.base64_line_width) &&
+           (options.line_width == 0 ||
+            options.line_width >= format::detail::max_u_escaped_character_size(options.ascii));
+}
 
 // Block style. A container is opened when its first entry arrives, so an empty one is written
 // as {} or [] in the place of a scalar.
 template <class Sink>
 class emitter {
 public:
-    static constexpr std::size_t max_text_size = 16 * 1024;
+    emitter(Sink& sink, yaml::write_options const& options) : sink_(sink), options_(options) {}
 
-    explicit emitter(Sink& sink) : sink_(sink) {}
+    // Native: the largest Payload written as text.
+    std::size_t text_limit() const noexcept {
+        return format::detail::no_limit_if_zero(options_.text_limit);
+    }
+
+    // The smallest flow element with its separator: `a, `.
+    static constexpr std::size_t min_flow_element_size = 3;
+
+    // 0 when sequences are never written in flow style.
+    std::size_t flow_width() const noexcept { return options_.flow_width; }
+
+    // Only plain scalars are flow elements, so no element holds a flow indicator.
+    std::optional<std::size_t> flow_element_size(std::string_view text) const noexcept {
+        return is_plain(text, plain()) ? std::optional(text.size()) : std::nullopt;
+    }
+
+    // `[a, b]` at the place of one scalar.
+    template <std::ranges::input_range Texts>
+    bool flow_sequence(Texts&& texts) {
+        if (!begin_value() || !value_separator() || !put('[')) {
+            return false;
+        }
+        bool first = true;
+        for (std::string_view const text : texts) {
+            if ((!first && !run(", ")) || !run(text)) {
+                return false;
+            }
+            first = false;
+        }
+        return put(']') && end_line();
+    }
 
     bool begin_mapping(std::string_view tag = {}, std::string_view anchor = {}) {
         return begin_container(true, tag, anchor);
@@ -94,7 +133,7 @@ public:
     template <std::ranges::forward_range R>
     bool scalar(R&& text) {
         std::string_view const value(text);
-        return text_scalar({}, value, is_plain(value));
+        return text_scalar({}, value, is_plain(value, plain()));
     }
 
     // A token that the Core schema reads as the type it stands for.
@@ -102,12 +141,12 @@ public:
 
     // `!!type text` for a name without `!`, else `type text`.
     bool tagged_scalar(std::string_view type, std::string_view text) {
-        return text_scalar(type, text, is_plain_when_tagged(text));
+        return text_scalar(type, text, is_plain_when_tagged(text, plain()));
     }
 
     // A tag and text written by the string rules.
     bool tagged_string(std::string_view type, std::string_view text) {
-        return text_scalar(type, text, is_plain(text));
+        return text_scalar(type, text, is_plain(text, plain()));
     }
 
     // Nothing after `key:` or `-`; at the root, where no text is an empty stream, `!!null ""`.
@@ -116,7 +155,7 @@ public:
             return tagged_scalar("null", {});
         }
         if (anchor_.empty()) {
-            return begin_value("-") && end_line();
+            return begin_value(dash::bare) && end_line();
         }
         return begin_value() && value_separator() && anchor_property() && end_line();
     }
@@ -129,15 +168,15 @@ public:
         if (!value_separator() || !anchor_then_space() || !run(std::string_view("!!binary"))) {
             return false;
         }
-        if (data.size() <= base64_line_bytes) {
+        auto const line_bytes = options_.base64_line_width / 4 * 3;
+        if (line_bytes == 0 || data.size() <= line_bytes) {
             return put(' ') && sink_.template put_base_encoded<base64>(data) && end_line();
         }
         if (!run(std::string_view(" |")) || !end_line()) {
             return false;
         }
-        for (std::size_t offset = 0; offset < data.size(); offset += base64_line_bytes) {
-            auto const line =
-                data.subspan(offset, std::min(base64_line_bytes, data.size() - offset));
+        for (std::size_t offset = 0; offset < data.size(); offset += line_bytes) {
+            auto const line = data.subspan(offset, std::min(line_bytes, data.size() - offset));
             if (!spaces(indent) || !sink_.template put_base_encoded<base64>(line) || !end_line()) {
                 return false;
             }
@@ -157,10 +196,14 @@ private:
 
     // An anchor and a tag are written at once; the entries start on the next line.
     bool begin_container(bool is_mapping, std::string_view tag, std::string_view anchor) {
-        if (!begin_value()) {
+        if (!begin_value(dash::padded)) {
             return false;
         }
-        frames_.push_back({is_mapping, value_indent(), !tag.empty() || !anchor.empty()});
+        auto const indent =
+            !is_mapping && options_.indentless_sequences && position_ == position::after_key
+                ? frames_.back().indent
+                : value_indent();
+        frames_.push_back({is_mapping, indent, !tag.empty() || !anchor.empty()});
         if (tag.empty() && anchor.empty()) {
             return true;
         }
@@ -184,9 +227,9 @@ private:
     std::size_t value_indent() const {
         switch (position_) {
         case position::after_key:
-            return frames_.back().indent + indent_size;
+            return frames_.back().indent + options_.indent;
         case position::after_dash:
-            return dash_column_ + indent_size;
+            return dash_column_ + dash_step();
         default:
             return frames_.empty() ? 0 : frames_.back().indent;
         }
@@ -194,7 +237,10 @@ private:
 
     // Continuation lines of a scalar at the root are indented too, so that they never look like a
     // document marker.
-    std::size_t scalar_indent() const { return frames_.empty() ? indent_size : value_indent(); }
+    std::size_t scalar_indent() const { return frames_.empty() ? options_.indent : value_indent(); }
+
+    // `-   a: 1` with an indent of 4: the dash is padded to the next level.
+    std::size_t dash_step() const { return std::max<std::size_t>(options_.indent, 2); }
 
     // The first entry of a container opened after a Key starts on the next line; after a dash it
     // stays on the dash's line.
@@ -220,8 +266,9 @@ private:
         if (plain) {
             return run(value) && end_line();
         }
-        if (value.size() <= max_text_size) {
-            if (auto const chomping = literal_style(value); chomping != literal_chomping::none) {
+        if (value.size() <= literal_block_limit) {
+            if (auto const chomping = literal_style(value, options_.ascii);
+                chomping != literal_chomping::none) {
                 return literal(value, chomping, indent);
             }
         }
@@ -244,11 +291,16 @@ private:
         return (type.starts_with('!') || run(std::string_view("!!"))) && run(type);
     }
 
-    bool begin_value(std::string_view dash = "- ") {
+    enum class dash { bare, spaced, padded };
+
+    bool begin_value(dash form = dash::spaced) {
         if (frames_.empty() || frames_.back().is_mapping) {
             return true;
         }
-        if (!begin_entry() || !run(dash)) {
+        auto const space_count = form == dash::bare     ? 0
+                                 : form == dash::spaced ? 1
+                                                        : dash_step() - 1;
+        if (!begin_entry() || !put('-') || !spaces(space_count)) {
             return false;
         }
         dash_column_ = frames_.back().indent;
@@ -262,11 +314,11 @@ private:
         if (!begin_entry()) {
             return false;
         }
-        if (is_plain(text)) {
+        if (is_plain(text, plain()) && text.size() <= max_implicit_key_size) {
             if (!run(text)) {
                 return false;
             }
-        } else if (quoted_size(text) > max_implicit_key_size) {
+        } else if (quoted_size(text, options_.ascii) > max_implicit_key_size) {
             if (!run(std::string_view("? ")) || !quoted(text) || !end_line() ||
                 !spaces(frames_.back().indent)) {
                 return false;
@@ -305,9 +357,9 @@ private:
     bool quoted_content(std::string_view text) {
         auto run_start = std::size_t{0};
         for (std::size_t at = 0; at < text.size();) {
-            auto const character = quoted_character_at(text, at);
-            if (!character.escape.empty()) {
-                if (!run(text.substr(run_start, at - run_start)) || !run(character.escape)) {
+            auto const character = quoted_character_at(text, at, options_.ascii);
+            if (!character.escape().empty()) {
+                if (!run(text.substr(run_start, at - run_start)) || !run(character.escape())) {
                     return false;
                 }
                 run_start = at + character.text_size;
@@ -317,19 +369,21 @@ private:
         return run(text.substr(run_start));
     }
 
-    // Lines of at most max_line_content_size written bytes, each but the last ending with an
-    // escaped line break. A line never ends inside a character or an escape, and the next line
-    // never starts with a space, which YAML would drop.
+    // Lines of at most line_width bytes, joined by escaped line breaks. A line never splits an
+    // escape, and the next line never starts with a space, which YAML would drop.
     bool wrapped_quoted(std::string_view text, std::size_t indent) {
         if (!put('"')) {
             return false;
+        }
+        if (options_.line_width == 0) {
+            return quoted_content(text) && put('"');
         }
         while (true) {
             std::size_t line_size = 0;
             std::size_t end = 0;
             while (end < text.size()) {
-                auto const character = quoted_character_at(text, end);
-                if (line_size + character.written_size() > max_line_content_size) {
+                auto const character = quoted_character_at(text, end, options_.ascii);
+                if (line_size + character.written_size() > options_.line_width) {
                     break;
                 }
                 line_size += character.written_size();
@@ -369,7 +423,7 @@ private:
 
     bool end_line() {
         position_ = position::line_start;
-        return put('\n');
+        return (options_.line_ending == format::line_ending::lf || put('\r')) && put('\n');
     }
 
     bool spaces(std::size_t count) {
@@ -381,11 +435,16 @@ private:
         return true;
     }
 
+    plain_rules plain() const noexcept {
+        return {options_.max_plain_size, options_.plain_yaml11_words};
+    }
+
     bool run(std::string_view text) { return sink_.put_run(text.begin(), text.end()); }
 
     bool put(char c) { return sink_.put(c); }
 
     Sink& sink_;
+    yaml::write_options options_;
     std::vector<frame> frames_;
     position position_ = position::line_start;
     std::size_t dash_column_ = 0;

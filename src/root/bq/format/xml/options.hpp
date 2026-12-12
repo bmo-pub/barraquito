@@ -1,6 +1,7 @@
 #pragma once
 
 #include <bq/format/detail/limits.hpp>
+#include <bq/format/line_ending.hpp>
 
 #include <cstddef>
 
@@ -19,6 +20,12 @@ struct read_options {
 
 struct write_options {
     std::size_t indent = 0;
+    std::size_t text_limit = bq::format::detail::text_format_text_limit;
+    std::size_t base64_line_width = 76;
+    bool declaration = false;
+    bool ascii = false;
+    format::line_ending line_ending = format::line_ending::lf;
+    bool final_newline = false;
 };
 
 } // namespace bq::format::xml

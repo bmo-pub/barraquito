@@ -29,8 +29,8 @@ using bq::test::ubjson::ub;
 using bq::test::ubjson::written;
 
 template <class Tree>
-bool round_trips(Tree const& tree, optimization style) {
-    auto const out = bq::test::ubjson::write_bytes(tree, style);
+bool round_trips(Tree const& tree, bq::format::ubjson::write_options const& options) {
+    auto const out = bq::test::ubjson::write_bytes(tree, options);
     BOOST_TEST_REQUIRE(out.has_value());
     auto const result = bq::ubjson.read<Tree>(*out);
     if (!result.has_value()) {
@@ -43,6 +43,11 @@ bool round_trips(Tree const& tree, optimization style) {
         return false;
     }
     return true;
+}
+
+template <class Tree>
+bool round_trips(Tree const& tree, optimization style) {
+    return round_trips(tree, bq::format::ubjson::write_options{.optimization = style});
 }
 
 template <class Tree>
@@ -130,6 +135,21 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(a_payload_of_4096_bytes_is_a_string_and_of_4097_by
     };
     BOOST_TEST(head_of(4096) == ub("SI<10 00>aaaa"));
     BOOST_TEST(head_of(4097) == ub("[$U#I<10 01>a"));
+}
+
+BOOST_AUTO_TEST_CASE_TEMPLATE(text_limit_moves_the_string_and_binary_boundary, Tree, documents) {
+    auto const at_limit = bq::make_tree<Tree>({{bq::self, "aaaaaaaaaa"}});
+    auto const above = bq::make_tree<Tree>({{bq::self, "aaaaaaaaaaa"}});
+    BOOST_TEST(written(at_limit, {.text_limit = 10}) == ub("Si<0a>aaaaaaaaaa"));
+    BOOST_TEST(written(above, {.text_limit = 10}) == ub("[$U#i<0b>aaaaaaaaaaa"));
+    BOOST_TEST(round_trips(at_limit, {.text_limit = 10}));
+    BOOST_TEST(round_trips(above, {.text_limit = 10}));
+}
+
+BOOST_AUTO_TEST_CASE_TEMPLATE(a_text_limit_of_0_keeps_a_1_mib_text_as_a_string, Tree, documents) {
+    auto const tree = bq::make_tree<Tree>({{bq::self, std::string(1 << 20, 'a')}});
+    BOOST_TEST(written(tree, {.text_limit = 0}).substr(0, 7) == ub("Sl<00 10 00 00>a"));
+    BOOST_TEST(round_trips(tree, {.text_limit = 0}));
 }
 
 // The `$key` value follows the Payload rule.

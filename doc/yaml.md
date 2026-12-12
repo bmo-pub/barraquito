@@ -21,10 +21,12 @@
 The common Native Forms with these YAML spellings:
 
 - **Binary Payloads and Keys**: `!!binary`. A long value is a `!!binary |` literal block with
-  76-character lines. The reader also accepts `{$b64: …}`. Every other tag is dropped, and the
+  `base64_line_width`-character lines. The reader also accepts `{$b64: …}`. Every other tag is dropped, and the
   node is read as it is.
-- **Text limit** 16 KiB. Long double-quoted scalars wrap at 120 content bytes with `\`
-  continuations. The writer quotes every scalar that YAML 1.1 or Core would read as another type.
+- **Text limit**: `text_limit` (16 KiB). Long double-quoted scalars wrap at `line_width` content
+  bytes with `\` continuations. The writer quotes every scalar that YAML 1.1 or Core would read as
+  another type (see `plain_yaml11_words`). Text with line breaks is a literal block up to 16 KiB,
+  in both Profiles.
 - **Anchors and merge keys**: the reader expands an alias into a copy and applies a plain or
   `!!merge` `<<` whose value is a mapping, an alias to one, or a sequence of these. Keys written in
   the mapping win; among several merged mappings the first wins. Every copied Entry counts against
@@ -59,22 +61,44 @@ Native reader, and anchors are removed. `max_depth` and `max_entries` count the 
 (`dereference_errc`): `unknown_anchor`, `recursive_alias`, `unsupported_key`, `invalid_merge`,
 `depth_limit`, `entry_limit`. Only Documents with `ordered_multimap` Children are accepted.
 
+The `dereference` read option runs it inside an Interop `read`, with the read's `max_depth` and
+`max_entries`. A failure returns the `dereference_errc` code in `read_error::code`, with `offset`,
+`line` and `column` 0; the failing Entry is not returned (call `dereference` directly for it). The
+option has no effect in Native, which always expands aliases, and for a Tree type whose Children
+are not an `ordered_multimap`.
+
 `bq::format::yaml::anchor` and `alias` read anchors and aliases.
 
 ## Options
 
-| Option | Side | Default |
-|---|---|---|
-| `max_depth` | read | 64 |
-| `max_entries` | read | 1 Mi |
+Shared rules: [Common options](formats.md#common-options).
 
-The writer has no options.
+| Option | Side | Default | Meaning |
+|---|---|---|---|
+| `max_depth` | read | 64 | |
+| `max_entries` | read | 1 Mi | |
+| `dereference` | read | false | Interop: run `dereference` before `read` returns (see [Dereferencing](#dereferencing)). Native: no effect |
+| `indent` | write | 2 | spaces per level; at least 1. After a `-` the step is at least 2, and the dash is padded to it (`-   a: 1`) |
+| `indentless_sequences` | write | false | a sequence after a Key starts at the Key's column: `key:\n- a` |
+| `line_width` | write | 120 | double-quoted scalars wrap after this many content bytes; `0` = no wrap. At least 6, or 10 with `ascii` (one escape) |
+| `max_plain_size` | write | 128 | longer text is double-quoted; `0` = no limit. A plain Key longer than 1024 bytes is still an explicit `?` Key |
+| `base64_line_width` | write | 76 | `!!binary` line length; a multiple of 4; `0` = one line |
+| `text_limit` | write | 16384 | Native: a larger Payload is `!!binary`; `0` = no limit |
+| `plain_yaml11_words` | write | false | write `y`, `n`, `yes`, `no`, `on`, `off` plain; a YAML 1.1 reader reads them as bools. `true`, `false` and `null` stay quoted |
+| `ascii` | write | false | escape non-ASCII as `\uXXXX`/`\UXXXXXXXX`; text that needs an escape is double-quoted, not a literal block. Interop: a non-ASCII anchor name or tag fails with `invalid_value` |
+| `line_ending` | write | `lf` | `lf` or `crlf`, also in literal blocks and `\` continuations. A YAML reader converts CRLF to LF in scalars, and the writer escapes `\r`, so the Document reads back the same |
+| `flow_width` | write | 0 | write a sequence as `[a, b]` when every element is a plain scalar and the whole `[…]` fits in this many bytes; `0` = never. Interop: only a `$bq:[]` sequence without tag or anchor. See [Flow sequences](formats.md#flow-sequences) |
+
+`line_width` counts content bytes without the indent and the quotes, unlike PyYAML `width`. An
+invalid write option (`indent` 0, a `base64_line_width` that is not a multiple of 4, a `line_width`
+below one escape) fails with `invalid_option` at offset 0 before any byte.
 
 ## Errors
 
 `read_errc`: `syntax`, `unexpected_end`, `depth_limit`, `entry_limit`, `multiple_documents`,
 `unsupported_key`, `unsupported_encoding`, `unknown_anchor`, `recursive_alias`, `invalid_merge`.
-`write_errc`: `sink_full`, `invalid_value`.
+`write_errc`: `sink_full`, `invalid_value`, `invalid_option`. A failed `dereference` read option
+returns a `dereference_errc` code.
 
 ## Build
 

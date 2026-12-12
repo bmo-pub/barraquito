@@ -6,6 +6,7 @@
 #include <bq/format/xml/detail/syntax.hpp>
 #include <bq/format/xml/detail/tree.hpp>
 #include <bq/format/xml/error.hpp>
+#include <bq/format/xml/options.hpp>
 
 #include <algorithm>
 #include <cstddef>
@@ -19,7 +20,8 @@ namespace bq::format::xml::detail {
 template <class Emitter>
 class interop_writer {
 public:
-    explicit interop_writer(Emitter& emitter) noexcept : emitter_(emitter) {}
+    interop_writer(Emitter& emitter, bq::format::xml::write_options const& options) noexcept
+        : emitter_(emitter), ascii_(options.ascii) {}
 
     template <format::detail::source_document Tree>
     bool write(Tree const& root) {
@@ -32,6 +34,9 @@ public:
         for (auto const& [key, child] : root.children()) {
             if (!format::detail::is_utf8(key)) {
                 return fail(child, bq::format::xml::write_errc::invalid_text);
+            }
+            if (!check_ascii(key, child)) {
+                return false;
             }
             if (key == names::declaration) {
                 if (!first || !is_leaf(child)) {
@@ -47,6 +52,9 @@ public:
                     return fail(child);
                 }
                 doctype_seen = true;
+                if (!check_ascii(payload_of(child), child)) {
+                    return false;
+                }
                 if (!emitter_.line(0) || !emitter_.put("<!DOCTYPE") ||
                     !emitter_.put(payload_of(child)) || !emitter_.put(">")) {
                     return false;
@@ -103,7 +111,8 @@ private:
         auto const payload = payload_of(tree);
         return check(tree, key == names::comment
                                ? check_comment(payload)
-                               : check_processing_instruction(key.substr(1), payload));
+                               : check_processing_instruction(key.substr(1), payload)) &&
+               check_ascii(key, tree) && check_ascii(payload, tree);
     }
 
     template <class Tree>
@@ -134,7 +143,14 @@ private:
         if (!format::detail::is_utf8(name)) {
             return fail(tree, bq::format::xml::write_errc::invalid_text);
         }
-        return is_name(name) || fail(tree);
+        return (is_name(name) || fail(tree)) && check_ascii(name, tree);
+    }
+
+    // With `ascii`, Interop has no escape: references in raw text would read back as a
+    // different Payload.
+    template <class Tree>
+    bool check_ascii(std::string_view text, Tree const& tree) {
+        return !ascii_ || format::detail::is_ascii(text) || fail(tree);
     }
 
     template <class Tree>
@@ -151,7 +167,8 @@ private:
                 return fail(attribute);
             }
             auto const value = payload_of(attribute);
-            if (!check(attribute, check_raw_attribute_value(value))) {
+            if (!check(attribute, check_raw_attribute_value(value)) ||
+                !check_ascii(value, attribute)) {
                 return false;
             }
             if (value.contains('"') && value.contains('\'')) {
@@ -170,7 +187,8 @@ private:
                 if (!is_leaf(child_tree)) {
                     return fail(child_tree);
                 }
-                if (!check(child_tree, check_raw_text(payload_of(child_tree)))) {
+                if (!check(child_tree, check_raw_text(payload_of(child_tree))) ||
+                    !check_ascii(payload_of(child_tree), child_tree)) {
                     return false;
                 }
             } else if (is_markup(key)) {
@@ -201,7 +219,8 @@ private:
         if (!leaf && !payload.empty()) {
             return fail(tree);
         }
-        if (!check_content(tree, child) || (leaf && !check(tree, check_raw_text(payload)))) {
+        if (!check_content(tree, child) ||
+            (leaf && (!check(tree, check_raw_text(payload)) || !check_ascii(payload, tree)))) {
             return false;
         }
         if (!emitter_.start_tag(name)) {
@@ -245,6 +264,7 @@ private:
     }
 
     Emitter& emitter_;
+    bool ascii_;
     bq::format::xml::write_errc error_ = bq::format::xml::write_errc::sink_full;
     void const* failed_ = nullptr;
 };

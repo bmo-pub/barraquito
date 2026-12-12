@@ -4,6 +4,7 @@
 #include <bq/format/frontend.hpp>
 #include <bq/format/json/detail/native_writer.hpp>
 #include <bq/format/profile.hpp>
+#include <bq/format/yaml/dereference.hpp>
 #include <bq/format/yaml/detail/emitter.hpp>
 #include <bq/format/yaml/detail/events.hpp>
 #include <bq/format/yaml/detail/interop_builder.hpp>
@@ -94,19 +95,33 @@ struct backend {
                                                       detail::binary_reading::raw)) {
             return std::unexpected(*error);
         }
+        if constexpr (std::same_as<Profile, profile::interop_t> && detail::dereferenceable<Tree>) {
+            if (options.dereference) {
+                auto dereferenced =
+                    yaml::dereference(std::move(root), {.max_depth = options.max_depth,
+                                                        .max_entries = options.max_entries});
+                if (!dereferenced) {
+                    return std::unexpected(read_error{{dereferenced.error().code, 0}});
+                }
+                return *std::move(dereferenced);
+            }
+        }
         return root;
     }
 
     template <class Profile, class Tree, class Sink>
-    static auto write(Tree const& tree, Sink& sink, write_options const&)
+    static auto write(Tree const& tree, Sink& sink, write_options const& options)
         -> std::expected<void, write_error> {
-        detail::emitter emitter(sink);
+        if (!detail::valid(options)) {
+            return std::unexpected(write_error{{write_errc::invalid_option, 0}});
+        }
+        detail::emitter emitter(sink, options);
         if constexpr (std::same_as<Profile, profile::native_t>) {
             if (!format::json::detail::native_writer(emitter).write(tree)) {
                 return std::unexpected(write_error{{write_errc::sink_full, sink.written()}});
             }
         } else {
-            detail::interop_writer writer(emitter);
+            detail::interop_writer writer(emitter, options.ascii);
             if (!writer.write(tree)) {
                 return std::unexpected(
                     write_error{{writer.error(), sink.written()}, writer.failed_tree()});

@@ -31,7 +31,7 @@ also where only an escape can spell a byte.
 
 The reader accepts UTF-8 with or without a BOM, and UTF-16LE/BE with a BOM. It replaces ill-formed
 UTF-8 with `?`, one for each bad sequence, as the engine does. The writer writes UTF-8 without a
-BOM, with LF line endings, and without `;METADATA`.
+BOM, with LF line endings (CRLF with `line_ending`), and without `;METADATA`.
 
 ## Writer errors
 
@@ -40,9 +40,10 @@ that would not read back. `invalid_text`: ill-formed UTF-8.
 
 ## Options
 
-| Option | Side | Default |
-|---|---|---|
-| `max_entries` | read | 16 Ki |
+| Option | Side | Default | Meaning |
+|---|---|---|---|
+| `max_entries` | read | 16 Ki | the most Entries; `0` = no limit |
+| `line_ending` | write | `lf` | `lf` or `crlf`; ends every line |
 
 ## Errors
 

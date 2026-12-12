@@ -19,7 +19,8 @@ constexpr auto field_table(type_tag<write_options>) {
                     std::pair{"max_run", &write_options::max_run},
                     std::pair{"acceleration", &write_options::acceleration},
                     std::pair{"block_size", &write_options::block_size},
-                    std::pair{"threads", &write_options::threads}};
+                    std::pair{"threads", &write_options::threads},
+                    std::pair{"content_checksum", &write_options::content_checksum}};
 }
 
 } // namespace bq::format::bqz

@@ -21,7 +21,7 @@ enum class read_errc {
     invalid_merge
 };
 
-enum class write_errc { sink_full = 1, invalid_value };
+enum class write_errc { sink_full = 1, invalid_value, invalid_option };
 
 enum class dereference_errc {
     unknown_anchor = 1,
@@ -64,6 +64,8 @@ constexpr error_info describe(write_errc code) noexcept {
         return {"output is full", errc::sink_full};
     case write_errc::invalid_value:
         return {"value cannot be written as YAML", errc::invalid_value};
+    case write_errc::invalid_option:
+        return {"invalid option value", errc::invalid_value};
     }
     return {};
 }

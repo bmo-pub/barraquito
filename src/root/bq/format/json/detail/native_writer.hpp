@@ -2,11 +2,13 @@
 #pragma once
 
 #include <bq/format/detail/document.hpp>
+#include <bq/format/detail/flow.hpp>
 #include <bq/format/detail/markers.hpp>
 #include <bq/format/detail/native_form.hpp>
 #include <bq/format/detail/text_check.hpp>
 
 #include <cstddef>
+#include <optional>
 #include <span>
 #include <string_view>
 
@@ -38,6 +40,24 @@ public:
 private:
     template <class Tree>
     bool sequence(Tree const& tree) {
+        auto const written_size = [this](std::string_view text) -> std::optional<std::size_t> {
+            if (format::detail::native::payload_decision(text, format::detail::is_text,
+                                                         emitter_.text_limit()) ==
+                format::detail::native::payload_kind::bytes) {
+                return std::nullopt;
+            }
+            return emitter_.flow_element_size(text);
+        };
+        auto const& element_text = format::detail::native_flow_text;
+        if (format::detail::fits_flow(emitter_, tree.children(), element_text, written_size)) {
+            return emitter_.flow_sequence(
+                format::detail::flow_texts(tree.children(), element_text));
+        }
+        return block_sequence(tree);
+    }
+
+    template <class Tree>
+    bool block_sequence(Tree const& tree) {
         if (!emitter_.begin_sequence()) {
             return false;
         }
@@ -71,7 +91,7 @@ private:
             (!emitter_.member_name(format::detail::markers::key) || !payload_value(elements.key))) {
             return false;
         }
-        return emitter_.member_name(format::detail::markers::items) && sequence(tree) &&
+        return emitter_.member_name(format::detail::markers::items) && block_sequence(tree) &&
                emitter_.end_mapping();
     }
 
@@ -115,7 +135,7 @@ private:
 
     bool payload_value(std::string_view payload) {
         if (format::detail::native::payload_decision(payload, format::detail::is_text,
-                                                     Emitter::max_text_size) ==
+                                                     emitter_.text_limit()) ==
             format::detail::native::payload_kind::bytes) {
             return emitter_.bytes(std::as_bytes(std::span(payload)));
         }

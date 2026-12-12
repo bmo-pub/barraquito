@@ -1,6 +1,9 @@
 #pragma once
 
 #include <bq/base_encoding.hpp>
+#include <bq/format/detail/ascii_escape.hpp>
+#include <bq/format/line_ending.hpp>
+#include <bq/format/xml/options.hpp>
 
 #include <algorithm>
 #include <array>
@@ -62,14 +65,15 @@ constexpr bool put_escaped(std::string_view text, Escape escape, Put put) {
     return put(text.substr(run));
 }
 
-// 76 characters per line.
-inline constexpr std::size_t base64_line_bytes = 57;
-
 // Every call returns false when the sink is full.
 template <class Sink>
 class emitter {
 public:
-    emitter(Sink& sink, std::size_t indent) noexcept : sink_(sink), indent_(indent) {}
+    emitter(Sink& sink, bq::format::xml::write_options const& options) noexcept
+        : sink_(sink), indent_(options.indent),
+          base64_line_bytes_(options.base64_line_width / 4 * 3),
+          line_ending_(options.line_ending == format::line_ending::crlf ? "\r\n" : "\n"),
+          ascii_(options.ascii) {}
 
     bool indents() const noexcept { return indent_ > 0; }
 
@@ -78,7 +82,7 @@ public:
         if (indent_ == 0 || empty_) {
             return true;
         }
-        if (!sink_.put('\n')) {
+        if (!line_end()) {
             return false;
         }
         for (std::size_t i = 0; i < indent_ * depth; ++i) {
@@ -88,6 +92,8 @@ public:
         }
         return true;
     }
+
+    bool line_end() { return put(line_ending_); }
 
     bool start_tag(std::string_view name) { return put("<") && put(name); }
 
@@ -106,11 +112,13 @@ public:
 
     // Standard base64 with padding; with `layout`, on lines one level deeper than `depth`.
     bool base64(std::span<std::byte const> bytes, std::size_t depth, bool layout) {
-        if (!layout) {
+        if (!layout || bytes.empty()) {
             return padded_base64(bytes);
         }
         while (!bytes.empty()) {
-            auto const chunk = bytes.first(std::min(bytes.size(), base64_line_bytes));
+            auto const chunk =
+                bytes.first(base64_line_bytes_ == 0 ? bytes.size()
+                                                    : std::min(bytes.size(), base64_line_bytes_));
             if (!line(depth + 1) || !padded_base64(chunk)) {
                 return false;
             }
@@ -149,11 +157,32 @@ private:
 
     template <class Escape>
     bool escaped(std::string_view text, Escape escape) {
-        return put_escaped(text, escape, [this](std::string_view run) { return put(run); });
+        if (!ascii_) {
+            return put_escaped(text, escape, [this](std::string_view run) { return put(run); });
+        }
+        std::size_t run = 0;
+        for (std::size_t at = 0; at < text.size();) {
+            auto const character = format::detail::ascii_escape(
+                text, at, format::detail::ascii_escape_syntax::xml_hex_reference);
+            auto const size = std::max<std::size_t>(character.text_size(), 1);
+            auto const replacement =
+                character.written().empty() ? escape(text[at]) : character.written();
+            if (!replacement.empty()) {
+                if (!put(text.substr(run, at - run)) || !put(replacement)) {
+                    return false;
+                }
+                run = at + size;
+            }
+            at += size;
+        }
+        return put(text.substr(run));
     }
 
     Sink& sink_;
     std::size_t indent_;
+    std::size_t base64_line_bytes_;
+    std::string_view line_ending_;
+    bool ascii_;
     bool empty_ = true;
 };
 

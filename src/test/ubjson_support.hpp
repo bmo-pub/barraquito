@@ -75,17 +75,23 @@ bool fails_at(std::string_view data, bq::format::ubjson::read_errc errc, std::si
 
 template <class Profile = bq::profile::native_t, class Tree>
 std::expected<std::vector<std::byte>, bq::format::ubjson::write_error>
-write_bytes(Tree const& tree,
-            bq::format::ubjson::optimization style = bq::format::ubjson::optimization::count) {
+write_bytes(Tree const& tree, bq::format::ubjson::write_options const& options) {
     std::vector<std::byte> out;
     auto const result = bq::ubjson.write(
         tree, std::ranges::subrange(std::back_inserter(out), std::unreachable_sentinel),
-        profile_value<Profile>(), {.optimization = style});
+        profile_value<Profile>(), options);
     if (!result) {
         BOOST_TEST_MESSAGE("write fails: " << result.error().code.message());
         return std::unexpected(result.error());
     }
     return out;
+}
+
+template <class Profile = bq::profile::native_t, class Tree>
+std::expected<std::vector<std::byte>, bq::format::ubjson::write_error>
+write_bytes(Tree const& tree,
+            bq::format::ubjson::optimization style = bq::format::ubjson::optimization::count) {
+    return write_bytes<Profile>(tree, bq::format::ubjson::write_options{.optimization = style});
 }
 
 template <class Profile = bq::profile::native_t, class Tree>
@@ -98,11 +104,16 @@ written_hex(Tree const& tree,
 
 // The written bytes as a string, for cases with ASCII markers.
 template <class Profile = bq::profile::native_t, class Tree>
+std::string written(Tree const& tree, bq::format::ubjson::write_options const& options) {
+    auto const out = write_bytes<Profile>(tree, options);
+    return out ? std::string(binary::text_of(*out)) : "fails";
+}
+
+template <class Profile = bq::profile::native_t, class Tree>
 std::string
 written(Tree const& tree,
         bq::format::ubjson::optimization style = bq::format::ubjson::optimization::count) {
-    auto const out = write_bytes<Profile>(tree, style);
-    return out ? std::string(binary::text_of(*out)) : "fails";
+    return written<Profile>(tree, bq::format::ubjson::write_options{.optimization = style});
 }
 
 template <class Tree>

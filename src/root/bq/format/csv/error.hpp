@@ -8,9 +8,9 @@
 
 namespace bq::format::csv {
 
-enum class read_errc { unexpected_end = 1, unsupported_encoding, entry_limit };
+enum class read_errc { unexpected_end = 1, unsupported_encoding, entry_limit, invalid_option };
 
-enum class write_errc { sink_full = 1, invalid_value };
+enum class write_errc { sink_full = 1, invalid_value, invalid_option };
 
 constexpr error_info describe(read_errc code) noexcept {
     switch (code) {
@@ -20,6 +20,8 @@ constexpr error_info describe(read_errc code) noexcept {
         return {"input is UTF-16 or UTF-32", errc::unsupported};
     case read_errc::entry_limit:
         return {"max_entries exceeded", errc::entry_limit};
+    case read_errc::invalid_option:
+        return {"invalid option value", errc::invalid_value};
     }
     return {};
 }
@@ -30,6 +32,8 @@ constexpr error_info describe(write_errc code) noexcept {
         return {"output is full", errc::sink_full};
     case write_errc::invalid_value:
         return {"value cannot be written as CSV", errc::invalid_value};
+    case write_errc::invalid_option:
+        return {"invalid option value", errc::invalid_value};
     }
     return {};
 }

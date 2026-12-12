@@ -90,14 +90,14 @@ private:
     }
 
     template <class Tree>
-    static std::optional<std::size_t> element_size(Tree const& element) {
+    std::optional<std::size_t> element_size(Tree const& element) const {
         if (format::detail::native::native_form(element).kind !=
             format::detail::native::form::payload) {
             return std::nullopt;
         }
         auto const payload = format::detail::payload_text(element.payload());
         if (format::detail::native::payload_decision(payload, format::detail::is_text,
-                                                     max_text_size) ==
+                                                     emitter_.text_limit()) ==
                 format::detail::native::payload_kind::bytes ||
             payload.contains('\n')) {
             return std::nullopt;
@@ -149,9 +149,9 @@ private:
     template <class Tree>
     bool table_members(std::vector<member<Tree>> const& members, std::size_t sections,
                        std::vector<member<Tree>>& path) {
+        std::vector<member<Tree>> keys;
         for (std::size_t i = 0; i < sections; ++i) {
-            if (!name(members[i]) || !emitter_.put(key_separator) || !value(members[i]) ||
-                !emitter_.put('\n')) {
+            if (!key_value_lines(members[i], keys)) {
                 return false;
             }
         }
@@ -166,6 +166,38 @@ private:
             path.pop_back();
         }
         return true;
+    }
+
+    // With `dotted_tables`, a table becomes one `a.b = …` line per member.
+    template <class Tree>
+    bool is_dotted(member<Tree> const& item) const {
+        return emitter_.options().dotted_tables && item.kind == member_kind::child &&
+               format::detail::native::native_form(*item.tree).kind ==
+                   format::detail::native::form::mapping;
+    }
+
+    template <class Tree>
+    bool key_value_lines(member<Tree> const& item, std::vector<member<Tree>>& keys) {
+        keys.push_back(item);
+        bool written = true;
+        if (is_dotted(item)) {
+            for (auto const& child : members_of(*item.tree)) {
+                if (!key_value_lines(child, keys)) {
+                    written = false;
+                    break;
+                }
+            }
+        } else {
+            std::size_t prefix_size = emitter_.key_separator().size();
+            for (std::size_t i = 0; written && i < keys.size(); ++i) {
+                written = (i == 0 || emitter_.put('.')) && name(keys[i]);
+                prefix_size += (i == 0 ? 0 : 1) + keys[i].name.size();
+            }
+            written = written && emitter_.put(emitter_.key_separator()) &&
+                      value(item, prefix_size) && emitter_.put('\n');
+        }
+        keys.pop_back();
+        return written;
     }
 
     template <class Tree>
@@ -204,24 +236,31 @@ private:
         return emitter_.name(key);
     }
 
-    static std::size_t line_prefix_size(std::string_view key) noexcept {
-        return key.size() + key_separator.size();
+    std::size_t line_prefix_size(std::string_view key) const noexcept {
+        return key.size() + emitter_.key_separator().size();
     }
 
     template <class Tree>
     bool value(member<Tree> const& item) {
+        return value(item, line_prefix_size(item.name));
+    }
+
+    template <class Tree>
+    bool value(member<Tree> const& item, std::size_t prefix_size) {
         switch (item.kind) {
         case member_kind::text:
             return payload_value(item.text);
         case member_kind::child:
-            return tree_value(*item.tree, line_prefix_size(item.name));
+            return tree_value(*item.tree, prefix_size);
         case member_kind::items:
-            return sequence(*item.tree, line_prefix_size(item.name));
+            return sequence(*item.tree, prefix_size);
         case member_kind::pairs:
             return emitter_.array(
                 item.tree->children(), false, [&](auto const& key, Tree const& child) {
-                    return emitter_.put("{ ") && this->key(key) && emitter_.put(key_separator) &&
-                           tree_value(child, line_prefix_size(key)) && emitter_.put(" }");
+                    return emitter_.put(emitter_.inline_table_start()) && this->key(key) &&
+                           emitter_.put(emitter_.key_separator()) &&
+                           tree_value(child, line_prefix_size(key)) &&
+                           emitter_.put(emitter_.inline_table_end());
                 });
         }
         return false;
@@ -243,25 +282,28 @@ private:
             return false;
         }
         for (std::size_t i = 0; i < members.size(); ++i) {
-            if (!emitter_.put(i == 0 ? " " : element_separator) || !name(members[i]) ||
-                !emitter_.put(key_separator) || !value(members[i])) {
+            if (!emitter_.put(i == 0 ? emitter_.inline_table_start().substr(1)
+                                     : emitter_.element_separator()) ||
+                !name(members[i]) || !emitter_.put(emitter_.key_separator()) ||
+                !value(members[i])) {
                 return false;
             }
         }
-        return emitter_.put(" }");
+        return emitter_.put(emitter_.inline_table_end());
     }
 
     template <class Tree>
     bool sequence(Tree const& tree, std::size_t prefix_size) {
-        bool const one_line = is_one_line_array(
-            tree, prefix_size, [](Tree const& element) { return element_size(element); });
+        bool const one_line =
+            is_one_line_array(tree, prefix_size, emitter_,
+                              [this](Tree const& element) { return element_size(element); });
         return emitter_.array(tree.children(), one_line,
                               [&](auto const&, Tree const& child) { return tree_value(child, 0); });
     }
 
     bool payload_value(std::string_view payload) {
         switch (format::detail::native::payload_decision(payload, format::detail::is_text,
-                                                         max_text_size)) {
+                                                         emitter_.text_limit())) {
         case format::detail::native::payload_kind::empty:
             return emitter_.put(R"("")");
         case format::detail::native::payload_kind::bytes:

@@ -3,10 +3,12 @@
 #include <bq/format/detail/binary/item_head.hpp>
 #include <bq/format/detail/binary/native_text.hpp>
 #include <bq/format/detail/document.hpp>
+#include <bq/format/detail/limits.hpp>
 #include <bq/format/detail/markers.hpp>
 #include <bq/format/detail/native_form.hpp>
 #include <bq/format/detail/text_check.hpp>
 
+#include <cstddef>
 #include <string>
 #include <string_view>
 
@@ -15,7 +17,8 @@ namespace bq::format::detail::binary {
 template <class Emitter>
 class native_writer {
 public:
-    explicit native_writer(Emitter& emitter) : emitter_(emitter) {}
+    native_writer(Emitter& emitter, std::size_t text_limit)
+        : emitter_(emitter), text_limit_(no_limit_if_zero(text_limit)) {}
 
     template <source_document Tree>
     bool write(Tree const& tree) {
@@ -110,7 +113,7 @@ private:
     }
 
     bool payload_value(std::string_view payload) {
-        if (native::payload_decision(payload, is_text, max_text_payload_size) ==
+        if (native::payload_decision(payload, is_text, text_limit_) ==
             native::payload_kind::bytes) {
             return emitter_.bytes(payload);
         }
@@ -118,6 +121,7 @@ private:
     }
 
     Emitter& emitter_;
+    std::size_t text_limit_;
     std::string key_text_;
 };
 

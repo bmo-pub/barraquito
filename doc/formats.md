@@ -82,8 +82,9 @@ The first Children rule that applies wins. Writers emit `$`, `$key`, then `$item
 readers accept any order.
 
 - **Text or binary**: a Payload that is larger than the Format's text limit, or that fails the
-  Format's text check, is binary. The text limit is 16 KiB for JSON, YAML, TOML and XML, and
-  4 KiB for CBOR, MessagePack, UBJSON and BSON. Keys have no limit.
+  Format's text check, is binary. The text limit is the write option `text_limit` (see
+  [Common options](#common-options)): 16384 bytes for JSON, YAML, TOML and XML, and 4096 bytes for
+  CBOR, MessagePack, UBJSON and BSON. Keys have no limit.
 - **Fitting**: only `$`, `$b64`, `$key`, `$items`, `$pairs` and `$b64:…` are Marker candidates
   (`$schema` is a Key). A candidate that does not fit its Form is read as a Key, so valid input
   never fails because of a Marker.
@@ -138,7 +139,7 @@ one shared condition in `bq::format::errc`, or to none:
 | `size_limit` | bqz `size_limit` |
 | `invalid_text` | `invalid_text` (read and write) |
 | `unsupported` | valid input the Profile cannot map: `unsupported_key`, `unsupported_encoding`, `multiple_documents`, XML `unsupported_entity`, bqz `unsupported_frame` |
-| `invalid_value` | a Document the writer cannot express |
+| `invalid_value` | a Document the writer cannot express; `invalid_option`, a write option value that is not valid |
 | `sink_full` | the Sink accepted no more output |
 
 Error types: `bq::format::error { code, offset }` (binary readers), `text_read_error` (adds
@@ -160,6 +161,65 @@ defaults depend on the Format's use:
 bqz also has `max_size` (decompressed bytes, default 4 Gi). CSV and Unreal INI have no
 `max_depth`. Writers and the Document destructor have no depth limit: a Tree built in code deeper
 than the stack allows still crashes.
+
+## Common options
+
+A write option that has the same meaning in more than one Format has the same name, type and
+units in each. Each Format's doc lists which of these options it has, with its default, in its
+Options table. The defaults give the output of a writer without options.
+
+| Option | Type | Meaning |
+|---|---|---|
+| `indent` | size | spaces per nesting level |
+| `line_width` | size | the content bytes of a line before a long string wraps; `0` = no wrap |
+| `base64_line_width` | size | the length of a base64 line; a multiple of 4; `0` = one line |
+| `text_limit` | size | Native only: a larger Payload is written as base64 or binary, not as text |
+| `ascii` | bool | the output is pure ASCII |
+| `line_ending` | `lf` or `crlf` | the line break that the writer adds |
+| `final_newline` | bool | end the output with a `line_ending` |
+| `flow_width` | size | write a short sequence on one line when it fits in this many bytes; `0` = never |
+
+- **Units**: widths and limits count bytes, not characters or columns. `line_width` counts the
+  content bytes of a line, without the indent and the quotes. This is different from the PyYAML
+  `width`, which counts the full line. Settings take plain decimal numbers, with no suffix
+  (`16384`, not `16K`).
+- **`0`** means off or no limit for every size option, except `indent`, where `0` has the
+  Format's own meaning (JSON: one line).
+- **`ascii`**: the writer writes each non-ASCII code point with the Format's escape (YAML and
+  TOML `\uXXXX` and `\UXXXXXXXX`, JSON `\uXXXX` with surrogate pairs, XML `&#xHHHH;`). Where the
+  Format has no escape (for example a YAML tag or XML Interop raw text), the write fails with
+  `invalid_value`. The writer never writes raw non-ASCII bytes when `ascii` is set.
+- **`bool` options** are named so that `false` is the default. So `{}` and an empty Settings
+  Sub-document give the same output.
+- **Not valid values**: a value that the Format cannot use (for example YAML `indent = 0`, a
+  `base64_line_width` that is not a multiple of 4, or a `line_width` smaller than one escape)
+  fails the write with the Format's `write_errc::invalid_option` (condition `invalid_value`), at
+  offset 0, before the writer writes a byte. The writer never changes the value to a valid one.
+- **Profiles**: an option applies only where the Document does not decide the spelling. No
+  option changes the Document that our reader reads back, and no option changes the Native
+  grammar.
+- **Settings**: each option is a key of the Format's Settings Sub-document, with the option's name
+  (ADR 0026). Enum values are their names (`lf`, `crlf`). The shared enum is
+  `bq::format::line_ending` (`<bq/format/line_ending.hpp>`).
+
+### Flow sequences
+
+`flow_width` (YAML and JSON) writes a sequence on one line, `[a, b, c]`, only when all of these
+are true:
+
+1. The sequence has no Payload, no tag and no anchor (Interop: a plain `$bq:[]` Descriptor). The
+   Native `$items` sequence also stays in block style.
+2. No element has Children. An Interop typed scalar has a `$bq:t` Child, so it stays in block
+   style.
+3. YAML: every element is written as a plain scalar. JSON: every element is written as a string
+   (Native: text within `text_limit`).
+4. The written `[…]`, with `, ` between elements and all escapes, is at most `flow_width` bytes.
+
+Mappings and empty sequences (`[]`) do not change. A nested sequence can be in flow style inside a
+block sequence. The writer rejects a sequence before it reads a Payload when it has more than
+`flow_width / N` elements (N = 3 for YAML, `a, `; 4 for JSON, `"", `), and before each element
+when the size so far plus the Payload size is more than `flow_width`. So a long sequence or a large
+Payload costs no extra scan.
 
 ## Tests and corpora
 

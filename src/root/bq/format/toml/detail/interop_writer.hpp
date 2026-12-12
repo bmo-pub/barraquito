@@ -91,6 +91,14 @@ private:
                                     [](auto const& child) { return is_section(child.second); });
     }
 
+    // `dotted_tables` changes only tables without a style.
+    template <class Tree>
+    bool is_dotted_by_option(Tree const& tree) const {
+        return emitter_.options().dotted_tables &&
+               bq::format::annotation::kind(tree) == node_kind::mapping && tree.payload().empty() &&
+               !std::ranges::empty(tree.children());
+    }
+
     // Unmarked and `$bq:{[]}` tables, table arrays, and dotted tables that fall back can be
     // sections.
     template <class Tree>
@@ -226,7 +234,7 @@ private:
                pair_run& run) {
         keys.push_back(name);
         bool written = true;
-        if (is_dotted(tree)) {
+        if (is_dotted(tree) || (!run.in_inline_table && is_dotted_by_option(tree))) {
             std::vector<member<Tree>> members;
             written = members_of(tree, members);
             for (std::size_t i = 0; written && i < members.size(); ++i) {
@@ -241,18 +249,19 @@ private:
 
     template <class Tree>
     bool key_value(std::vector<std::string_view> const& keys, Tree const& tree, pair_run& run) {
-        if (run.in_inline_table && !emitter_.put(run.first ? "{ " : element_separator)) {
+        if (run.in_inline_table && !emitter_.put(run.first ? emitter_.inline_table_start()
+                                                           : emitter_.element_separator())) {
             return false;
         }
         run.first = false;
-        std::size_t prefix_size = key_separator.size();
+        std::size_t prefix_size = emitter_.key_separator().size();
         for (std::size_t i = 0; i < keys.size(); ++i) {
             if ((i != 0 && !emitter_.put('.')) || !emitter_.name(keys[i])) {
                 return false;
             }
             prefix_size += (i == 0 ? 0 : 1) + keys[i].size();
         }
-        return emitter_.put(key_separator) && value(tree, prefix_size) &&
+        return emitter_.put(emitter_.key_separator()) && value(tree, prefix_size) &&
                (run.in_inline_table || emitter_.put('\n'));
     }
 
@@ -306,7 +315,7 @@ private:
                 return false;
             }
         }
-        return emitter_.put(" }");
+        return emitter_.put(emitter_.inline_table_end());
     }
 
     // Typed tokens are written without quotes.
@@ -331,7 +340,7 @@ private:
             return false;
         }
         bool const one_line = is_one_line_array(
-            tree, prefix_size, [](Tree const& element) { return element_size(element); });
+            tree, prefix_size, emitter_, [](Tree const& element) { return element_size(element); });
         return emitter_.array(tree.children(), one_line,
                               [&](auto const&, Tree const& element) { return value(element, 0); });
     }
