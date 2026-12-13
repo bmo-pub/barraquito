@@ -431,7 +431,7 @@ std::string_view as_key(std::span<std::byte const> bytes) {
     return {reinterpret_cast<char const*>(bytes.data()), bytes.size()};
 }
 
-// External baselines (benchmark-only dependencies, doc/bench.md). Each library stores a node as
+// External baselines (benchmark-only dependencies). Each library stores a node as
 // (Key bytes, Payload bytes, children). Save walks the shape's `bq::doc`; the owned load builds a
 // `bq::doc`, so it is compared with the library Formats on the same target. The view load reads
 // in place and touches every Key and Payload size. Every load checks bounds (untrusted input).

@@ -5,7 +5,7 @@ Generates the synthetic corpus with compress_bench (if a file is missing), copie
 from dep/bqd-samples, then for each file runs compress_bench processes (bqd rows pinned to --cpu,
 bqz rows pinned to --bqz-cpus) and the pinned lz4 CLI (size, in-memory speed, file-to-file wall
 time), and checks that the CLI and bqz read each other's frames. The lz4 CLI comes from --lz4=PATH,
-then BQ_LZ4_CLI; without one, the lz4 columns and CLI checks are skipped. See doc/bench.md.
+then BQ_LZ4_CLI; without one, the lz4 columns and CLI checks are skipped.
 """
 
 import argparse

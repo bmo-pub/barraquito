@@ -2,7 +2,7 @@
 """Run bqd_bench with one process per (row, shape), one process at a time, and merge the output.
 
 In one process a row's result depends on the rows before it (allocator state), and parallel
-processes compete for cores, cache and memory bandwidth. See doc/bench.md.
+processes compete for cores, cache and memory bandwidth.
 """
 
 import argparse

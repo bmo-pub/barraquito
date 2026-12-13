@@ -58,7 +58,7 @@ std::string contents(std::filesystem::path const& path) {
     return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
 }
 
-// The handler and the Tree recurse once per level (doc/tree.md).
+// The handler and the Tree recurse once per level (doc/reference/api/tree.md).
 constexpr bq::format::yaml::read_options corpus_options{.max_depth = 1000};
 
 template <class Profile>

@@ -10,7 +10,7 @@
 #include <string>
 #include <string_view>
 
-// BSON Interop names and Payload rules (`doc/bson.md`).
+// BSON Interop names and Payload rules (`doc/reference/formats/bson.md`).
 namespace bq::format::bson::detail {
 
 namespace names {

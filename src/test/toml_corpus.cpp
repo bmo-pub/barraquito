@@ -104,7 +104,7 @@ std::vector<std::string> checked_cases(std::string_view folder, std::size_t list
     return checked;
 }
 
-// The parser and the Tree recurse once per level (doc/tree.md).
+// The parser and the Tree recurse once per level (doc/reference/api/tree.md).
 constexpr bq::format::toml::read_options corpus_options{.max_depth = 1000};
 
 std::expected<bq::doc, bq::format::toml::read_error> read(std::string_view text) {

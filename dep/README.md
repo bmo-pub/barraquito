@@ -81,7 +81,7 @@ lock pins the release asset `boost-<version>-b2-nodocs.tar.xz` of
 - The library and its tests use only header-only Boost libraries.
 - SCons compiles the sources in `libs/program_options/src` into the static library
   `bin/<config>/lib/boost_program_options`. It links only into the `bqt` tool
-  ([doc/bqt.md](../doc/bqt.md)) and the test program, never into the library. There is no `b2`
+  ([`bqt` reference](../doc/reference/bqt.md)) and the test program, never into the library. There is no `b2`
   step.
 - Boost is part of the public interface: `bq::doc` holds Boost.Intrusive and Boost.Container
   types. Programs must use the Boost headers that Barraquito was built with. A mismatch fails the
@@ -146,7 +146,7 @@ size and alignment. Update the storage when an lz4 upgrade breaks that check.
 
 ### lz4 CLI for the bench
 
-`src/bench/compress_bench.py` uses an `lz4` command-line program as its baseline (doc/bench.md).
+`src/bench/compress_bench.py` uses an `lz4` command-line program as its baseline.
 The script does not fetch or build it. Use any lz4 CLI: an upstream release binary or an OS
 package. Give it with `--lz4=PATH` or set `BQ_LZ4_CLI`. Without a CLI, the script prints a note,
 skips the lz4 columns and CLI checks, and still runs the bqd and bqz rows. The CLI is
@@ -154,7 +154,7 @@ GPL-2.0-or-later; it is a separate program and nothing links it.
 
 ## Benchmark baselines: FlexBuffers and zpp_bits
 
-`bqd_bench` compares with two header-only libraries (doc/bench.md). Only the bench programs see
+`bqd_bench` compares with two header-only libraries. Only the bench programs see
 them, as system includes, with `BQ_BENCH_FLEXBUFFERS=1` or `BQ_BENCH_ZPP_BITS=1`. Without one,
 `bqd_bench` builds without its rows. Get them with `--bench`.
 
@@ -257,4 +257,4 @@ Notes:
 
 ## Using Barraquito in your project
 
-See [doc/integration.md](../doc/integration.md).
+See [Integrate Barraquito into your build](../doc/how-to/integrate.md).

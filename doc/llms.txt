@@ -1,0 +1,84 @@
+# Barraquito
+
+> Barraquito is a C++23 library for one data type, the Document: a tree of Entries, each with a
+> text Key, an untyped byte Payload and ordered Children. One Document type holds configuration,
+> messages and large binary arrays (meshes, images, simulation data). Formats: bqd and bqz (own
+> binary, zero-copy views), JSON, YAML, TOML, XML, CBOR, MessagePack, UBJSON, BSON, CSV, Unreal INI.
+> Command-line tool: bqt.
+
+Before you write code that uses Barraquito, read [Barraquito for coding agents](agents.md): the API
+rules and the traps, on one page. All paths below are relative to this file.
+
+## Start
+
+- [Barraquito for coding agents](agents.md): rules, traps, build commands, task-to-page map
+- [Integrate Barraquito into your build](how-to/integrate.md): compile flags, static or shared library, Boost version check
+- [Glossary](reference/glossary.md): the meaning of Document, Entry, Key, Payload, Path, Locator, Codec, Profile and other terms
+
+## Reference: Documents and trees
+
+- [`bq::doc` and `bq::pmr::doc`](reference/api/doc.md): the Document types, `make_doc`, Interop Documents
+- [Paths](reference/api/path.md): Segments (`single`, `nth`, `any`, `append`, `prepend`), Locator syntax and escapes, `at`/`find`/`[]`/`erase`, resolution errors
+- [Payload conversion](reference/api/payload_conversion.md): `as<T>()` and `put()`, failure policies, numeric text, strings, binary values and arrays, borrow vs copy
+- [Codecs](reference/api/codecs.md): `decode_tree`/`encode_tree` contract, struct and tuple representations
+- [Tree composition](reference/api/make_tree.md): `t(path, value)` chains, `bq::make_tree`, `bq::make_doc`
+- [`bq::tree`](reference/api/tree.md): the adaptor, merge, comparison, converting constructors, depth limits
+- [`bq::assoc_tree`](reference/api/assoc_tree.md): keyed Children, `assoc_forest`
+- [Document View](reference/api/doc_view.md): `bq::doc_view`, read-only and zero-copy, alignment rule
+- [`bq::traversal`](reference/api/traversal.md): depth-first walks, `to_locator`
+- [`bq::views`](reference/api/views.md): lazy typed ranges over Children
+- [Flexarray](reference/api/flexarray.md): `bq::flexarray`, `flexarray_ref`, `flexarray_view`, casts, inline storage
+- [Type-agnostic allocators](reference/api/allocator.md): `bq::aligned_allocator`, the size-dependent alignment rule
+- [Ordered Multimap](reference/api/ordered_multimap.md): keyed Children container, hash index, arena destructor skip, `releasable`
+- [Compact Vector](reference/api/compact_vector.md): two-pointer vector used for Children order
+- [`bq::mapped_file`](reference/api/mapped_file.md): read-only file mapping
+- [Executors](reference/api/executor.md): `bq::executor`, `bq::thread_pool`, `set_default_executor`, `scoped_executor`
+- [Base Encodings](reference/api/base_encoding.md): base64, base32, base16 encode and decode
+- [Errors](reference/api/errors.md): every exception and error code, by area
+- [`bq::noop`](reference/api/functional.md): a do-nothing function object
+
+## Reference: Formats
+
+- [Formats: common rules](reference/formats/common.md): Format objects, accepted inputs and outputs, error types, default limits, common options
+- [Profiles, Markers and Annotations](reference/formats/profiles.md): Native Markers (`$`, `$b64`, `$key`, `$items`, `$pairs`), Interop Annotations (`$bq:t`, `$bq:[]`)
+- [Multiplexer](reference/formats/mux.md): `bq::mux`, Format detection by extension, Settings Documents, Registry, exceptions
+- [bqd](reference/formats/bqd.md): wire format, alignment, text-editable subset, options, `view`
+- [bqz](reference/formats/bqz.md): LZ4 frame of bqd, `max_size`, threads, block size
+- [JSON](reference/formats/json.md), [YAML](reference/formats/yaml.md), [TOML](reference/formats/toml.md), [XML](reference/formats/xml.md): text Formats, Profiles, options, errors
+- [CBOR and MessagePack](reference/formats/cbor_msgpack.md), [UBJSON](reference/formats/ubjson.md), [BSON](reference/formats/bson.md): binary Formats
+- [CSV](reference/formats/csv.md), [Unreal INI](reference/formats/ue_ini.md): fixed-shape Formats, Interop only
+
+## Reference: tools and build
+
+- [`bqt`](reference/bqt.md): pipeline, option binding, Payload References (`--ref`, `--deref`), payload mode, exit codes
+- [Build reference](reference/build.md): SCons variables and targets, output folders, dependencies
+
+## How-to guides
+
+- [Address Entries with Paths and Locators](how-to/document/address-entries.md)
+- [Store binary arrays in a Document](how-to/document/store-binary-arrays.md)
+- [Read a list of values as a typed range](how-to/document/typed-ranges.md)
+- [Merge Documents: defaults, overrides and patches](how-to/document/merge-documents.md)
+- [Walk every Entry of a Document](how-to/document/walk-a-document.md)
+- [Build Documents in a memory arena](how-to/document/use-an-arena.md)
+- [Store your own value type in a Payload](how-to/conversion/custom-payload-codec.md)
+- [Store a struct as a Sub-document](how-to/conversion/struct-codec.md)
+- [Convert between `bq::doc`, `bq::pmr::doc` and `bq::doc_view`](how-to/conversion/convert-tree-types.md)
+- [Read and write a Format](how-to/formats/read-write-a-format.md)
+- [Choose a Format at run time](how-to/formats/choose-format-at-runtime.md)
+- [Keep the types of a JSON, YAML or CBOR file](how-to/formats/round-trip-interop.md)
+- [Work with XML, CSV and Unreal INI files](how-to/formats/xml-csv-ini.md)
+- [Load large files fast](how-to/formats/large-files.md)
+- [Use threads for bqz](how-to/formats/parallel-compression.md)
+- [Convert and merge files with bqt](how-to/bqt/convert-files.md)
+- [Select, edit and extract with bqt](how-to/bqt/select-and-edit.md)
+- [Inspect and edit large files with Payload References](how-to/bqt/dereference-payloads.md)
+
+## Examples
+
+- [Example programs](../src/examples/README.md): `config.cpp` (JSON and YAML configuration), `mesh_write.cpp` and `mesh_read.cpp` (a mesh in bqd and bqz, zero-copy read)
+
+## Optional
+
+- [Tutorials](tutorials/README.md): four lessons for people new to Barraquito
+- [Explanation](explanation/README.md): design rationale: Document model, alignment, Codecs, Profiles, bqd and bqz, memory, the bqt pipeline

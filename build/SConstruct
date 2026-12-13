@@ -77,6 +77,9 @@ USES = {
     'yaml_read.cpp': ('json',),
     'yaml_write.cpp': ('json',),
     'bqt.cpp': ('json',),
+    'config.cpp': ('json', 'yaml'),
+    'mesh_write.cpp': ('bqd', 'bqz'),
+    'mesh_read.cpp': ('bqd', 'bqz', 'json'),
 }
 
 vars.Add(ListVariable('formats', 'Formats to build', 'all', FORMAT_NAMES))
@@ -503,6 +506,16 @@ bqt_program = link_library(tool_env.Program(
     project.Dir(f'bin/{build_name}/tool').File('bqt' + env['PROGSUFFIX']),
     tool_module + [objects.Dir('tool').File('bqt_main.cpp')]), tool_env)
 env.Alias('bqt', bqt_program)
+
+example_env = format_env.Clone()
+example_env.Append(**library_libs)
+example_dir = project.Dir(f'bin/{build_name}/examples')
+example_programs = []
+for example_source in built_sources(objects.glob('examples/*.cpp')):
+    example_name = os.path.splitext(example_source.name)[0]
+    example_programs.append(link_library(example_env.Program(
+        example_dir.File(example_name + env['PROGSUFFIX']), example_source), example_env))
+env.Alias('examples', example_programs)
 
 
 test_sources = without_missing_corpora(built_sources(objects.glob('test/*.cpp')))

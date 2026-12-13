@@ -11,7 +11,7 @@
 
 namespace bq::format::detail::native {
 
-// The Children rules of `doc/formats.md`, "Native Markers and Forms".
+// The Children rules of `doc/reference/formats/profiles.md`, "Native Markers and Forms".
 enum class form { payload, sequence, mapping, items, pairs };
 
 // `key` views a Key of the Tree.

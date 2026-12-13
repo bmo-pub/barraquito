@@ -192,7 +192,7 @@ corpus_file load(std::filesystem::path const& path) {
     return file;
 }
 
-// The parser and the Tree recurse once per level (doc/tree.md).
+// The parser and the Tree recurse once per level (doc/reference/api/tree.md).
 constexpr bq::format::cbor::read_options corpus_options{.max_depth = 1000};
 
 std::expected<bq::doc, bq::format::cbor::read_error> interop_read(std::string_view data) {

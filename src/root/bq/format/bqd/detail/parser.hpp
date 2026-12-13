@@ -32,7 +32,7 @@ enum class lead : std::uint8_t {
     close,
 };
 
-// The part each byte starts, and the width of the number after it (`doc/bqd.md`, "Lead bytes").
+// The part each byte starts, and the width of the number after it (`doc/reference/formats/bqd.md`, "Lead bytes").
 struct lead_table {
     std::array<lead, 256> kind{};
     std::array<std::uint8_t, 256> width{};
@@ -76,7 +76,7 @@ constexpr bool is_class(std::uint8_t byte) noexcept {
     return leads.kind[byte] == lead::run_key;
 }
 
-// The order of the parts in an Entry (`doc/bqd.md`, "Implicit empty Key").
+// The order of the parts in an Entry (`doc/reference/formats/bqd.md`, "Implicit empty Key").
 enum class step : std::uint8_t { key, payload, size, container };
 
 constexpr step step_of(lead part) noexcept {

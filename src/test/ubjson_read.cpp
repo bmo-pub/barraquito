@@ -93,7 +93,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(repeated_keys_read_as_entries_in_input_order, Tree
                                                                   })));
 }
 
-// Keys `$`, `$key`, `$items`, `$pairs` fit as in `doc/formats.md`.
+// Keys `$`, `$key`, `$items`, `$pairs` fit as in `doc/reference/formats/profiles.md`.
 BOOST_AUTO_TEST_CASE_TEMPLATE(markers_that_fit_their_form_become_payloads_and_sequences, Tree,
                               documents) {
     BOOST_TEST(reads_as(ub("{i<01>$Si<01>pi<01>kSi<01>v}"),
