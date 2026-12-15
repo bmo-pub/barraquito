@@ -132,20 +132,21 @@ private:
     // Each call decodes its own side again, from the struct's defaults.
     template <class Options>
     std::expected<Options, mux::error> decode_options(bq::doc const& settings) const {
-        constexpr auto fields = field_table(type_tag<Options>());
+        constexpr auto options_fieldset = fieldset_of(type_tag<Options>());
         Options options{};
         for (auto const& [key, value] : settings.children()) {
-            if (!fields.decode(key, value, options)) {
+            if (!options_fieldset.decode(key, value, options)) {
                 return std::unexpected(setting_error(errc::invalid_setting, key, value));
             }
         }
         return options;
     }
 
-    template <class Options, class Fields>
-    static bool decodes(Fields const& fields, std::string_view key, bq::doc const& value) {
+    template <class Options, class Fieldset>
+    static bool decodes(Fieldset const& options_fieldset, std::string_view key,
+                        bq::doc const& value) {
         Options options{};
-        return fields.decode(key, value, options).has_value();
+        return options_fieldset.decode(key, value, options).has_value();
     }
 
     mux::error payload_error(bq::doc const& settings) const {
@@ -233,17 +234,18 @@ adapter<StaticFormat>::check_settings(bq::doc const& settings) const {
     if (!settings.payload().empty()) {
         return std::unexpected(payload_error(settings));
     }
-    constexpr auto read_fields = field_table(type_tag<typename format_type::read_options>());
-    constexpr auto write_fields = field_table(type_tag<typename format_type::write_options>());
+    constexpr auto read_fieldset = fieldset_of(type_tag<typename format_type::read_options>());
+    constexpr auto write_fieldset = fieldset_of(type_tag<typename format_type::write_options>());
     for (auto const& [key, value] : settings.children()) {
-        bool const in_read = read_fields.contains(key);
-        bool const in_write = write_fields.contains(key);
+        bool const in_read = read_fieldset.contains(key);
+        bool const in_write = write_fieldset.contains(key);
         if (!in_read && !in_write) {
             return std::unexpected(setting_error(errc::unknown_setting, key, value));
         }
         if (&settings.children().equal_range(key).begin()->second != &value ||
-            (in_read && !decodes<typename format_type::read_options>(read_fields, key, value)) ||
-            (in_write && !decodes<typename format_type::write_options>(write_fields, key, value))) {
+            (in_read && !decodes<typename format_type::read_options>(read_fieldset, key, value)) ||
+            (in_write &&
+             !decodes<typename format_type::write_options>(write_fieldset, key, value))) {
             return std::unexpected(setting_error(errc::invalid_setting, key, value));
         }
     }

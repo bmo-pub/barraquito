@@ -1,6 +1,6 @@
 #pragma once
 
-#include <bq/detail/parse_whole.hpp>
+#include <bq/detail/parse_number.hpp>
 
 #include <algorithm>
 #include <cstddef>
@@ -10,6 +10,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -50,9 +51,9 @@ inline std::string_view text_of(std::ranges::contiguous_range auto const& data) 
 namespace detail {
 
 template <class Number>
-std::optional<Number> parse_whole(std::string_view text) {
+std::optional<Number> parsed_number(std::string_view text) {
     Number value{};
-    if (!bq::detail::parse_whole(text, value)) {
+    if (bq::detail::parse_number(text, value) != std::errc{}) {
         return std::nullopt;
     }
     return value;
@@ -65,13 +66,13 @@ inline bool same_number_or_text(std::string_view left, std::string_view right) {
     if (left == right) {
         return true;
     }
-    auto const left_integer = detail::parse_whole<std::int64_t>(left);
-    auto const right_integer = detail::parse_whole<std::int64_t>(right);
+    auto const left_integer = detail::parsed_number<std::int64_t>(left);
+    auto const right_integer = detail::parsed_number<std::int64_t>(right);
     if (left_integer && right_integer) {
         return *left_integer == *right_integer;
     }
-    auto const left_double = detail::parse_whole<double>(left);
-    auto const right_double = detail::parse_whole<double>(right);
+    auto const left_double = detail::parsed_number<double>(left);
+    auto const right_double = detail::parsed_number<double>(right);
     return left_double && right_double && *left_double == *right_double;
 }
 

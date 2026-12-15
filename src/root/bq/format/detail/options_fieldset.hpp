@@ -43,7 +43,7 @@ auto decode_tree(Tree&& source, type_tag<Enum>) -> std::expected<Enum, conversio
 }
 
 template <class Options>
-constexpr auto limit_fields() {
+constexpr auto limits_fieldset() {
     return fieldset{std::pair{"max_depth", &Options::max_depth},
                     std::pair{"max_entries", &Options::max_entries}};
 }

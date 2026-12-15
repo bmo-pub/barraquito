@@ -1,5 +1,5 @@
 #include <bq/format/cbor.hpp>
-#include <bq/format/cbor/detail/fields.hpp>
+#include <bq/format/cbor/detail/options_fieldset.hpp>
 #include <bq/format/cbor/mux.hpp>
 #include <bq/format/mux/adapter.hpp>
 

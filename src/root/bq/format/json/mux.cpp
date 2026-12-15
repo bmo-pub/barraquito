@@ -1,5 +1,5 @@
 #include <bq/format/json.hpp>
-#include <bq/format/json/detail/fields.hpp>
+#include <bq/format/json/detail/options_fieldset.hpp>
 #include <bq/format/json/mux.hpp>
 #include <bq/format/mux/adapter.hpp>
 

@@ -227,14 +227,17 @@ but does not restore the original owner.
 Plain reads/writes of the following types parse/format narrow decimal text:
 `signed char`, `unsigned char`, `short`, `unsigned short`, `int`, `unsigned int`, `long`,
 `unsigned long`, `long long`, `unsigned long long`, `float`, `double`, `long double` and
-`bool`. Floating-point support requires the standard library's corresponding `charconv`
-overloads. Typedefs follow their underlying types; enums, `std::byte` and extended numeric
+`bool`. Typedefs follow their underlying types; enums, `std::byte` and extended numeric
 types are not admitted through implicit conversions.
 
 - Integers use base 10. Signed types permit a leading minus; a leading plus is rejected.
   Unsigned types reject a minus. There is no hexadecimal prefix interpretation.
 - Floating point uses `from_chars` syntax and general-format `to_chars`, including
   exponent forms and supported infinity/NaN spellings. A leading plus is rejected.
+  On libc++, when `long double` is wider than `double`, its text is not the shortest form. It
+  has `LDBL_DECIMAL_DIG` significant digits, enough to read back exactly (for example
+  `0.100000000000000000001` for `0.1L` on x86-64). The accepted syntax and the error reasons
+  are the same on every standard library.
 - Booleans accept and emit exactly lowercase `true` and `false`, not `0` and `1`.
 - Parsing consumes all input: empty content, whitespace and trailing characters fail.
   Range errors report `out_of_range`; there is no trimming or locale processing.

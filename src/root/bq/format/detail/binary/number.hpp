@@ -1,6 +1,6 @@
 #pragma once
 
-#include <bq/detail/parse_whole.hpp>
+#include <bq/detail/parse_number.hpp>
 #include <bq/format/detail/binary/item_head.hpp>
 
 #include <algorithm>
@@ -131,7 +131,7 @@ bool parse_finite(std::string_view text, T& value) {
     if (text.empty() || text.front() == '+') {
         return false;
     }
-    return bq::detail::parse_whole(text, value) && std::isfinite(value);
+    return bq::detail::parse_number(text, value) == std::errc{} && std::isfinite(value);
 }
 
 // Text to the bits of a float of `width` bytes (2, 4 or 8): shortest `std::to_chars` text, `inf`,

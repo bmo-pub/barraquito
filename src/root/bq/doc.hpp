@@ -4,7 +4,7 @@
 #include <bq/codec/scalar.hpp>
 #include <bq/codec/text.hpp>
 #include <bq/codec/tuple.hpp>
-#include <bq/detail/boost_version.hpp>
+#include <bq/detail/boost_abi_pin.hpp>
 #include <bq/flexarray.hpp>
 #include <bq/make_tree.hpp>
 #include <bq/ordered_multimap.hpp>
@@ -18,22 +18,6 @@
 #include <string>
 #include <string_view>
 #include <utility>
-
-// A program built against other Boost headers than the library fails to link with the name
-// bq_boost_<its BOOST_VERSION>.
-#if defined(_MSC_VER)
-#define BQ_BOOST_STRING(symbol) BQ_BOOST_STRING_EXPANDED(symbol)
-#define BQ_BOOST_STRING_EXPANDED(symbol) #symbol
-#if defined(_M_IX86)
-#pragma comment(linker, "/include:_" BQ_BOOST_STRING(BQ_BOOST_SYMBOL))
-#else
-#pragma comment(linker, "/include:" BQ_BOOST_STRING(BQ_BOOST_SYMBOL))
-#endif
-#else
-namespace bq::detail {
-[[gnu::used]] static void (*const boost_version_reference)() = &BQ_BOOST_SYMBOL;
-}
-#endif
 
 namespace bq {
 

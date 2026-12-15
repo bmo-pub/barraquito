@@ -97,7 +97,7 @@ struct limits {
     char separator = ',';
 };
 
-inline constexpr bq::fieldset limit_fields{
+inline constexpr bq::fieldset limits_fieldset{
     std::pair{"max_depth", &limits::max_depth},
     std::pair{"strict", &limits::strict},
     std::pair{"separator", &limits::separator},
@@ -105,11 +105,11 @@ inline constexpr bq::fieldset limit_fields{
 
 auto const settings = bq::make_doc({{"max_depth", "8"}, {"strict", "true"}});
 std::expected<limits, bq::conversion_failure> const parsed =
-    bq::decode_fieldset<limits>(settings, limit_fields);
+    bq::decode_fieldset<limits>(settings, limits_fieldset);
 ```
 
 - Fields that are missing keep their default values. Give other defaults as the third argument:
-  `bq::decode_fieldset<limits>(settings, limit_fields, limits{.max_depth = 9})`.
+  `bq::decode_fieldset<limits>(settings, limits_fieldset, limits{.max_depth = 9})`.
 - A Key that is not in the fieldset fails with `invalid_structure`. A value that does not decode
   fails with its own reason.
 

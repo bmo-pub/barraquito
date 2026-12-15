@@ -1,6 +1,6 @@
 #include <bq/format/mux/adapter.hpp>
 #include <bq/format/yaml.hpp>
-#include <bq/format/yaml/detail/fields.hpp>
+#include <bq/format/yaml/detail/options_fieldset.hpp>
 #include <bq/format/yaml/mux.hpp>
 
 namespace bq::format::yaml {

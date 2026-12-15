@@ -1,40 +1,40 @@
 #if BQ_FORMAT_BQD
-#include <bq/format/bqd/detail/fields.hpp>
+#include <bq/format/bqd/detail/options_fieldset.hpp>
 #endif
 #if BQ_FORMAT_BSON
-#include <bq/format/bson/detail/fields.hpp>
+#include <bq/format/bson/detail/options_fieldset.hpp>
 #endif
 #if BQ_FORMAT_CBOR
-#include <bq/format/cbor/detail/fields.hpp>
+#include <bq/format/cbor/detail/options_fieldset.hpp>
 #endif
 #if BQ_FORMAT_CSV
-#include <bq/format/csv/detail/fields.hpp>
+#include <bq/format/csv/detail/options_fieldset.hpp>
 #endif
 #if BQ_FORMAT_JSON
-#include <bq/format/json/detail/fields.hpp>
+#include <bq/format/json/detail/options_fieldset.hpp>
 #endif
 #if BQ_FORMAT_MSGPACK
-#include <bq/format/msgpack/detail/fields.hpp>
+#include <bq/format/msgpack/detail/options_fieldset.hpp>
 #endif
 #if BQ_FORMAT_TOML
-#include <bq/format/toml/detail/fields.hpp>
+#include <bq/format/toml/detail/options_fieldset.hpp>
 #endif
 #if BQ_FORMAT_UBJSON
-#include <bq/format/ubjson/detail/fields.hpp>
+#include <bq/format/ubjson/detail/options_fieldset.hpp>
 #endif
 #if BQ_FORMAT_UE_INI
-#include <bq/format/ue_ini/detail/fields.hpp>
+#include <bq/format/ue_ini/detail/options_fieldset.hpp>
 #endif
 #if BQ_FORMAT_XML
-#include <bq/format/xml/detail/fields.hpp>
+#include <bq/format/xml/detail/options_fieldset.hpp>
 #endif
 #if BQ_FORMAT_YAML
-#include <bq/format/yaml/detail/fields.hpp>
+#include <bq/format/yaml/detail/options_fieldset.hpp>
 #endif
 
 #include <bq/codec/fieldset.hpp>
 #include <bq/doc.hpp>
-#include <bq/format/detail/fields.hpp>
+#include <bq/format/detail/options_fieldset.hpp>
 #include <bq/format/line_ending.hpp>
 
 #include <boost/test/unit_test.hpp>
@@ -46,13 +46,13 @@ namespace {
 
 template <class Options>
 constexpr bool has_field(std::string_view key) {
-    constexpr auto table = field_table(bq::type_tag<Options>{});
+    constexpr auto table = fieldset_of(bq::type_tag<Options>{});
     return table.contains(key);
 }
 
 template <class Options>
 auto decode_options(bq::doc const& settings) {
-    return bq::decode_fieldset<Options>(settings, field_table(bq::type_tag<Options>{}));
+    return bq::decode_fieldset<Options>(settings, fieldset_of(bq::type_tag<Options>{}));
 }
 
 template <class Enum>
@@ -74,7 +74,7 @@ bq::doc const limit_settings = bq::make_doc({{"max_depth", "5"}, {"max_entries",
 
 } // namespace
 
-BOOST_AUTO_TEST_SUITE(format_fields)
+BOOST_AUTO_TEST_SUITE(format_options_fieldset)
 
 BOOST_AUTO_TEST_CASE(the_shared_line_ending_decodes_lf_and_crlf) {
     using bq::format::line_ending;
@@ -99,7 +99,7 @@ static_assert(csv::write_options{}.quote == '"');
 static_assert(!csv::write_options{}.bom);
 static_assert(!has_field<csv::read_options>("max_depth"));
 
-BOOST_AUTO_TEST_CASE(csv_read_fields_cover_every_member) {
+BOOST_AUTO_TEST_CASE(csv_read_fieldset_covers_every_member) {
     auto const options = decode_options<csv::read_options>(bq::make_doc(
         {{"header", "false"}, {"separator", ";"}, {"quote", "'"}, {"max_entries", "7"}}));
 
@@ -110,7 +110,7 @@ BOOST_AUTO_TEST_CASE(csv_read_fields_cover_every_member) {
     BOOST_TEST(options->max_entries == 7u);
 }
 
-BOOST_AUTO_TEST_CASE(csv_write_fields_cover_every_member) {
+BOOST_AUTO_TEST_CASE(csv_write_fieldset_covers_every_member) {
     auto const options = decode_options<csv::write_options>(bq::make_doc({{"header", "false"},
                                                                           {"separator", "\t"},
                                                                           {"quote", "'"},
@@ -143,7 +143,7 @@ BOOST_AUTO_TEST_CASE(csv_enums_reject_other_text) {
 #endif
 
 #if BQ_FORMAT_JSON
-BOOST_AUTO_TEST_CASE(json_fields_cover_every_member) {
+BOOST_AUTO_TEST_CASE(json_fieldset_covers_every_member) {
     namespace json = bq::format::json;
     BOOST_TEST(limits_decode<json::read_options>(limit_settings, 5, 7));
     auto const write = decode_options<json::write_options>(bq::make_doc({{"indent", "4"},
@@ -173,7 +173,7 @@ BOOST_AUTO_TEST_CASE(json_write_options_default_to_the_documented_values) {
 #endif
 
 #if BQ_FORMAT_YAML
-BOOST_AUTO_TEST_CASE(yaml_fields_cover_every_member) {
+BOOST_AUTO_TEST_CASE(yaml_fieldset_covers_every_member) {
     namespace yaml = bq::format::yaml;
     BOOST_TEST(limits_decode<yaml::read_options>(limit_settings, 5, 7));
     auto const read = decode_options<yaml::read_options>(bq::make_doc({{"dereference", "true"}}));
@@ -216,7 +216,7 @@ BOOST_AUTO_TEST_CASE(yaml_write_defaults_are_the_fixed_layout) {
 #endif
 
 #if BQ_FORMAT_TOML
-BOOST_AUTO_TEST_CASE(toml_fields_cover_every_member) {
+BOOST_AUTO_TEST_CASE(toml_fieldset_covers_every_member) {
     namespace toml = bq::format::toml;
     BOOST_TEST(limits_decode<toml::read_options>(limit_settings, 5, 7));
     auto const write =
@@ -251,7 +251,7 @@ BOOST_AUTO_TEST_CASE(toml_write_defaults_are_the_fixed_layout) {
 #endif
 
 #if BQ_FORMAT_UE_INI
-BOOST_AUTO_TEST_CASE(ue_ini_fields_cover_every_member) {
+BOOST_AUTO_TEST_CASE(ue_ini_fieldset_covers_every_member) {
     namespace ue_ini = bq::format::ue_ini;
     auto const read = decode_options<ue_ini::read_options>(bq::make_doc({{"max_entries", "7"}}));
     BOOST_TEST_REQUIRE(read.has_value());
@@ -272,7 +272,7 @@ BOOST_AUTO_TEST_CASE(ue_ini_write_options_default_to_lf) {
 #if BQ_FORMAT_XML
 namespace xml = bq::format::xml;
 
-BOOST_AUTO_TEST_CASE(xml_read_fields_cover_every_member) {
+BOOST_AUTO_TEST_CASE(xml_read_fieldset_covers_every_member) {
     auto const options = decode_options<xml::read_options>(bq::make_doc(
         {{"max_depth", "5"}, {"max_entries", "7"}, {"whitespace", "drop"}, {"comments", "drop"}}));
     BOOST_TEST_REQUIRE(options.has_value());
@@ -282,7 +282,7 @@ BOOST_AUTO_TEST_CASE(xml_read_fields_cover_every_member) {
     BOOST_TEST((options->comments == xml::comments::drop));
 }
 
-BOOST_AUTO_TEST_CASE(xml_write_fields_cover_every_member) {
+BOOST_AUTO_TEST_CASE(xml_write_fieldset_covers_every_member) {
     auto const options =
         decode_options<xml::write_options>(bq::make_doc({{"indent", "2"},
                                                          {"text_limit", "9"},
@@ -326,7 +326,7 @@ BOOST_AUTO_TEST_CASE(xml_enums_reject_other_text) {
 #endif
 
 #if BQ_FORMAT_CBOR
-BOOST_AUTO_TEST_CASE(cbor_fields_cover_every_member) {
+BOOST_AUTO_TEST_CASE(cbor_fieldset_covers_every_member) {
     namespace cbor = bq::format::cbor;
     BOOST_TEST(limits_decode<cbor::read_options>(limit_settings, 5, 7));
     auto const write = decode_options<cbor::write_options>(bq::make_doc({{"text_limit", "9"}}));
@@ -337,7 +337,7 @@ BOOST_AUTO_TEST_CASE(cbor_fields_cover_every_member) {
 #endif
 
 #if BQ_FORMAT_MSGPACK
-BOOST_AUTO_TEST_CASE(msgpack_fields_cover_every_member) {
+BOOST_AUTO_TEST_CASE(msgpack_fieldset_covers_every_member) {
     namespace msgpack = bq::format::msgpack;
     BOOST_TEST(limits_decode<msgpack::read_options>(limit_settings, 5, 7));
     auto const write = decode_options<msgpack::write_options>(bq::make_doc({{"text_limit", "9"}}));
@@ -348,7 +348,7 @@ BOOST_AUTO_TEST_CASE(msgpack_fields_cover_every_member) {
 #endif
 
 #if BQ_FORMAT_BSON
-BOOST_AUTO_TEST_CASE(bson_fields_cover_every_member) {
+BOOST_AUTO_TEST_CASE(bson_fieldset_covers_every_member) {
     namespace bson = bq::format::bson;
     BOOST_TEST(limits_decode<bson::read_options>(limit_settings, 5, 7));
     auto const write = decode_options<bson::write_options>(bq::make_doc({{"text_limit", "9"}}));
@@ -359,7 +359,7 @@ BOOST_AUTO_TEST_CASE(bson_fields_cover_every_member) {
 #endif
 
 #if BQ_FORMAT_BQD
-BOOST_AUTO_TEST_CASE(bqd_fields_cover_every_member) {
+BOOST_AUTO_TEST_CASE(bqd_fieldset_covers_every_member) {
     namespace bqd = bq::format::bqd;
     BOOST_TEST(limits_decode<bqd::read_options>(limit_settings, 5, 7));
     auto const write = decode_options<bqd::write_options>(
@@ -373,7 +373,7 @@ BOOST_AUTO_TEST_CASE(bqd_fields_cover_every_member) {
 #if BQ_FORMAT_UBJSON
 namespace ubjson = bq::format::ubjson;
 
-BOOST_AUTO_TEST_CASE(ubjson_fields_cover_every_member) {
+BOOST_AUTO_TEST_CASE(ubjson_fieldset_covers_every_member) {
     BOOST_TEST(limits_decode<ubjson::read_options>(limit_settings, 5, 7));
     auto const write =
         decode_options<ubjson::write_options>(

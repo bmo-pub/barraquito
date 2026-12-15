@@ -1,13 +1,18 @@
 #pragma once
 
 #include <bq/detail/flexarray_codec.hpp>
+#include <bq/detail/parse_number.hpp>
 
 #include <algorithm>
+#include <cfloat>
 #include <charconv>
 #include <cmath>
 #include <iterator>
 #include <limits>
+#include <locale>
 #include <optional>
+#include <sstream>
+#include <string>
 #include <string_view>
 #include <system_error>
 
@@ -17,11 +22,18 @@ template <class T, class... Types>
 concept one_of = (std::same_as<T, Types> || ...);
 
 template <class T>
-concept floating_text =
-    one_of<T, float, double, long double> && requires(char const* text, char* buffer, T& value) {
-        std::from_chars(text, text, value);
-        std::to_chars(buffer, buffer, value, std::chars_format::general);
-    };
+concept floating_text = one_of<T, float, double, long double> && requires(char* buffer, T value) {
+    std::to_chars(buffer, buffer, value, std::chars_format::general);
+};
+
+template <floating_text T>
+inline constexpr bool writes_shortest_text =
+#if defined(__cpp_lib_to_chars)
+    true;
+#else
+    !std::same_as<T, long double> ||
+    std::numeric_limits<long double>::digits == std::numeric_limits<double>::digits;
+#endif
 
 template <class T>
 concept numeric_text =
@@ -52,10 +64,9 @@ inline bool is_nan_char_sequence(std::string_view text) noexcept {
 template <class T>
 inline constexpr bool parses_nonfinite_text =
 #if defined(__GLIBCXX__)
-    std::same_as<T, long double>;
-#else
-    false;
+    std::same_as<T, long double> ||
 #endif
+    (floating_text<T> && !has_std_from_chars<T>);
 
 template <class T>
 std::optional<std::expected<T, conversion_failure>> parse_nonfinite(std::string_view text) {
@@ -91,15 +102,29 @@ std::expected<T, conversion_failure> parse(Payload const& payload) {
             }
         }
         T value{};
-        auto const [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
-        if (error == std::errc::invalid_argument || end != text.data() + text.size()) {
-            return invalid_text;
-        }
+        auto const error = parse_number(text, value);
         if (error == std::errc::result_out_of_range) {
             return out_of_range;
         }
+        if (error != std::errc{}) {
+            return invalid_text;
+        }
         return value;
     }
+}
+
+inline constexpr std::size_t all_digits_text_capacity =
+    LDBL_DECIMAL_DIG + std::string_view("-.e+99999").size();
+
+template <std::size_t Size>
+char* write_all_digits(char (&text)[Size], long double value) {
+    static_assert(Size >= all_digits_text_capacity);
+    std::ostringstream stream;
+    stream.imbue(std::locale::classic());
+    stream.precision(LDBL_DECIMAL_DIG);
+    stream << value;
+    auto const written = std::move(stream).str();
+    return std::ranges::copy(written, text).out;
 }
 
 template <numeric_text T, class Tag, class Allocator>
@@ -109,16 +134,17 @@ void format(bq::flexarray<std::byte, Tag, Allocator>& payload, T value) {
         payload.assign_range(std::as_bytes(std::span(text)));
     } else {
         char text[64];
-        auto const end =
-            [&] {
-                if constexpr (floating_text<T>) {
-                    return std::to_chars(std::begin(text), std::end(text), value,
-                                         std::chars_format::general);
-                } else {
-                    return std::to_chars(std::begin(text), std::end(text), value);
-                }
-            }()
-                .ptr;
+        auto const end = [&] {
+            if constexpr (!floating_text<T>) {
+                return std::to_chars(std::begin(text), std::end(text), value).ptr;
+            } else if constexpr (writes_shortest_text<T>) {
+                return std::to_chars(std::begin(text), std::end(text), value,
+                                     std::chars_format::general)
+                    .ptr;
+            } else {
+                return write_all_digits(text, value);
+            }
+        }();
         payload.assign_range(std::as_bytes(std::span(text, end)));
     }
 }

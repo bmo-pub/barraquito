@@ -1,5 +1,5 @@
 #include <bq/format/csv.hpp>
-#include <bq/format/csv/detail/fields.hpp>
+#include <bq/format/csv/detail/options_fieldset.hpp>
 #include <bq/format/csv/mux.hpp>
 #include <bq/format/mux/adapter.hpp>
 

@@ -1,12 +1,18 @@
+#include <bq/detail/parse_number.hpp>
 #include <bq/format/detail/binary/number.hpp>
 
+#include "support.hpp"
+
+#include <boost/mpl/list.hpp>
 #include <boost/test/unit_test.hpp>
 
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <system_error>
 
 namespace {
 
@@ -20,6 +26,21 @@ std::string_view integer_text(bool negative, std::uint64_t magnitude) {
 std::string_view float_text(std::uint64_t bits, std::uint8_t width) {
     static binary::float_text_buffer buffer;
     return binary::float_text(bits, width, buffer);
+}
+
+template <class T>
+std::errc parse_error(std::string_view text) {
+    T value{};
+    return bq::detail::parse_number(text, value);
+}
+
+template <class T>
+std::optional<T> parsed(std::string_view text) {
+    T value{};
+    if (bq::detail::parse_number(text, value) != std::errc{}) {
+        return std::nullopt;
+    }
+    return value;
 }
 
 std::string big_text(bool negative, std::string_view magnitude) {
@@ -202,6 +223,47 @@ BOOST_AUTO_TEST_CASE(float_text_reads_at_a_named_width) {
     BOOST_TEST(!binary::float_bits("+1", 8).has_value());
     BOOST_TEST(!binary::float_bits("infinity", 8).has_value());
     BOOST_TEST(!binary::float_bits("NaN", 8).has_value());
+}
+
+using binary_float_types = boost::mpl::list<float, double>;
+
+BOOST_AUTO_TEST_CASE_TEMPLATE(float_parse_reports_out_of_range_like_from_chars, T,
+                              binary_float_types) {
+    for (std::string_view const text : {"1e400", "-1e400", "1e-400"}) {
+        BOOST_TEST((parse_error<T>(text) == std::errc::result_out_of_range), text);
+    }
+}
+
+BOOST_AUTO_TEST_CASE(float_parse_reports_float_range_errors) {
+    BOOST_TEST((parse_error<float>("1e39") == std::errc::result_out_of_range));
+    BOOST_TEST((parse_error<float>("1e-50") == std::errc::result_out_of_range));
+}
+
+BOOST_AUTO_TEST_CASE_TEMPLATE(float_parse_rejects_text_that_is_not_strict_decimal, T,
+                              binary_float_types) {
+    for (std::string_view const text : bq::test::non_decimal_number_texts) {
+        BOOST_TEST((parse_error<T>(text) == std::errc::invalid_argument), text);
+    }
+    for (std::string_view const text : {"1.5e3x", ""}) {
+        BOOST_TEST((parse_error<T>(text) == std::errc::invalid_argument), text);
+    }
+}
+
+BOOST_AUTO_TEST_CASE_TEMPLATE(float_parse_accepts_partial_mantissas_and_negative_zero, T,
+                              binary_float_types) {
+    BOOST_TEST((parsed<T>(".5") == std::optional<T>(T(0.5))));
+    BOOST_TEST((parsed<T>("5.") == std::optional<T>(T(5))));
+    auto const zero = parsed<T>("-0");
+    BOOST_TEST_REQUIRE(zero.has_value());
+    BOOST_TEST(*zero == T(0));
+    BOOST_TEST(std::signbit(*zero));
+}
+
+BOOST_AUTO_TEST_CASE(float_parse_accepts_subnormals) {
+    BOOST_TEST((parsed<double>("4.9e-324") ==
+                std::optional<double>(std::numeric_limits<double>::denorm_min())));
+    BOOST_TEST(
+        (parsed<float>("1e-45") == std::optional<float>(std::numeric_limits<float>::denorm_min())));
 }
 
 BOOST_AUTO_TEST_SUITE_END()

@@ -1,5 +1,5 @@
 #include <bq/format/bqz.hpp>
-#include <bq/format/bqz/detail/fields.hpp>
+#include <bq/format/bqz/detail/options_fieldset.hpp>
 #include <bq/format/bqz/mux.hpp>
 #include <bq/format/mux/adapter.hpp>
 

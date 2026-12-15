@@ -1,6 +1,6 @@
 #include <bq/format/mux/adapter.hpp>
 #include <bq/format/ubjson.hpp>
-#include <bq/format/ubjson/detail/fields.hpp>
+#include <bq/format/ubjson/detail/options_fieldset.hpp>
 #include <bq/format/ubjson/mux.hpp>
 
 namespace bq::format::ubjson {

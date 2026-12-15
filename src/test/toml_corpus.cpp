@@ -1,4 +1,4 @@
-#include <bq/detail/parse_whole.hpp>
+#include <bq/detail/parse_number.hpp>
 #include <bq/doc.hpp>
 #include <bq/format/annotation.hpp>
 #include <bq/format/json.hpp>
@@ -23,6 +23,7 @@
 #include <ranges>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <vector>
 
 namespace {
@@ -220,7 +221,7 @@ std::optional<double> float_value(std::string_view token) {
         value = HUGE_VAL;
     } else if (text == "nan") {
         value = NAN;
-    } else if (!bq::detail::parse_whole(text, value)) {
+    } else if (bq::detail::parse_number(text, value) != std::errc{}) {
         return std::nullopt;
     }
     return negative ? -value : value;

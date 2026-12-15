@@ -1,6 +1,6 @@
 #include <bq/format/mux/adapter.hpp>
 #include <bq/format/ue_ini.hpp>
-#include <bq/format/ue_ini/detail/fields.hpp>
+#include <bq/format/ue_ini/detail/options_fieldset.hpp>
 #include <bq/format/ue_ini/mux.hpp>
 
 namespace bq::format::ue_ini {

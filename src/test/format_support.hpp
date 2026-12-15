@@ -130,12 +130,12 @@ struct write_options {
     int indent = 0;
 };
 
-constexpr auto field_table(bq::type_tag<read_options>) {
+constexpr auto fieldset_of(bq::type_tag<read_options>) {
     return bq::fieldset{std::pair{"limit", &read_options::limit},
                         std::pair{"other", &read_options::other}};
 }
 
-constexpr auto field_table(bq::type_tag<write_options>) {
+constexpr auto fieldset_of(bq::type_tag<write_options>) {
     return bq::fieldset{std::pair{"indent", &write_options::indent}};
 }
 

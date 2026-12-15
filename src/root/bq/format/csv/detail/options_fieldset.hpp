@@ -2,7 +2,7 @@
 
 #include <bq/codec/fieldset.hpp>
 #include <bq/format/csv/options.hpp>
-#include <bq/format/detail/fields.hpp>
+#include <bq/format/detail/options_fieldset.hpp>
 
 #include <array>
 #include <utility>
@@ -16,14 +16,14 @@ enumerators(type_tag<csv::quoting>) {
 
 using format::detail::decode_tree;
 
-constexpr auto field_table(type_tag<read_options>) {
+constexpr auto fieldset_of(type_tag<read_options>) {
     return fieldset{std::pair{"header", &read_options::header},
                     std::pair{"separator", &read_options::separator},
                     std::pair{"quote", &read_options::quote},
                     std::pair{"max_entries", &read_options::max_entries}};
 }
 
-constexpr auto field_table(type_tag<write_options>) {
+constexpr auto fieldset_of(type_tag<write_options>) {
     return fieldset{std::pair{"header", &write_options::header},
                     std::pair{"separator", &write_options::separator},
                     std::pair{"quote", &write_options::quote},

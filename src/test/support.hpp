@@ -29,6 +29,8 @@
 
 namespace bq::test {
 
+inline constexpr char const* non_decimal_number_texts[] = {"+1", " 1", "0x10", "1e", "-", "."};
+
 // Counts calls to the global `operator new` and `operator delete` that `allocator.cpp` replaces.
 struct operator_new_calls {
     std::size_t plain_new = 0;

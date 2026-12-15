@@ -7,14 +7,14 @@
 
 namespace bq::format::bqz {
 
-constexpr auto field_table(type_tag<read_options>) {
+constexpr auto fieldset_of(type_tag<read_options>) {
     return fieldset{std::pair{"max_depth", &read_options::max_depth},
                     std::pair{"max_entries", &read_options::max_entries},
                     std::pair{"max_size", &read_options::max_size},
                     std::pair{"threads", &read_options::threads}};
 }
 
-constexpr auto field_table(type_tag<write_options>) {
+constexpr auto fieldset_of(type_tag<write_options>) {
     return fieldset{std::pair{"max_alignment", &write_options::max_alignment},
                     std::pair{"max_run", &write_options::max_run},
                     std::pair{"acceleration", &write_options::acceleration},

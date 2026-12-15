@@ -1,7 +1,7 @@
 #pragma once
 
 #include <bq/codec/fieldset.hpp>
-#include <bq/format/detail/fields.hpp>
+#include <bq/format/detail/options_fieldset.hpp>
 #include <bq/format/xml/options.hpp>
 
 #include <array>
@@ -21,14 +21,14 @@ enumerators(type_tag<xml::comments>) {
 
 using format::detail::decode_tree;
 
-constexpr auto field_table(type_tag<read_options>) {
+constexpr auto fieldset_of(type_tag<read_options>) {
     return fieldset{std::pair{"max_depth", &read_options::max_depth},
                     std::pair{"max_entries", &read_options::max_entries},
                     std::pair{"whitespace", &read_options::whitespace},
                     std::pair{"comments", &read_options::comments}};
 }
 
-constexpr auto field_table(type_tag<write_options>) {
+constexpr auto fieldset_of(type_tag<write_options>) {
     return fieldset{std::pair{"indent", &write_options::indent},
                     std::pair{"text_limit", &write_options::text_limit},
                     std::pair{"base64_line_width", &write_options::base64_line_width},

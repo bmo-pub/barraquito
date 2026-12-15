@@ -129,18 +129,24 @@ concept implicitly_viewable = borrowable_source<Source> &&
                               std::is_convertible_v<source_element_t<Source> (*)[], T (*)[]>;
 
 template <class T>
-T* start_lifetimes(void* storage, std::size_t count) noexcept {
-#if defined(__cpp_lib_start_lifetime_as)
-    return std::start_lifetime_as_array<T>(storage, count);
-#else
-    return std::launder(static_cast<T*>(std::memmove(storage, storage, count * sizeof(T))));
-#endif
-}
-
-template <class T>
 concept byte_like =
     std::same_as<std::remove_cv_t<T>, std::byte> ||
     std::same_as<std::remove_cv_t<T>, unsigned char> || std::same_as<std::remove_cv_t<T>, char>;
+
+// A byte-like glvalue may access any storage, so it needs no new lifetimes. MSVC does not elide
+// the `memmove` fallback: it would read and write every Payload once more before it is filled.
+template <class T>
+T* start_lifetimes(void* storage, std::size_t count) noexcept {
+    if constexpr (byte_like<T>) {
+        return static_cast<T*>(storage);
+    } else {
+#if defined(__cpp_lib_start_lifetime_as)
+        return std::start_lifetime_as_array<T>(storage, count);
+#else
+        return std::launder(static_cast<T*>(std::memmove(storage, storage, count * sizeof(T))));
+#endif
+    }
+}
 
 template <class T, class S>
 T* typed_pointer(S* address) noexcept {

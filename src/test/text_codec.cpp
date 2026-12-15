@@ -9,6 +9,8 @@
 #include <boost/mpl/list.hpp>
 #include <boost/test/unit_test.hpp>
 
+#include <algorithm>
+#include <cfloat>
 #include <cmath>
 #include <concepts>
 #include <cstddef>
@@ -18,6 +20,7 @@
 #include <new>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <type_traits>
 #include <utility>
@@ -190,8 +193,16 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(booleans_use_exactly_lowercase_true_and_false, Tag
 
 using floating_types = boost::mpl::list<float, double, long double>;
 
-// libc++ before 20 lacks floating-point std::from_chars, so floating text is constrained out.
-#if defined(__cpp_lib_to_chars)
+std::size_t significant_digits(std::string_view text) {
+    auto const mantissa = text.substr(0, text.find_first_of("eE"));
+    auto const first = mantissa.find_first_of("123456789");
+    if (first == std::string_view::npos) {
+        return 0;
+    }
+    return std::ranges::count_if(mantissa.substr(first),
+                                 [](char c) { return c >= '0' && c <= '9'; });
+}
+
 BOOST_AUTO_TEST_CASE(floating_point_writes_use_shortest_general_format) {
     byte_tree<void> t;
     t.put(0.1);
@@ -200,10 +211,23 @@ BOOST_AUTO_TEST_CASE(floating_point_writes_use_shortest_general_format) {
     BOOST_TEST(stored(t) == "-2.5");
     t.put(1e300);
     BOOST_TEST(stored(t) == "1e+300");
-    t.put(1.25e-7L);
-    BOOST_TEST(stored(t) == "1.25e-07");
     t.put(100.0);
     BOOST_TEST(stored(t) == "100");
+}
+
+BOOST_AUTO_TEST_CASE(long_double_writes_are_shortest_or_read_back_exactly) {
+    byte_tree<void> t;
+    t.put(1.25e-7L);
+    if constexpr (bq::detail::scalar_codec::writes_shortest_text<long double>) {
+        BOOST_TEST(stored(t) == "1.25e-07");
+    } else {
+        BOOST_TEST(significant_digits(stored(t)) == std::size_t(LDBL_DECIMAL_DIG));
+        BOOST_TEST(t.as<long double>() == 1.25e-7L);
+        if constexpr (std::numeric_limits<long double>::digits == 64) {
+            t.put(0.1L);
+            BOOST_TEST(stored(t) == "0.100000000000000000001");
+        }
+    }
 }
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(floating_point_values_round_trip_exactly, T, floating_types) {
@@ -252,13 +276,54 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(floating_point_reads_are_strict_decimal_text, T, f
     BOOST_CHECK_EXCEPTION(std::ignore = holding<void>("1e99999").as<T>(), bq::conversion_error,
                           has_reason(bq::conversion_reason::out_of_range));
 }
-#else
-BOOST_AUTO_TEST_CASE_TEMPLATE(floating_point_text_is_constrained_out_without_charconv, T,
-                              floating_types) {
-    static_assert(!readable_as<byte_tree<void>&, T>);
-    static_assert(!writable<byte_tree<void>&, T>);
+
+template <class T>
+std::vector<char const*> out_of_range_texts() {
+    if constexpr (std::same_as<T, long double>) {
+        return {"1e5000", "-1e5000", "1e-5000"};
+    } else {
+        return {"1e400", "-1e400", "1e-400"};
+    }
 }
-#endif
+
+template <class T>
+std::string written_text(T value) {
+    byte_tree<void> t;
+    t.put(value);
+    return stored(t);
+}
+
+BOOST_AUTO_TEST_CASE_TEMPLATE(floating_point_reads_report_the_same_reason_on_every_library, T,
+                              floating_types) {
+    for (char const* text : out_of_range_texts<T>()) {
+        BOOST_TEST_CONTEXT(text) {
+            BOOST_CHECK_EXCEPTION(std::ignore = holding<void>(text).as<T>(), bq::conversion_error,
+                                  has_reason(bq::conversion_reason::out_of_range));
+        }
+    }
+    for (char const* text : bq::test::non_decimal_number_texts) {
+        BOOST_TEST_CONTEXT(text) {
+            BOOST_CHECK_EXCEPTION(std::ignore = holding<void>(text).as<T>(), bq::conversion_error,
+                                  has_reason(bq::conversion_reason::invalid_text));
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE_TEMPLATE(floating_point_reads_accept_the_same_text_on_every_library, T,
+                              floating_types) {
+    using limits = std::numeric_limits<T>;
+    BOOST_TEST(holding<void>("inf").as<T>() == limits::infinity());
+    BOOST_TEST(holding<void>("-inf").as<T>() == -limits::infinity());
+    BOOST_TEST(std::isnan(holding<void>("nan(abc)").as<T>()));
+    BOOST_TEST(holding<void>(".5").as<T>() == T(0.5));
+    BOOST_TEST(holding<void>("5.").as<T>() == T(5));
+    auto const subnormal =
+        holding<void>(written_text(limits::denorm_min()).c_str()).template as<T>();
+    BOOST_TEST(std::fpclassify(subnormal) == FP_SUBNORMAL);
+    BOOST_TEST(subnormal == limits::denorm_min());
+    BOOST_TEST(holding<void>(written_text(limits::max()).c_str()).template as<T>() ==
+               limits::max());
+}
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(strings_store_exactly_their_explicit_length, Tag, payload_tags) {
     using namespace std::string_literals;
