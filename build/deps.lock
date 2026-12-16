@@ -44,11 +44,6 @@
     "url": "https://github.com/json5/json5-tests/archive/ceb24d4080137d70833f86c25659c1331b80a387.tar.gz",
     "sha256": "30d041035ce29dc4f01d1836b7885c89689fc1bdee4c384bc2bc113c737c0a28"
   },
-  "json": {
-    "version": "e93b1060d4bc46b09910b70fcc60594734eed95e",
-    "url": "https://github.com/boostorg/json/archive/e93b1060d4bc46b09910b70fcc60594734eed95e.tar.gz",
-    "sha256": "814873d5679571e30bf441111d96ab269d5de7be8770397028eb780ca3bcb535"
-  },
   "json_test_data": {
     "version": "a015e5be2d5dfffcf98d00d9df39c9285efc7887",
     "url": "https://github.com/nlohmann/json_test_data/archive/a015e5be2d5dfffcf98d00d9df39c9285efc7887.tar.gz",
@@ -74,14 +69,24 @@
     "url": "https://www.w3.org/XML/Test/xmlts20130923.tar.gz",
     "sha256": "9b61db9f5dbffa545f4b8d78422167083a8568c59bd1129f94138f936cf6fc1f"
   },
-  "flatbuffers": {
-    "version": "25.12.19",
-    "url": "https://github.com/google/flatbuffers/archive/refs/tags/v25.12.19.tar.gz",
-    "sha256": "f81c3162b1046fe8b84b9a0dbdd383e24fdbcf88583b9cb6028f90d04d90696a"
+  "rapidjson": {
+    "version": "297637bc0a0f00dc504dbc1a47ebdaa577f8ae19",
+    "url": "https://github.com/Tencent/rapidjson/archive/297637bc0a0f00dc504dbc1a47ebdaa577f8ae19.tar.gz",
+    "sha256": "104f57d1512da80740a3eca7d7b2acee7f749d79dbf15328ad1869c5c962011b"
   },
-  "zpp_bits": {
-    "version": "4.7.7",
-    "url": "https://github.com/eyalz800/zpp_bits/archive/refs/tags/v4.7.7.tar.gz",
-    "sha256": "cb813308e51ad1922c6578759202927c3efa4588227fd9f182934bf1f38ecd4c"
+  "nlohmann_json": {
+    "version": "3.12.0",
+    "url": "https://github.com/nlohmann/json/archive/refs/tags/v3.12.0.tar.gz",
+    "sha256": "4b92eb0c06d10683f7447ce9406cb97cd4b453be18d7279320f7b2f025c10187"
+  },
+  "msgpack": {
+    "version": "9.0.0",
+    "url": "https://github.com/msgpack/msgpack-c/archive/refs/tags/cpp-9.0.0.tar.gz",
+    "sha256": "a72ff7471eb8adf8470a21aec33d70f184a20e215f167e2d4c38d56d9a377205"
+  },
+  "pugixml": {
+    "version": "1.16",
+    "url": "https://github.com/zeux/pugixml/archive/refs/tags/v1.16.tar.gz",
+    "sha256": "357bcab8877dc9943f355d3a72daba1b053238ba955f50fa81586afb65090219"
   }
 }

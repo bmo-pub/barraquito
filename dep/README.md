@@ -25,7 +25,7 @@ extracts; it never builds.
 
 - `build/deps.py` is the manifest: one entry for each dependency, with its name, group, probe file,
   environment variable, extract filter and source. Library dependencies name a GitHub repository,
-  a tag pattern and an asset pattern. Corpora and bench baselines name a fixed URL. SConstruct
+  a tag pattern and an asset pattern. Corpora and benchmark baselines name a fixed URL. SConstruct
   imports the same manifest for its lookup.
 - `build/deps.lock` (committed) pins each dependency: version (or commit), URL and sha256. This is
   the published default set.
@@ -34,10 +34,10 @@ extracts; it never builds.
 |---|---|
 | `python build/fetch.py` | Install the library dependencies exactly as the lock pins them. |
 | `--tests` | Also install the test corpora. |
-| `--bench` | Also install the bench baselines. |
+| `--benchmark` | Also install the benchmark baselines, and copy the Boost.JSON data from `dep/boost` into `dep/benchmark-data/boost-json/` (with `LICENSE_1_0.txt` and a `README.md`; existing files stay unchanged). |
 | `--all` | Install everything. |
 | `--check` | List newer library releases. Change nothing. |
-| `--update` | Move each library dependency in the lock to its newest release that matches its tag pattern: download, hash and rewrite the lock. Install nothing; run `python build/fetch.py` next. Corpora and bench baselines never move; edit their lock entries by hand. |
+| `--update` | Move each library dependency in the lock to its newest release that matches its tag pattern: download, hash and rewrite the lock. Install nothing; run `python build/fetch.py` next. Corpora and benchmark baselines never move; edit their lock entries by hand. |
 | `--force` | Also replace folders that have no stamp (your own copies). |
 
 How it works:
@@ -67,8 +67,10 @@ manifest entry.
 | `dep/expat` | `BQ_EXPAT_ROOT` | `lib/xmlparse.c` | library |
 | `dep/lz4` | `BQ_LZ4_ROOT` | `lib/lz4.c` | library |
 | `dep/rapidyaml` | `BQ_RYML_ROOT` | `ryml_all.hpp` | library |
-| `dep/flatbuffers` | `BQ_FLATBUFFERS_ROOT` | `include/flatbuffers/flexbuffers.h` | bench |
-| `dep/zpp_bits` | `BQ_ZPP_BITS_ROOT` | `zpp_bits.h` | bench |
+| `dep/rapidjson` | `BQ_RAPIDJSON_ROOT` | `include/rapidjson/document.h` | benchmark |
+| `dep/nlohmann_json` | `BQ_NLOHMANN_JSON_ROOT` | `single_include/nlohmann/json.hpp` | benchmark |
+| `dep/msgpack` | `BQ_MSGPACK_ROOT` | `include/msgpack.hpp` | benchmark |
+| `dep/pugixml` | `BQ_PUGIXML_ROOT` | `src/pugixml.hpp` | benchmark |
 | `dep/<corpus>` | see [Test corpora](#test-corpora) | | tests |
 
 ## Boost
@@ -76,13 +78,14 @@ manifest entry.
 Boost is required, version 1.83 or later (a `static_assert` in `bq/detail/boost_version.hpp`). The
 lock pins the release asset `boost-<version>-b2-nodocs.tar.xz` of
 [boostorg/boost](https://github.com/boostorg/boost). The filter keeps `boost/**`,
-`libs/program_options/src/**` and `LICENSE_1_0.txt` (BSL-1.0).
+`libs/program_options/src/**`, `libs/json/bench/data/**` (the 14 Boost.JSON data files) and
+`LICENSE_1_0.txt` (BSL-1.0).
 
 - The library and its tests use only header-only Boost libraries.
 - SCons compiles the sources in `libs/program_options/src` into the static library
   `bin/<config>/lib/boost_program_options`. It links only into the `bqt` tool
-  ([`bqt` reference](../doc/reference/bqt.md)) and the test program, never into the library. There is no `b2`
-  step.
+  ([`bqt` reference](../doc/reference/bqt.md)), the test program and the `benchmark` program, never
+  into the library. There is no `b2` step.
 - Boost is part of the public interface: `bq::doc` holds Boost.Intrusive and Boost.Container
   types. Programs must use the Boost headers that Barraquito was built with. A mismatch fails the
   link with an undefined `bq_boost_<BOOST_VERSION>` symbol.
@@ -91,7 +94,7 @@ lock pins the release asset `boost-<version>-b2-nodocs.tar.xz` of
 ## rapidyaml
 
 The YAML Format uses [rapidyaml](https://github.com/biojppm/rapidyaml) (MIT). Without it, the build
-skips the YAML library, tests and bench. The lock pins the single-header release asset
+skips the YAML library and its tests. The lock pins the single-header release asset
 (`rapidyaml.v<version>.singlehdr.hpp`); the script installs it as `dep/rapidyaml/ryml_all.hpp`.
 
 rapidyaml is private to `barraquito`:
@@ -134,7 +137,8 @@ Expat is private to `barraquito`:
 ## lz4
 
 [lz4](https://github.com/lz4/lz4) (`lib/`, BSD-2-Clause) is a library dependency of bqz. Without it,
-the build skips the bqz library, the `bqz_*` tests and the bqz bench rows; plain bqd does not
+the build skips the bqz library, the `bqz_*` tests and the bqz, `json+lz4` and `msgpack+lz4`
+benchmark rows; plain bqd does not
 change. `formats=bqz` without lz4 is an error. The lock pins the release tarball
 `lz4-<version>.tar.gz`; the filter keeps `lib/**` and `LICENSE`.
 
@@ -144,43 +148,39 @@ symbol has internal linkage, so a program can link its own lz4 too (`src/test/bq
 checks this). `bq/format/bqz/detail/lz4.hpp` holds storage for the lz4 state; `lz4.cpp` checks its
 size and alignment. Update the storage when an lz4 upgrade breaks that check.
 
-### lz4 CLI for the bench
+## Benchmark baselines
 
-`src/bench/compress_bench.py` uses an `lz4` command-line program as its baseline.
-The script does not fetch or build it. Use any lz4 CLI: an upstream release binary or an OS
-package. Give it with `--lz4=PATH` or set `BQ_LZ4_CLI`. Without a CLI, the script prints a note,
-skips the lz4 columns and CLI checks, and still runs the bqd and bqz rows. The CLI is
-GPL-2.0-or-later; it is a separate program and nothing links it.
+The `benchmark` program compares with third-party libraries. Only the `benchmark` program sees
+them, as system includes, with a `BQ_BENCHMARK_<NAME>=1` define. Without one, the program builds
+without its rows, and a note line in the result file names it. Get them all with `--benchmark`.
+All are header-only (pugixml in its header-only mode).
 
-## Benchmark baselines: FlexBuffers and zpp_bits
+| Folder | Library | Define | Filter | License |
+|---|---|---|---|---|
+| `dep/rapidjson` | [RapidJSON](https://github.com/Tencent/rapidjson), pinned to a `master` commit (the last release, 1.1.0, is from 2016) | `BQ_BENCHMARK_RAPIDJSON` | `include/**`, `license.txt` | MIT |
+| `dep/nlohmann_json` | [nlohmann/json](https://github.com/nlohmann/json), the single header | `BQ_BENCHMARK_NLOHMANN_JSON` | `single_include/**`, `LICENSE.MIT` | MIT |
+| `dep/msgpack` | [msgpack-cxx](https://github.com/msgpack/msgpack-c) (the `cpp-*` release), built with `MSGPACK_NO_BOOST` | `BQ_BENCHMARK_MSGPACK` | `include/**`, `LICENSE_1_0.txt` | BSL-1.0 |
+| `dep/pugixml` | [pugixml](https://github.com/zeux/pugixml), with `PUGIXML_HEADER_ONLY` | `BQ_BENCHMARK_PUGIXML` | `src/**`, `LICENSE.md` | MIT |
 
-`bqd_bench` compares with two header-only libraries. Only the bench programs see
-them, as system includes, with `BQ_BENCH_FLEXBUFFERS=1` or `BQ_BENCH_ZPP_BITS=1`. Without one,
-`bqd_bench` builds without its rows. Get them with `--bench`.
-
-| Folder | Library | Filter | License |
-|---|---|---|---|
-| `dep/flatbuffers` | [FlatBuffers](https://github.com/google/flatbuffers) (only `include/flatbuffers/flexbuffers.h` and the headers it includes) | `include/**`, `LICENSE` | Apache-2.0 |
-| `dep/zpp_bits` | [zpp_bits](https://github.com/eyalz800/zpp_bits) (`zpp_bits.h`) | `zpp_bits.h`, `LICENSE` | MIT |
-
-zpp_bits has no MSVC in its upstream CI. If it does not build with `msvc-release`, replace it with
-[bitsery](https://github.com/fraillt/bitsery) 5.2.5 (MIT, MSVC in CI).
+Boost.JSON (part of Boost) is the other baseline. The program finds its data in
+`dep/benchmark-data/` (see [Benchmarks](../doc/how-to/benchmark/run-the-benchmark.md)).
+`--benchmark` copies the Boost.JSON data files into `dep/benchmark-data/boost-json/`; the other
+files of that folder are not fetched.
 
 ## Test corpora
 
 Optional. Get them with `--tests`. Each Format's standing unit tests are self-contained. When a
-corpus is present, the build also builds its corpus test, and the bench apps use its files when
-given no paths. Without it, the build prints a note and skips that corpus test. A full pass (with
-the Format spec's skip list) is required before a Format is delivered. The lock pins each corpus
-to a commit archive or a release tarball with its sha256. Archives keep the line endings of the
-upstream files, so `core.autocrlf` does not apply.
+corpus is present, the build also builds its corpus test. Without it, the build prints a note
+and skips that corpus test. A full pass (with the Format spec's skip list) is required before a
+Format is delivered. The lock pins each corpus to a commit archive or a release tarball with its
+sha256. Archives keep the line endings of the upstream files, so `core.autocrlf` does not apply.
 
 SCons (the `DEPENDENCY_USES` table in `build/SConstruct`) passes the absolute path of each corpus
-folder it finds to the tests and bench apps as a string define:
+folder it finds to the tests as a string define:
 
 | Folder | Variable | Define | Effect |
 |---|---|---|---|
-| `dep/json/bench/data` | `BQ_JSON_ROOT` | `BQ_CORPUS_JSON_BENCH_DATA` | JSON bench-file round-trip test (`src/test/json_interop.cpp`); `json_bench` default input |
+| `dep/boost/libs/json/bench/data` | `BQ_BOOST_ROOT` | `BQ_CORPUS_JSON_BENCH_DATA` | round-trip test of the Boost.JSON benchmark files (`src/test/json_interop.cpp`) |
 | `dep/JSONTestSuite/test_parsing` | `BQ_JSON_TEST_SUITE_ROOT` | `BQ_CORPUS_JSON_TEST_SUITE` | JSONTestSuite corpus test (`src/test/json_corpus.cpp`) |
 | `dep/json5-tests` | `BQ_JSON5_TESTS_ROOT` | `BQ_CORPUS_JSON5_TESTS` | json5-tests corpus test (`src/test/json_corpus.cpp`) |
 | `dep/yaml-test-suite` | `BQ_YAML_TEST_SUITE_ROOT` | `BQ_CORPUS_YAML_TEST_SUITE` | yaml-test-suite corpus test (`src/test/yaml_corpus.cpp`; needs rapidyaml) |
@@ -200,7 +200,6 @@ folder it finds to the tests and bench apps as a string define:
 | `dep/msgpack-test-suite` | <https://github.com/kawanet/msgpack-test-suite> | MIT | `e04f6ed` | MessagePack tests (`dist/msgpack-test-suite.json`) |
 | `dep/JSONTestSuite` | <https://github.com/nst/JSONTestSuite> | MIT | `1ef36fa` | JSON tests (`test_parsing/{y,n,i}_*.json`) |
 | `dep/json5-tests` | <https://github.com/json5/json5-tests> | MIT | `ceb24d4` | JSON5 tests |
-| `dep/json` | <https://github.com/boostorg/json> (`bench/data` only) | BSL-1.0 | `e93b106` (boost-1.93.0.beta1) | JSON round trip and bench (`bench/data/*.json`) |
 | `dep/yaml-test-suite` | <https://github.com/yaml/yaml-test-suite> | MIT | `6ad3d2c` (`data` branch, = tag `data-2022-01-17`) | YAML corpus test (`<ID>/in.yaml`, `in.json`, `error`) |
 | `dep/json_test_data` | <https://github.com/nlohmann/json_test_data> | none (no LICENSE file; the README names licenses of some subfolders only); fetch-only, never commit or copy into inline tests | `a015e5b` (tag `v3.2.0`; 42 `*.json.ubjson` files, 6 `*.json.bson` files) | UBJSON and BSON corpus tests (`**/*.json.ubjson`, `**/*.json.bson` and the `.json` twin) |
 | `dep/bson-corpus` | <https://github.com/mongodb/specifications>, `source/bson-corpus` only | CC BY-NC-SA 3.0 (`LICENSE.md`); fetch-only, never commit or copy into inline tests | `4597fe9` (2026-11-27; 31 `tests/*.json` files: 731 valid cases, 4 with `degenerate_bson`, 75 `decodeErrors`) | BSON corpus test (`source/bson-corpus/tests/*.json`) |

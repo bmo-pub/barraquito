@@ -83,4 +83,5 @@ pool. The calling thread always works too, so a call on a busy or nested pool ca
 
 - [bqd reference](../reference/formats/bqd.md), [bqz reference](../reference/formats/bqz.md)
 - [Binary data from end to end](binary-data-end-to-end.md)
+- [Benchmarks](benchmarks.md): bqd and bqz against JSON, MessagePack and XML on real asset data
 - [How to use threads for bqz](../how-to/formats/parallel-compression.md)

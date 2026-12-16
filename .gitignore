@@ -1,6 +1,7 @@
 bin
 build/*/
 build/.*
+/build/result-*.txt
 .clang-format
 /dep/*
 !/dep/README.md
@@ -8,3 +9,5 @@ build/.*
 !/dep/ryml_private.hpp
 !/dep/expat_config.h
 !/dep/expat_rename.h
+src/examples/app.out.*
+src/examples/terrain.*

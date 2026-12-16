@@ -27,6 +27,9 @@ vars.Add(EnumVariable('toolchain', 'Compiler toolchain', 'msvc' if os.name == 'n
 vars.Add(EnumVariable('variant', 'Build variant', 'debug', allowed_values=VARIANTS))
 vars.Add(EnumVariable('link', 'Library kind; shared output goes to bin/<config>-shared', 'static',
                       allowed_values=('static', 'shared')))
+vars.Add(EnumVariable('crt', 'C and C++ runtime: dynamic, or static for a portable benchmark binary (MSVC /MT, '
+                      'GCC and Clang -static)',
+                      'dynamic', allowed_values=('dynamic', 'static')))
 vars.Add(BoolVariable('sanitize', 'Use AddressSanitizer and UBSan in debug builds', True))
 
 
@@ -63,10 +66,6 @@ FORMAT_NAMES = [format.name for format in FORMATS]
 
 # Sources that use Formats besides their owner; each builds only when all of them are built.
 USES = {
-    'json_bench.cpp': ('json',),
-    'bqd_bench.cpp': ('json', 'cbor', 'msgpack', 'ubjson', 'bson'),
-    'cbor_bench.cpp': ('cbor', 'json'),
-    'yaml_bench.cpp': ('yaml', 'json'),
     'bson_corpus.cpp': ('json',),
     'csv_corpus.cpp': ('json',),
     'msgpack_corpus.cpp': ('json',),
@@ -80,6 +79,9 @@ USES = {
     'config.cpp': ('json', 'yaml'),
     'mesh_write.cpp': ('bqd', 'bqz'),
     'mesh_read.cpp': ('bqd', 'bqz', 'json'),
+    # The benchmark's lz4 files: lz4 is a dependency of bqz only.
+    'lz4_frames.cpp': ('bqz',),
+    'lz4_rows.cpp': ('bqz',),
 }
 
 vars.Add(ListVariable('formats', 'Formats to build', 'all', FORMAT_NAMES))
@@ -90,7 +92,11 @@ variant = probe['variant']
 config = f'{toolchain}-{variant}'
 shared = probe['link'] == 'shared'
 # The build and output folder: the config, plus `-shared` for the shared library.
-build_name = f'{config}-shared' if shared else config
+static_crt = probe['crt'] == 'static'
+if static_crt and shared:
+    print('barraquito: error: crt=static needs link=static')
+    Exit(1)
+build_name = (f'{config}-shared' if shared else config) + ('-static-crt' if static_crt else '')
 # No ABI promise: the soname changes with every version.
 LIBRARY_VERSION = '0.1'
 
@@ -111,7 +117,7 @@ class Use:
 
     The entry is used when one of `formats` is built, or always when `formats` is empty. The build
     uses the folder `subfolder` of the entry. `define` names the macro for a corpus folder (a
-    string literal, forward slashes) or a bench baseline (1). Test `sources` build only when the
+    string literal, forward slashes) or a benchmark baseline (1). Test `sources` build only when the
     entry is used and found. `skipped` names what the build skips without the entry; None means
     the entry is required.
     """
@@ -125,12 +131,10 @@ class Use:
 
 
 DEPENDENCY_USES = {
-    'boost': Use(None),
-    'rapidyaml': Use('the YAML library, tests and bench', ('yaml',)),
+    'boost': Use(None, ('json',), 'libs/json/bench/data', 'BQ_CORPUS_JSON_BENCH_DATA'),
+    'rapidyaml': Use('the YAML library and tests', ('yaml',)),
     'expat': Use('the XML library and tests', ('xml',)),
-    'lz4': Use('the bqz library, tests and bench', ('bqz',)),
-    'json': Use('the JSON bench-file round-trip test and json_bench defaults', ('json',),
-                'bench/data', 'BQ_CORPUS_JSON_BENCH_DATA'),
+    'lz4': Use('the bqz library, tests and benchmark rows', ('bqz',)),
     'JSONTestSuite': Use('the JSONTestSuite corpus test', ('json',), 'test_parsing',
                          'BQ_CORPUS_JSON_TEST_SUITE'),
     'json5-tests': Use('the json5-tests corpus test', ('json',), define='BQ_CORPUS_JSON5_TESTS'),
@@ -153,8 +157,11 @@ DEPENDENCY_USES = {
                         'BQ_CORPUS_UNREAL_ENGINE_CONFIG', sources=('ue_ini_corpus.cpp',)),
     'xmlts': Use('the xmlts corpus test', ('xml',), define='BQ_CORPUS_XMLTS',
                  sources=('xml_corpus.cpp',)),
-    'flatbuffers': Use('its bqd_bench rows', subfolder='include', define='BQ_BENCH_FLEXBUFFERS'),
-    'zpp_bits': Use('its bqd_bench rows', define='BQ_BENCH_ZPP_BITS'),
+    'rapidjson': Use('its benchmark rows', subfolder='include', define='BQ_BENCHMARK_RAPIDJSON'),
+    'nlohmann_json': Use('its benchmark rows', subfolder='single_include',
+                         define='BQ_BENCHMARK_NLOHMANN_JSON'),
+    'msgpack': Use('its benchmark rows', subfolder='include', define='BQ_BENCHMARK_MSGPACK'),
+    'pugixml': Use('its benchmark rows', subfolder='src', define='BQ_BENCHMARK_PUGIXML'),
 }
 
 
@@ -209,7 +216,8 @@ print('barraquito: formats: ' +
       (', '.join(name for name in FORMAT_NAMES if name in built_formats) or 'none'))
 format_defines = [(format.define, int(format.name in built_formats)) for format in FORMATS]
 
-DEPENDENCY_LABELS = {deps.LIBRARY: '', deps.TESTS: 'corpus ', deps.BENCH: 'bench baseline '}
+DEPENDENCY_LABELS = {deps.LIBRARY: '', deps.TESTS: 'corpus ',
+                     deps.BENCHMARK: 'benchmark baseline '}
 
 
 def use_found_dependencies():
@@ -237,10 +245,26 @@ def used_in(group):
             if dependency.entry.group == group and dependency.path]
 
 
-corpus_defines = [(corpus.use.define, '\\"{}\\"'.format(corpus.path.replace(os.sep, '/')))
-                  for corpus in used_in(deps.TESTS)]
-bench_includes = [baseline.path for baseline in used_in(deps.BENCH)]
-bench_defines = [(baseline.use.define, 1) for baseline in used_in(deps.BENCH)]
+def corpus_define(define, path):
+    return (define, '\\"{}\\"'.format(path.replace(os.sep, '/')))
+
+
+def boost_json_data_defines():
+    """The Boost.JSON data in dep/boost (boost filter of build/deps.py), when JSON is built."""
+    if not boost.is_wanted(built_formats):
+        return []
+    data = os.path.join(boost_path, boost.use.subfolder)
+    if not os.path.isdir(data):
+        print(f'barraquito: note: {boost.use.subfolder} not found in {boost_path}; get it with '
+              f'`python build/fetch.py`; skipping the Boost.JSON data round-trip test')
+        return []
+    return [corpus_define(boost.use.define, data)]
+
+
+corpus_defines = [corpus_define(corpus.use.define, corpus.path)
+                  for corpus in used_in(deps.TESTS)] + boost_json_data_defines()
+benchmark_includes = [baseline.path for baseline in used_in(deps.BENCHMARK)]
+benchmark_defines = [(baseline.use.define, 1) for baseline in used_in(deps.BENCHMARK)]
 
 
 def required_formats(source):
@@ -278,6 +302,8 @@ def gnu_environment(compiler, tools, libcxx=False):
                CPPPATH=[source_root])
     if libcxx:
         env.Append(CXXFLAGS=['-stdlib=libc++'], LINKFLAGS=['-stdlib=libc++'])
+    if static_crt:
+        env.Append(LINKFLAGS=['-static'])
     if variant == 'debug':
         env.Append(BQ_VARIANT_FLAGS=['-O0', '-g'])
         if env['sanitize']:
@@ -298,9 +324,11 @@ def msvc_environment():
                          '/wd4324'],
                CPPPATH=[source_root], CPPDEFINES=['BOOST_ALL_NO_LIB'])
     if variant == 'debug':
-        env.Append(BQ_VARIANT_FLAGS=['/Od', '/Z7', '/MDd'], LINKFLAGS=['/DEBUG'])
+        env.Append(BQ_VARIANT_FLAGS=['/Od', '/Z7', '/MTd' if static_crt else '/MDd'],
+                   LINKFLAGS=['/DEBUG'])
     else:
-        env.Append(BQ_VARIANT_FLAGS=['/O2', '/MD'], CPPDEFINES=['NDEBUG'])
+        env.Append(BQ_VARIANT_FLAGS=['/O2', '/MT' if static_crt else '/MD'],
+                   CPPDEFINES=['NDEBUG'])
     env.Append(CXXFLAGS=['$BQ_VARIANT_FLAGS'])
     if shared:
         # C4251/C4275: exported classes with members or bases from the standard library.
@@ -518,6 +546,18 @@ for example_source in built_sources(objects.glob('examples/*.cpp')):
 env.Alias('examples', example_programs)
 
 
+# benchmark: one program from src/benchmark/*.cpp (doc/explanation/benchmarks.md). Its command
+# line and data folder logic also links into the tests.
+benchmark_env = format_env.Clone()
+benchmark_env.Append(CPPDEFINES=[corpus_define('BQ_BENCHMARK_DATA',
+                                               project.Dir('dep/benchmark-data').abspath)])
+benchmark_env.Append(CPPDEFINES=benchmark_defines + ['MSGPACK_NO_BOOST', 'PUGIXML_HEADER_ONLY'])
+for include in benchmark_includes:
+    add_system_include(benchmark_env, include)
+benchmark_logic_names = ('filters.cpp', 'inputs.cpp', 'run_options.cpp')
+benchmark_logic = [benchmark_env.Object(objects.Dir('benchmark').File(name))
+                   for name in benchmark_logic_names]
+
 test_sources = without_missing_corpora(built_sources(objects.glob('test/*.cpp')))
 test_binary = project.Dir(f'bin/{build_name}/test').File('barraquito_test' + env['PROGSUFFIX'])
 test_env = format_env.Clone()
@@ -534,26 +574,34 @@ test_env.Append(LIBS=program_options_library)
 # The shared library hides rapidyaml, so the tests link their own copy of its objects.
 test_rapidyaml = rapidyaml_objects if shared else []
 test_program = link_library(
-    test_env.Program(test_binary, test_sources + tool_module + test_rapidyaml), test_env)
+    test_env.Program(test_binary, test_sources + tool_module + benchmark_logic + test_rapidyaml),
+    test_env)
 
 run_tests = env.Alias('test', test_program, f'"{test_program[0].abspath}"')
 AlwaysBuild(run_tests)
 
 
-bench_env = format_env.Clone()
-bench_env.Append(CPPDEFINES=corpus_defines + bench_defines)
-for include in bench_includes:
-    add_system_include(bench_env, include)
-if toolchain == 'msvc':
-    bench_env.Append(LINKFLAGS=['setargv.obj'])
-bench_dir = project.Dir(f'bin/{build_name}/bench')
-bench_programs = []
-for bench_source in built_sources(objects.glob('bench/*.cpp')):
-    bench_name = os.path.splitext(bench_source.name)[0]
-    bench_program = link_library(bench_env.Program(
-        bench_dir.File(bench_name + env['PROGSUFFIX']), bench_source, **library_libs), bench_env)
-    env.Alias(bench_name, bench_program)
-    bench_programs.append(bench_program)
-env.Alias('bench', bench_programs)
+if 'bqd' in built_formats:
+    benchmark_env.Append(**library_libs)
+    benchmark_env.Append(LIBS=program_options_library)
+    if toolchain == 'msvc':
+        benchmark_env.Append(LINKFLAGS=['setargv.obj'])
+    benchmark_sources = [source for source in built_sources(objects.glob('benchmark/*.cpp'))
+                         if source.name not in benchmark_logic_names]
+    benchmark_program = link_library(benchmark_env.Program(
+        project.Dir(f'bin/{build_name}/benchmark').File('benchmark' + env['PROGSUFFIX']),
+        benchmark_logic + [benchmark_env.Object(source) for source in benchmark_sources]),
+        benchmark_env)
+    env.Alias('benchmark', benchmark_program)
+    run_benchmark = env.Alias('run_benchmark', benchmark_program,
+                              f'"{benchmark_program[0].abspath}"')
+    AlwaysBuild(run_benchmark)
+    # build/benchmark_smoke.py: the program on a small data folder, with tiny timing values.
+    benchmark_smoke = env.Alias('benchmark_smoke', [benchmark_program, bqt_program],
+                                f'"{sys.executable}" "{File("#/benchmark_smoke.py").abspath}" '
+                                f'"{benchmark_program[0].abspath}" "{bqt_program[0].abspath}"')
+    AlwaysBuild(benchmark_smoke)
+else:
+    print('barraquito: note: the benchmark program needs the format bqd')
 
 Default(test_program, bqt_program)

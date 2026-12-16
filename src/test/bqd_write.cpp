@@ -292,8 +292,8 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(a_byte_container_grows_once_to_the_exact_size, Tre
                expected);
 }
 
-// Every `bqd_bench` shape reads back unchanged.
-BOOST_AUTO_TEST_CASE(every_bench_shape_round_trips_into_bq_doc) {
+// Every bqd shape reads back unchanged.
+BOOST_AUTO_TEST_CASE(every_bqd_shape_round_trips_into_bq_doc) {
     for (auto const& [name, build] : bq::test::bqd_shapes::all<bq::doc>()) {
         BOOST_TEST_CONTEXT(name) {
             auto const tree = build();
@@ -309,7 +309,7 @@ BOOST_AUTO_TEST_CASE(every_bench_shape_round_trips_into_bq_doc) {
     }
 }
 
-BOOST_AUTO_TEST_CASE(every_bench_shape_round_trips_into_pmr_doc_on_a_monotonic_arena) {
+BOOST_AUTO_TEST_CASE(every_bqd_shape_round_trips_into_pmr_doc_on_a_monotonic_arena) {
     for (auto const& [name, build] : bq::test::bqd_shapes::all<bq::pmr::doc>()) {
         BOOST_TEST_CONTEXT(name) {
             auto const tree = build();

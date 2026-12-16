@@ -143,7 +143,7 @@ BOOST_AUTO_TEST_CASE(a_short_sputn_gives_sink_full) {
 }
 
 // Stream and path writes give the bytes of a container write.
-BOOST_AUTO_TEST_CASE(every_bench_shape_writes_the_same_bytes_to_a_stream_and_a_path) {
+BOOST_AUTO_TEST_CASE(every_bqd_shape_writes_the_same_bytes_to_a_stream_and_a_path) {
     bq::test::scratch_directory directory;
     auto const path = directory.file("shape.bqd");
     for (auto const& [name, build] : bq::test::bqd_shapes::all<bq::doc>()) {

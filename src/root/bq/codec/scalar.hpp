@@ -4,7 +4,6 @@
 #include <bq/detail/parse_number.hpp>
 
 #include <algorithm>
-#include <cfloat>
 #include <charconv>
 #include <cmath>
 #include <iterator>
@@ -114,14 +113,14 @@ std::expected<T, conversion_failure> parse(Payload const& payload) {
 }
 
 inline constexpr std::size_t all_digits_text_capacity =
-    LDBL_DECIMAL_DIG + std::string_view("-.e+99999").size();
+    std::numeric_limits<long double>::max_digits10 + std::string_view("-.e+99999").size();
 
 template <std::size_t Size>
 char* write_all_digits(char (&text)[Size], long double value) {
     static_assert(Size >= all_digits_text_capacity);
     std::ostringstream stream;
     stream.imbue(std::locale::classic());
-    stream.precision(LDBL_DECIMAL_DIG);
+    stream.precision(std::numeric_limits<long double>::max_digits10);
     stream << value;
     auto const written = std::move(stream).str();
     return std::ranges::copy(written, text).out;

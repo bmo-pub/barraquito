@@ -71,6 +71,66 @@ def install(dependencies, lock, dep_dir, force=False, log=say):
         log(f'{label}: installed in dep/{dependency.name}')
 
 
+BENCHMARK_DATA = 'benchmark-data'
+BOOST_JSON_DATA = 'libs/json/bench/data'
+BOOST_LICENSE = 'LICENSE_1_0.txt'
+
+BENCHMARK_DATA_README = """\
+# Benchmark data
+
+The input folder of the `benchmark` program. The program scans this folder recursively;
+sub-folders exist only for attribution and management, and all inputs are equal.
+
+## Input rule
+
+For each stem in a folder, the source is the existing file of the highest priority among
+`bqd` > `bqz` > `msgpack` > `cbor` > `bson` > `json` > `xml`. Every missing measured format,
+including `<stem>.json.lz4` and `<stem>.msgpack.lz4`, is made from the source through the
+Document and written next to it as `<stem>.<ext>`. An existing file is used as it is; to make it
+again, delete it. The lz4 variants are never sources. `.md` and license files are ignored; other
+unknown extensions are ignored and named in one note line.
+"""
+
+BOOST_JSON_README = """\
+# Boost.JSON benchmark data
+
+The `.json` files in this folder are the original files from Boost {version},
+`{data}/`, unchanged. They are distributed under the Boost Software License 1.0
+(`{license}`).
+"""
+
+
+def install_benchmark_data(dep_dir, lock, log=say):
+    """Copy the Boost.JSON data from dep/boost into dep/benchmark-data; keep existing files."""
+    dep_dir = Path(dep_dir)
+    boost = dep_dir / 'boost'
+    source = boost / BOOST_JSON_DATA
+    if not source.is_dir():
+        log(f'benchmark data: dep/boost/{BOOST_JSON_DATA} not found; '
+            'Boost.JSON data not copied')
+        return
+    data = dep_dir / BENCHMARK_DATA
+    target = data / 'boost-json'
+    target.mkdir(parents=True, exist_ok=True)
+    write_new(data / 'README.md', BENCHMARK_DATA_README)
+    for file in sorted(source.glob('*.json')):
+        copy_new(file, target / file.name)
+    copy_new(boost / BOOST_LICENSE, target / BOOST_LICENSE)
+    write_new(target / 'README.md', BOOST_JSON_README.format(
+        version=lock['boost']['version'], data=BOOST_JSON_DATA, license=BOOST_LICENSE))
+    log(f'benchmark data: Boost.JSON data in dep/{BENCHMARK_DATA}/boost-json')
+
+
+def copy_new(source, destination):
+    if source.is_file() and not destination.exists():
+        shutil.copyfile(source, destination)
+
+
+def write_new(path, text):
+    if not path.exists():
+        path.write_text(text, encoding='utf-8')
+
+
 def stamp_for(dependency, entry):
     return {'name': dependency.name, 'version': entry['version'], 'url': entry['url'],
             'sha256': entry['sha256'], 'include': list(dependency.include),
@@ -345,7 +405,7 @@ def check(dependencies, lock, list_releases):
 # The boolean options, also accepted by `scons fetch`.
 FLAGS = (
     ('--tests', 'also fetch the test corpora'),
-    ('--bench', 'also fetch the bench baselines'),
+    ('--benchmark', 'also fetch the benchmark baselines and data'),
     ('--all', 'fetch every dependency'),
     ('--check', 'list newer library releases; change nothing'),
     ('--update', 'move the library dependencies in the lock to their newest releases; '
@@ -367,8 +427,8 @@ def main(argv=None, manifest=deps.MANIFEST, list_releases=github_releases):
     groups = {deps.LIBRARY}
     if options.tests or options.all:
         groups.add(deps.TESTS)
-    if options.bench or options.all:
-        groups.add(deps.BENCH)
+    if options.benchmark or options.all:
+        groups.add(deps.BENCHMARK)
     try:
         if options.check:
             return check(select(manifest, {deps.LIBRARY}), load_lock(options.lock),
@@ -381,6 +441,8 @@ def main(argv=None, manifest=deps.MANIFEST, list_releases=github_releases):
                 save_lock(options.lock, updated)
             return 0
         install(select(manifest, groups), lock, options.dep_dir, force=options.force)
+        if deps.BENCHMARK in groups:
+            install_benchmark_data(options.dep_dir, lock)
     except FetchError as error:
         print(f'fetch: error: {error}', file=sys.stderr)
         return 1

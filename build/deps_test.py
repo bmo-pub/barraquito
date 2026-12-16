@@ -57,11 +57,12 @@ class MissingNoteTest(unittest.TestCase):
                          'pkg not found in dep/pkg or BQ_PKG_ROOT; '
                          'get it with `python build/fetch.py` (group library)')
 
-    def test_bench_baselines_need_the_bench_option(self):
-        baseline = deps.Dependency(name='base', group=deps.BENCH, probe='b.h', env_var='BQ_B_ROOT')
+    def test_benchmark_baselines_need_the_benchmark_option(self):
+        baseline = deps.Dependency(name='base', group=deps.BENCHMARK, probe='b.h',
+                                   env_var='BQ_B_ROOT')
 
-        self.assertIn('`python build/fetch.py --bench` (group bench)', deps.missing_note(baseline))
-
+        self.assertIn('`python build/fetch.py --benchmark` (group benchmark)',
+                      deps.missing_note(baseline))
 
     def test_manual_dependency_says_how_to_provide_it(self):
         engine = deps.Dependency(name='engine', group=deps.TESTS, probe='e.ini',

@@ -54,7 +54,7 @@ void check_view_matches_read(std::span<std::byte const> input,
     }
 }
 
-// The Documents of `src/bench/bqd_bench.cpp`'s shapes, for any `document` Tree.
+// Documents of typical bqd shapes, for any `document` Tree.
 namespace bqd_shapes {
 
 inline std::string random_bytes(std::size_t size, std::uint64_t seed) {

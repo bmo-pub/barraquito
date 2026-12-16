@@ -4,7 +4,7 @@ from typing import NamedTuple
 
 LIBRARY = 'library'
 TESTS = 'tests'
-BENCH = 'bench'
+BENCHMARK = 'benchmark'
 
 
 @dataclass(frozen=True)
@@ -33,7 +33,8 @@ class Dependency:
 MANIFEST = (
     Dependency(
         name='boost', group=LIBRARY, probe='boost/version.hpp', env_var='BQ_BOOST_ROOT',
-        include=('boost/**', 'libs/program_options/src/**', 'LICENSE_1_0.txt'),
+        include=('boost/**', 'libs/program_options/src/**', 'libs/json/bench/data/**',
+                 'LICENSE_1_0.txt'),
         repository='boostorg/boost', tag_regex=r'^boost-(\d+)\.(\d+)\.(\d+)(-\d+)?$',
         asset=r'^boost-[\d.]+(-\d+)?-b2-nodocs\.tar\.xz$'),
     Dependency(
@@ -67,9 +68,6 @@ MANIFEST = (
         name='json5-tests', group=TESTS, probe='arrays/empty-array.json',
         env_var='BQ_JSON5_TESTS_ROOT', include=('**',)),
     Dependency(
-        name='json', group=TESTS, probe='bench/data/canada.json', env_var='BQ_JSON_ROOT',
-        include=('bench/data/**', 'LICENSE_1_0.txt')),
-    Dependency(
         name='json_test_data', group=TESTS, probe='json_nlohmann_tests/all_unicode.json',
         env_var='BQ_JSON_TEST_DATA_ROOT', include=('**',)),
     Dependency(
@@ -90,11 +88,17 @@ MANIFEST = (
         manual='copy the Engine/Config folder of an Unreal Engine install or an Unreal game '
                'into dep/UnrealEngine/Engine/Config'),
     Dependency(
-        name='flatbuffers', group=BENCH, probe='include/flatbuffers/flexbuffers.h',
-        env_var='BQ_FLATBUFFERS_ROOT', include=('include/**', 'LICENSE')),
+        name='rapidjson', group=BENCHMARK, probe='include/rapidjson/document.h',
+        env_var='BQ_RAPIDJSON_ROOT', include=('include/**', 'license.txt')),
     Dependency(
-        name='zpp_bits', group=BENCH, probe='zpp_bits.h', env_var='BQ_ZPP_BITS_ROOT',
-        include=('zpp_bits.h', 'LICENSE')),
+        name='nlohmann_json', group=BENCHMARK, probe='single_include/nlohmann/json.hpp',
+        env_var='BQ_NLOHMANN_JSON_ROOT', include=('single_include/**', 'LICENSE.MIT')),
+    Dependency(
+        name='msgpack', group=BENCHMARK, probe='include/msgpack.hpp', env_var='BQ_MSGPACK_ROOT',
+        include=('include/**', 'LICENSE_1_0.txt')),
+    Dependency(
+        name='pugixml', group=BENCHMARK, probe='src/pugixml.hpp', env_var='BQ_PUGIXML_ROOT',
+        include=('src/**', 'LICENSE.md')),
 )
 
 
@@ -114,7 +118,7 @@ def locate(dependency, dep_dir, environ):
     return None
 
 
-FETCH_OPTIONS = {LIBRARY: '', TESTS: ' --tests', BENCH: ' --bench'}
+FETCH_OPTIONS = {LIBRARY: '', TESTS: ' --tests', BENCHMARK: ' --benchmark'}
 
 
 def fetch_command(dependency):

@@ -15,6 +15,7 @@ trade-offs. They contain no steps to follow.
 - [Paths and Locators](paths-and-locators.md): compile-time Paths and run-time text
 - [Codecs: how values become Documents](codecs.md): ADL Codecs and failure policies
 - [Memory and performance](memory-and-performance.md): small containers, arenas, views
+- [Benchmarks](benchmarks.md): speed next to Boost.JSON, RapidJSON, nlohmann/json, msgpack-cxx and pugixml, and on real 3D asset data
 
 ## Formats and tools
 

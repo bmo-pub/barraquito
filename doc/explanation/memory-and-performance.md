@@ -76,6 +76,7 @@ limit: a tree deeper than the stack allows still crashes.
 
 ## Related
 
+- [Benchmarks](benchmarks.md): measured speed against third-party libraries
 - [Tree architecture](tree-architecture.md)
 - [How to build Documents in a memory arena](../how-to/document/use-an-arena.md)
 - [Ordered Multimap](../reference/api/ordered_multimap.md), [Compact Vector](../reference/api/compact_vector.md)

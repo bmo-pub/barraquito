@@ -680,7 +680,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(the_native_tag_is_the_same_as_no_tag, Tree, docume
 }
 
 #ifdef BQ_CORPUS_JSON_BENCH_DATA
-std::vector<std::filesystem::path> bench_files() {
+std::vector<std::filesystem::path> boost_json_data_files() {
     std::vector<std::filesystem::path> files;
     for (auto const& entry : std::filesystem::directory_iterator(BQ_CORPUS_JSON_BENCH_DATA)) {
         if (entry.path().extension() == ".json") {
@@ -799,8 +799,8 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(the_json5_rendering_reads_as_the_same_document, Tr
 // Direct reads on bq::doc only: the files are large, and the other tests cover streamed input and
 // the other Tree types.
 #ifdef BQ_CORPUS_JSON_BENCH_DATA
-BOOST_AUTO_TEST_CASE(bench_files_and_their_json5_rendering_round_trip) {
-    auto const files = bench_files();
+BOOST_AUTO_TEST_CASE(boost_json_data_files_and_their_json5_rendering_round_trip) {
+    auto const files = boost_json_data_files();
     BOOST_TEST_REQUIRE(files.size() == 14u);
     for (auto const& file : files) {
         auto const tree = bq::json.read(contents(file), interop);

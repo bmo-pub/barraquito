@@ -31,6 +31,10 @@ Each guide solves one task. The guides expect that you know the basics from the
 - [Load large files fast](formats/large-files.md)
 - [Use threads for bqz](formats/parallel-compression.md)
 
+## Measure speed
+
+- [Run the benchmark](benchmark/run-the-benchmark.md)
+
 ## Use the bqt tool
 
 - [Convert and merge files with bqt](bqt/convert-files.md)

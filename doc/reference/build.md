@@ -15,7 +15,7 @@ scons toolchain=gcc variant=release         # the default targets: the tests and
 |---|---|---|---|
 | `gcc` | `g++` | libstdc++ | `-std=c++23 -Wall -Wextra -Wpedantic` |
 | `clang` | `clang++` | libstdc++ | as `gcc` |
-| `clang-libcxx` | `clang++` | libc++ (`-stdlib=libc++`) | as `gcc` |
+| `clang-libcxx` | `clang++` | libc++ 19 or newer (`-stdlib=libc++`) | as `gcc` |
 | `msvc` | `cl` | MSVC STL | `/std:c++latest /EHsc /permissive- /W4 /Zc:__cplusplus /utf-8 /bigobj /Zc:preprocessor`, `BOOST_ALL_NO_LIB` |
 
 The library uses C++26 features only behind feature-test macros.
@@ -27,6 +27,7 @@ The library uses C++26 features only behind feature-test macros.
 | `toolchain` | `gcc`, `clang`, `clang-libcxx`, `msvc` | `msvc` on Windows, else `gcc` | the compiler and standard library |
 | `variant` | `debug`, `release` | `debug` | `debug`: no optimization, debug info (`/MDd` on MSVC). `release`: `-O2` or `/O2`, `NDEBUG` (`/MD` on MSVC) |
 | `link` | `static`, `shared` | `static` | the library kind |
+| `crt` | `dynamic`, `static` | `dynamic` | `static` links the C and C++ runtime into the programs (`/MT` on MSVC, `-static` on GCC and Clang), for a [benchmark binary](../how-to/benchmark/run-the-benchmark.md#run-it-on-another-machine) that runs on other machines. Needs `link=static`; the output folders get the suffix `-static-crt` |
 | `sanitize` | boolean | `true` | AddressSanitizer and UBSan in `debug` builds (GCC and Clang) |
 | `formats` | a comma-separated list of Format names, `all`, `none` | `all` | the Formats to build |
 
@@ -41,7 +42,9 @@ A Format that needs a missing optional dependency is skipped with a note. When y
 | `bqt` | the [`bqt`](bqt.md) tool |
 | `test` | the unit tests, then runs them |
 | `examples` | the programs in `src/examples` |
-| `bench` | all benchmarks; `<name>` (for example `bqd_bench`) builds one |
+| `benchmark` | the [benchmark](../explanation/benchmarks.md) program, from `src/benchmark/` |
+| `run_benchmark` | builds `benchmark`, then runs it with no arguments: the default (full) run, about 16 min. SCons runs it in `build/`, so the result file is `build/result-<host>.txt` |
+| `benchmark_smoke` | builds `benchmark` and `bqt`, then runs `build/benchmark_smoke.py`: the program on a small data folder with tiny timing values |
 | `fetch` | runs `build/fetch.py`; `scons fetch --all` passes the option on |
 
 With no target, SCons builds the tests and `bqt`.
@@ -54,7 +57,7 @@ With no target, SCons builds the tests and `bqt`.
 | `bin/<config>/tool/bqt` | the tool |
 | `bin/<config>/test/barraquito_test` | the test program |
 | `bin/<config>/examples/` | the example programs |
-| `bin/<config>/bench/` | the benchmarks |
+| `bin/<config>/benchmark/benchmark` | the benchmark program |
 | `build/<config>/` | object files |
 
 `<config>` is `<toolchain>-<variant>`, for example `gcc-release`. With `link=shared`, the folders
@@ -81,7 +84,7 @@ variable. The build never searches the system paths. `build/fetch.py` downloads 
 | Dependency | Folder | Variable | Needed for | Kind |
 |---|---|---|---|---|
 | Boost 1.83 or later (Container, Intrusive) | `dep/boost` | `BQ_BOOST_ROOT` | everything | public, header-only, required |
-| Boost.ProgramOptions | `dep/boost` | | `bqt` and its tests only; compiled from the Boost sources | private |
+| Boost.ProgramOptions | `dep/boost` | | `bqt`, the tests and `benchmark`; compiled from the Boost sources | private |
 | lz4 | `dep/lz4` | `BQ_LZ4_ROOT` | bqz | private, optional |
 | rapidyaml | `dep/rapidyaml` | `BQ_RYML_ROOT` | YAML | private, optional |
 | Expat | `dep/expat` | `BQ_EXPAT_ROOT` | XML | private, optional |
@@ -99,11 +102,16 @@ variable. The build never searches the system paths. `build/fetch.py` downloads 
 |---|---|
 | none | install the library dependencies that the lock pins |
 | `--tests` | also install the test corpora |
-| `--bench` | also install the benchmark baselines |
+| `--benchmark` | also install the benchmark baselines and copy the Boost.JSON data into `dep/benchmark-data/boost-json/` |
 | `--all` | install everything |
 | `--check` | list newer library releases; change nothing |
 | `--update` | move each library dependency in the lock to its newest release; install nothing |
 | `--force` | also replace folders that have no stamp (your own copies) |
+
+The benchmark data folder is `dep/benchmark-data/`. `--benchmark` fills only its `boost-json/`
+sub-folder; get the other files from the benchmark data archive. The build compiles the absolute
+path of the folder into `benchmark` as its last fallback (see
+[Benchmarks: Data](../explanation/benchmarks.md#data)).
 
 ## Preprocessor macros
 

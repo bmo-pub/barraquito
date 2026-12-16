@@ -200,7 +200,7 @@ class CommandTest(unittest.TestCase):
                             file_name='lib.h'),
             deps.Dependency(name='corpus', group=deps.TESTS, probe='c.txt',
                             env_var='BQ_CORPUS_ROOT', file_name='c.txt'),
-            deps.Dependency(name='baseline', group=deps.BENCH, probe='b.h',
+            deps.Dependency(name='baseline', group=deps.BENCHMARK, probe='b.h',
                             env_var='BQ_BASELINE_ROOT', file_name='b.h'),
         )
         entries = {}
@@ -229,6 +229,8 @@ class CommandTest(unittest.TestCase):
     def test_group_options(self):
         self.assertEqual(self.run_fetch('--tests')[0], 0)
         self.assertEqual(self.installed(), ['corpus', 'lib'])
+        self.assertEqual(self.run_fetch('--benchmark')[0], 0)
+        self.assertEqual(self.installed(), ['baseline', 'corpus', 'lib'])
         self.assertEqual(self.run_fetch('--all')[0], 0)
         self.assertEqual(self.installed(), ['baseline', 'corpus', 'lib'])
 
@@ -277,6 +279,94 @@ class CommandTest(unittest.TestCase):
         self.assertIn('changed upstream', output)
 
 
+class BenchmarkDataTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.dep = self.root / 'dep'
+        self.lock = self.root / 'deps.lock'
+        self.manifest = (
+            deps.Dependency(name='boost', group=deps.LIBRARY, probe='boost/version.hpp',
+                            env_var='BQ_BOOST_ROOT',
+                            include=('boost/**', 'libs/json/bench/data/**', 'LICENSE_1_0.txt')),
+        )
+        archive = self.root / 'boost-1.92.0.tar.gz'
+        make_tar(archive, {'boost/version.hpp': b'version',
+                           'libs/json/bench/data/canada.json': b'{"canada":1}',
+                           'libs/json/bench/data/numbers.json': b'[1,2]',
+                           'libs/json/test/other.json': b'{}',
+                           'LICENSE_1_0.txt': b'Boost Software License'},
+                 top='boost-1.92.0')
+        self.lock.write_text(json.dumps({'boost': lock_entry(archive, version='1.92.0')}),
+                             encoding='utf-8')
+        self.data = self.dep / 'benchmark-data'
+        self.boost_json = self.data / 'boost-json'
+
+    def run_fetch(self, *arguments):
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
+            code = fetch.main(['--dep-dir', str(self.dep), '--lock', str(self.lock), *arguments],
+                              manifest=self.manifest)
+        return code, output.getvalue()
+
+    def test_benchmark_option_copies_the_boost_json_data_with_license_and_readme(self):
+        code, _ = self.run_fetch('--benchmark')
+
+        self.assertEqual(code, 0)
+        self.assertEqual(sorted(p.name for p in self.boost_json.iterdir()),
+                         ['LICENSE_1_0.txt', 'README.md', 'canada.json', 'numbers.json'])
+        self.assertEqual((self.boost_json / 'canada.json').read_bytes(), b'{"canada":1}')
+        self.assertEqual((self.boost_json / 'LICENSE_1_0.txt').read_bytes(),
+                         b'Boost Software License')
+        readme = (self.boost_json / 'README.md').read_text(encoding='utf-8')
+        self.assertIn('Boost 1.92.0', readme)
+        self.assertIn('libs/json/bench/data/', readme)
+        self.assertIn('Boost Software License 1.0', readme)
+
+    def test_benchmark_option_writes_the_input_rule_into_the_data_folder(self):
+        self.run_fetch('--benchmark')
+
+        readme = (self.data / 'README.md').read_text(encoding='utf-8')
+        self.assertIn('`bqd` > `bqz` > `msgpack` > `cbor` > `bson` > `json` > `xml`', readme)
+        self.assertIn('<stem>.json.lz4', readme)
+
+    def test_all_option_also_copies_the_data(self):
+        self.assertEqual(self.run_fetch('--all')[0], 0)
+
+        self.assertTrue((self.boost_json / 'canada.json').is_file())
+
+    def test_without_the_benchmark_option_there_is_no_data_folder(self):
+        self.assertEqual(self.run_fetch('--tests')[0], 0)
+
+        self.assertFalse(self.data.exists())
+
+    def test_second_run_overwrites_no_existing_file(self):
+        self.run_fetch('--benchmark')
+        (self.boost_json / 'canada.json').write_bytes(b'edited')
+        (self.boost_json / 'README.md').write_text('own readme', encoding='utf-8')
+        (self.data / 'README.md').write_text('own rule', encoding='utf-8')
+        (self.boost_json / 'canada.bqd').write_bytes(b'converted')
+
+        self.assertEqual(self.run_fetch('--benchmark')[0], 0)
+
+        self.assertEqual((self.boost_json / 'canada.json').read_bytes(), b'edited')
+        self.assertEqual((self.boost_json / 'README.md').read_text(encoding='utf-8'),
+                         'own readme')
+        self.assertEqual((self.data / 'README.md').read_text(encoding='utf-8'), 'own rule')
+        self.assertEqual((self.boost_json / 'canada.bqd').read_bytes(), b'converted')
+
+    def test_missing_boost_json_data_is_a_note_not_an_error(self):
+        (self.dep / 'boost/boost').mkdir(parents=True)
+        (self.dep / 'boost/boost/version.hpp').write_bytes(b'own copy')
+
+        code, output = self.run_fetch('--benchmark')
+
+        self.assertEqual(code, 0)
+        self.assertIn('libs/json/bench/data', output)
+        self.assertFalse(self.boost_json.exists())
+
+
 LIBRARY_DEPENDENCIES = [d for d in deps.MANIFEST if d.group == deps.LIBRARY]
 
 
@@ -313,21 +403,23 @@ class ManifestTest(unittest.TestCase):
     def test_boost_filter(self):
         boost = next(d for d in deps.MANIFEST if d.name == 'boost')
         self.assertEqual(boost.include,
-                         ('boost/**', 'libs/program_options/src/**', 'LICENSE_1_0.txt'))
+                         ('boost/**', 'libs/program_options/src/**', 'libs/json/bench/data/**',
+                          'LICENSE_1_0.txt'))
 
 
-FIXED_DEPENDENCIES = [d for d in deps.MANIFEST if d.group in (deps.TESTS, deps.BENCH)]
+FIXED_DEPENDENCIES = [d for d in deps.MANIFEST if d.group in (deps.TESTS, deps.BENCHMARK)]
 FIXED_URL = (r'^https://(github\.com/[\w.-]+/[\w.-]+/archive/([0-9a-f]{40}|refs/tags/[\w.-]+)'
              r'\.tar\.gz|www\.w3\.org/XML/Test/xmlts\d{8}\.tar\.gz)$')
 
 
 class FixedSourceTest(unittest.TestCase):
-    def test_corpora_and_bench_baselines(self):
+    def test_corpora_and_benchmark_baselines(self):
         self.assertEqual(
             sorted((d.group, d.name) for d in FIXED_DEPENDENCIES),
-            [('bench', 'flatbuffers'), ('bench', 'zpp_bits'),
+            [('benchmark', 'msgpack'), ('benchmark', 'nlohmann_json'),
+             ('benchmark', 'pugixml'), ('benchmark', 'rapidjson'),
              ('tests', 'JSONTestSuite'), ('tests', 'UnrealEngine'), ('tests', 'bson-corpus'),
-             ('tests', 'cbor-test-vectors'), ('tests', 'csv-spectrum'), ('tests', 'json'),
+             ('tests', 'cbor-test-vectors'), ('tests', 'csv-spectrum'),
              ('tests', 'json5-tests'), ('tests', 'json_test_data'),
              ('tests', 'msgpack-test-suite'), ('tests', 'toml-test'), ('tests', 'xmlts'),
              ('tests', 'yaml-test-suite')])

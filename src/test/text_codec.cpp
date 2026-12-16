@@ -10,7 +10,6 @@
 #include <boost/test/unit_test.hpp>
 
 #include <algorithm>
-#include <cfloat>
 #include <cmath>
 #include <concepts>
 #include <cstddef>
@@ -221,7 +220,8 @@ BOOST_AUTO_TEST_CASE(long_double_writes_are_shortest_or_read_back_exactly) {
     if constexpr (bq::detail::scalar_codec::writes_shortest_text<long double>) {
         BOOST_TEST(stored(t) == "1.25e-07");
     } else {
-        BOOST_TEST(significant_digits(stored(t)) == std::size_t(LDBL_DECIMAL_DIG));
+        BOOST_TEST(significant_digits(stored(t)) ==
+                   std::size_t(std::numeric_limits<long double>::max_digits10));
         BOOST_TEST(t.as<long double>() == 1.25e-7L);
         if constexpr (std::numeric_limits<long double>::digits == 64) {
             t.put(0.1L);
