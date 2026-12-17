@@ -50,6 +50,7 @@ up the exact behavior of a type, a function or an option.
 | Page | Content |
 |---|---|
 | [`bqt`](bqt.md) | the command-line tool |
-| [`benchmark`](benchmark.md) | the benchmark program: options, filters, exit codes |
+| [`benchmark`](benchmark.md) | the benchmark program: options, data folder, rows, result file, exit codes |
+| [Benchmark results](benchmark-results.md) | the measured results on one machine |
 | [Build reference](build.md) | SCons variables, targets, outputs, dependencies, macros |
 | [Glossary](glossary.md) | the terms of the documentation |

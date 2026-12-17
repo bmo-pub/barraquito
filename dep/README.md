@@ -163,7 +163,7 @@ All are header-only (pugixml in its header-only mode).
 | `dep/pugixml` | [pugixml](https://github.com/zeux/pugixml), with `PUGIXML_HEADER_ONLY` | `BQ_BENCHMARK_PUGIXML` | `src/**`, `LICENSE.md` | MIT |
 
 Boost.JSON (part of Boost) is the other baseline. The program finds its data in
-`dep/benchmark-data/` (see [Benchmarks](../doc/how-to/benchmark/run-the-benchmark.md)).
+`dep/benchmark-data/` (see [`benchmark` reference: Data folder](../doc/reference/benchmark.md#data-folder)).
 `--benchmark` copies the Boost.JSON data files into `dep/benchmark-data/boost-json/`; the other
 files of that folder are not fetched.
 

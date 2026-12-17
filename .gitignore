@@ -1,8 +1,10 @@
 bin
 build/*/
 build/.*
-/build/result-*.txt
+result-*.txt
+*.log
 .clang-format
+.obsidian
 /dep/*
 !/dep/README.md
 !/dep/rapidyaml.cpp

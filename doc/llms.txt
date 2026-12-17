@@ -51,7 +51,8 @@ rules and the traps, on one page. All paths below are relative to this file.
 ## Reference: tools and build
 
 - [`bqt`](reference/bqt.md): pipeline, option binding, Payload References (`--ref`, `--deref`), payload mode, exit codes
-- [`benchmark`](reference/benchmark.md): the benchmark program's options, `--inputs`/`--formats`/`--libraries` globs, exit codes
+- [`benchmark`](reference/benchmark.md): the benchmark program's options, data folder, rows, result file columns, exit codes
+- [Benchmark results](reference/benchmark-results.md): the measured tables on one machine with GCC, Clang and MSVC
 - [Build reference](reference/build.md): SCons variables and targets, output folders, dependencies
 
 ## How-to guides
@@ -75,6 +76,7 @@ rules and the traps, on one page. All paths below are relative to this file.
 - [Select, edit and extract with bqt](how-to/bqt/select-and-edit.md)
 - [Inspect and edit large files with Payload References](how-to/bqt/dereference-payloads.md)
 - [Run the benchmark](how-to/benchmark/run-the-benchmark.md)
+- [Compare two benchmark runs](how-to/benchmark/compare-two-runs.md)
 
 ## Examples
 
@@ -83,4 +85,5 @@ rules and the traps, on one page. All paths below are relative to this file.
 ## Optional
 
 - [Tutorials](tutorials/README.md): four lessons for people new to Barraquito
+- [Why Barraquito](explanation/why-barraquito.md): the problem it solves, the three design decisions, how a system uses it, when not to use it
 - [Explanation](explanation/README.md): design rationale: Document model, alignment, Codecs, Profiles, bqd and bqz, memory, the bqt pipeline, benchmarks

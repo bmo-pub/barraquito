@@ -1,79 +1,61 @@
 # Run the benchmark
 
-Use this guide to measure Barraquito and the third-party libraries on your machine with the
-`benchmark` program. For the meaning of the rows and the results, see
-[Benchmarks](../../explanation/benchmarks.md). For all options, see the
-[`benchmark` reference](../../reference/benchmark.md).
+Use this guide to build the `benchmark` program and measure Barraquito and the third-party
+libraries on your machine. For all options, see the [`benchmark` reference](../../reference/benchmark.md).
+For what the results mean, see [Benchmarks](../../explanation/benchmarks.md).
 
-## Run it from a build
+## Get the data
 
-1. Get the baselines and the Boost.JSON data, and put our samples from the benchmark data
-   archive into `dep/benchmark-data/`:
+1. Get the third-party libraries, and copy the Boost.JSON data into
+   `dep/benchmark-data/boost-json/`:
 
    ```sh
    python build/fetch.py --benchmark
    ```
 
-2. Build and run the default (full) run, about 16 min:
+2. Unpack the benchmark data archive, and copy its `*.bqd` samples into `dep/benchmark-data/`.
+   `fetch.py` does not get the samples. Without them, the program measures only the Boost.JSON
+   files.
 
-   ```sh
-   cd build
-   scons toolchain=gcc variant=release run_benchmark
-   ```
+## Build the program
 
-   SCons runs the program in `build/`, so the result is `build/result-<host>.txt`.
+From `build/`:
 
-3. To give options, build only the program and start it yourself:
+```sh
+scons toolchain=gcc variant=release benchmark
+```
 
-   ```sh
-   scons toolchain=gcc variant=release benchmark
-   ../bin/gcc-release/benchmark/benchmark --quick --cpu=3
-   ../bin/gcc-release/benchmark/benchmark --inputs='boost-json/*' --formats=json --libraries=rapidjson
-   ```
+The program is `bin/<config>/benchmark/benchmark` in the repository root, for example
+`bin/gcc-release/benchmark/benchmark`. Use a `release` build: a `debug` build measures nothing
+useful. For the other toolchains, see the [Build reference](../../reference/build.md).
 
-## Run it on another machine
+To run the program on a machine without the build tools, add `crt=static`. Then put the program
+into a folder, with the unpacked `benchmark-data/` next to it as `data/`.
 
-A static binary and the data folder run on a machine with no compiler, no Python and no admin
-rights.
+## Run the program
 
-1. Build a binary with a static C and C++ runtime:
+Run the program with no arguments for the full run:
 
-   ```sh
-   # Linux: a fully static binary runs on any distribution
-   scons toolchain=gcc variant=release crt=static benchmark
-   # Windows, "x64 Native Tools Command Prompt for VS 2022": needs no VC++ Redistributable
-   scons toolchain=msvc variant=release crt=static benchmark
-   ```
+```sh
+../bin/gcc-release/benchmark/benchmark
+```
 
-   The binary is `bin/<config>-static-crt/benchmark/benchmark` (`benchmark.exe` on Windows).
-2. Put the binary into a folder, and the unpacked `benchmark-data/` next to it as `data/`. The
-   folder must be writable, because the first run converts the samples.
-3. Plug in the computer and close other programs (see [Make a laptop run steady](#make-a-laptop-run-steady)).
-4. Run `benchmark` with no arguments, or `benchmark --quick` for a shorter run. Do not use the
-   computer during the run.
-5. Send `result-<host>.txt`.
+- The first run converts the samples into every Format, so the data folder must be writable.
+- The result goes to `result-<host>.txt` in the current folder.
+- Do not use the computer during the run.
 
-## Make a laptop run steady
+For a shorter run, add `--quick`. To measure only some inputs, Formats or libraries, add a
+filter, for example:
 
-Laptops change their clock speed with temperature and power. Interleaved rounds cancel slow
-drift, but these steps make a run steadier:
+```sh
+../bin/gcc-release/benchmark/benchmark --inputs='boost-json/*' --formats=json --libraries=rapidjson
+```
 
-1. Plug in the power cable. On Windows, set the power mode to "Best performance".
-2. For the steadiest ratios, turn off the boost clock for the run:
-
-   ```bat
-   powercfg /setacvalueindex SCHEME_CURRENT SUB_PROCESSOR PERFBOOSTMODE 0
-   powercfg /setactive SCHEME_CURRENT
-   ```
-
-3. Run `wsl --shutdown` before a Windows run. Do not run two benchmarks at the same time (also
-   not one in WSL and one on Windows).
-4. After the run, turn the boost clock on again: `PERFBOOSTMODE 2` (the default on most
-   machines), then `/setactive` again.
-5. Run twice, on different days. Keep a result when the two runs agree within their spread.
+`scons toolchain=gcc variant=release run_benchmark` builds the program and does the full run in
+`build/`.
 
 ## Related
 
-- [Benchmarks](../../explanation/benchmarks.md)
+- [Compare two benchmark runs](compare-two-runs.md)
 - [`benchmark` reference](../../reference/benchmark.md)
-- [Build reference](../../reference/build.md): `crt=static` and the `benchmark` targets
+- [Benchmarks](../../explanation/benchmarks.md)

@@ -3,6 +3,10 @@
 These pages explain why Barraquito works as it does. Read them to understand the design and its
 trade-offs. They contain no steps to follow.
 
+## Start here
+
+- [Why Barraquito](why-barraquito.md): the problem, the design decisions, how a system uses it, when not to use it
+
 ## The model
 
 - [The Document model](document-model.md): Keys, untyped Payloads, Sub-documents

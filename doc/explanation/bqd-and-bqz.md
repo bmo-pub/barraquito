@@ -38,9 +38,15 @@ change how existing runs read, so the set cannot grow.
 ## No header
 
 A bqd file starts directly with the root. There is no magic number and no version. Formats are
-detected by file extension (see [How Formats are designed](formats.md)), so a header would not
-help. A first byte that is not a valid root lead byte is an error, so those bytes stay free for a
-header in a later version.
+detected by file extension (see [How Formats are designed](formats.md)), so a magic number would
+not help.
+
+Incompatible changes to the Format are unlikely. If one happens, these guarantees apply:
+
+- New versions of Barraquito read bqd files that old versions wrote.
+- Old versions do not misread files in the new form. They stop with a read error.
+
+A version tag at the start of the file can be added in that case.
 
 ## Padding
 

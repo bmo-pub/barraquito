@@ -14,6 +14,19 @@ auto const mesh = bq::bqd.view(bq::mapped_file("terrain.bqd")).value();
 auto const positions = mesh.as<std::span<vec3 const>>("Streams/Vertices/Positions"_loc);   // no copy
 ```
 
+## Why Barraquito
+
+- **One type for all data.** Configuration, messages, metadata and large binary arrays are all
+  Documents. You do not need a DTO class or a serializer for each type.
+- **Types are a separate layer.** Payloads are bytes. The code that reads a value states its type,
+  and a Codec converts the bytes. The same code moves, merges and stores any kind of data.
+- **One simple node.** Every Entry is a value, a sequence and a dictionary at the same time, so
+  code that reads it needs fewer branches.
+- **Binary data with no copies.** An array goes from a mapped file to the GPU with no copies, and
+  its metadata stays in the same Document.
+
+Read more in [Why Barraquito](explanation/why-barraquito.md).
+
 ## Where to start
 
 | You want to | Go to |

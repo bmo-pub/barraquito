@@ -34,6 +34,7 @@ Each guide solves one task. The guides expect that you know the basics from the
 ## Measure speed
 
 - [Run the benchmark](benchmark/run-the-benchmark.md)
+- [Compare two benchmark runs](benchmark/compare-two-runs.md)
 
 ## Use the bqt tool
 

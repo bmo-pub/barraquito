@@ -37,7 +37,7 @@ po::options_description options_description() {
                      quick_timing.min_seconds, quick_timing.warmup_seconds)
              .c_str())
         ("threads", po::value<int>()->value_name("N"),
-         "helper threads of the parallel bqz rows (default: min(logical cpus, 8))")
+         "threads of the parallel bqz rows, the calling thread included (default: min(logical cpus, 8))")
         ("inputs", po::value<std::string>()->value_name("GLOBS"),
          "measure and convert only the inputs whose stems match, such as base,third-party/*")
         ("formats", po::value<std::string>()->value_name("GLOBS"),
