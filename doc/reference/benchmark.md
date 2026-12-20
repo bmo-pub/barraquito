@@ -3,7 +3,7 @@
 `benchmark [OPTION]...`
 
 The program that measures the load and save speed of Barraquito and the third-party libraries.
-It reads its inputs from one data folder and writes one result file. The source is in
+It reads its inputs from one or more data folders and writes one result file. The source is in
 `src/benchmark/`. To run it, see [Run the benchmark](../how-to/benchmark/run-the-benchmark.md).
 For the measured results, see [Benchmark results](benchmark-results.md). For what the results
 mean, see [Benchmarks](../explanation/benchmarks.md).
@@ -12,13 +12,13 @@ mean, see [Benchmarks](../explanation/benchmarks.md).
 
 | Option | Effect |
 |---|---|
-| `--data=DIR` | the data folder. Default: see [Data folder](#data-folder) |
+| `--data=DIR` | a data folder; give it more than once for more folders. Default: see [Data folders](#data-folders) |
 | `--out=FILE` | the result file; `-` writes it to the standard output. Default: `result-<host>.txt` in the current folder. An existing file is overwritten |
 | `--rounds=N` | timing rounds per row. Default: 5 |
 | `--min-time=SECONDS` | the least time of one measurement. Default: 0.15 |
 | `--warmup=SECONDS` | the warm-up time per row. Default: 0.1 |
 | `--quick` | `--rounds=3 --min-time=0.05 --warmup=0.05`. An explicit timing option overrides its value |
-| `--inputs=GLOBS` | only the inputs whose stems match, for example `base,boost-json/*`. The program converts only these inputs |
+| `--inputs=GLOBS` | only the inputs whose stems match, for example `benchmark-data/base,boost-json-data/*`. The program converts only these inputs |
 | `--formats=GLOBS` | only the rows of these Formats, for example `bqd,json+lz4` |
 | `--libraries=GLOBS` | only the rows of these libraries, for example `bq,bq-arena,rapidjson`. A glob also matches a library with a thread suffix: `bq` selects `bqz:bq/1` and `bqz:bq/N` |
 | `--no-load`, `--no-save` | no load rows, or no save rows. Both together are an error |
@@ -34,35 +34,51 @@ character). A pattern matches the whole name. Each pattern must match at least o
 the program stops with an error that lists the names that exist. The reference rows
 (`bqd:bq-arena` for loads, `bqd:bq` for saves) always run.
 
-## Data folder
+## Data folders
 
-The program uses the first data folder that it finds:
+The program uses the first of these that gives at least one folder:
 
-1. the folder that `--data=DIR` names;
+1. the folders that the `--data=DIR` options name, in their order. A folder that does not exist
+   stops the run (`no data folder: <path>`);
 2. `data/` next to the program;
-3. `dep/benchmark-data/` of the source tree that built the program (its absolute path is
-   compiled in).
+3. the benchmark data folders of the build that made the program: the packages of
+   `build/benchmark-data.toml` that the build found, in manifest order (`boost-json-data`, then
+   `benchmark-data`). Their absolute paths are compiled in; a folder that is missing at run time
+   is skipped.
 
-The program scans the folder and its sub-folders. Sub-folders exist only for attribution and
-management; all inputs are equal.
+When no folder is left, the program stops with exit code 1. The program scans each folder and its
+sub-folders. Sub-folders exist only for attribution and management; all inputs are equal.
 
-- **Input.** One stem: the file name without the Format extension, with its sub-folder. For
-  example `mesh1` or `boost-json/canada`.
+- **Input.** One stem: `<folder name>/<relative path>`, the file name without the Format
+  extension. The first part is the name of the data folder itself. For example
+  `benchmark-data/mesh1` or `boost-json-data/canada`. Two data folders with the same name give the
+  same stem names; the program does not check this.
 - **Source.** For each stem, the existing file of the highest priority: `bqd` > `bqz` >
   `msgpack` > `cbor` > `bson` > `json` > `xml`. The `.json.lz4` and `.msgpack.lz4` files are
   never sources.
 - **Conversion.** At startup, before any timing, the program reads each source into a Document
   and writes every missing measured Format next to it as `<stem>.<ext>`, one file at a time. This
-  includes `<stem>.json.lz4` and `<stem>.msgpack.lz4`. An existing file is used as it is. To make
-  a file again, delete it. The first run on the full data folder writes about 2 GB.
+  includes `<stem>.json.lz4` and `<stem>.msgpack.lz4`. The files go next to their sources also
+  inside package folders in `build/dep/`. A reinstall of the package (a new version, or
+  `scons fetch --force` on your own copy) deletes them, and the next run makes them again. An existing file is used as it is. To make a file again, delete it.
+  The first run on the full data folders writes about 2 GB.
 - **Writable folder.** If the program must make a file and cannot, it stops with exit code 1.
-- **Other files.** The program ignores `.md` and license files. It names other unknown files in
-  one note line of the result file.
+- **Other files.** The program ignores `.md` files, license files and hidden files (their names
+  start with `.`, for example the tinydep marker). It names other unknown files in one note line
+  of the result file.
 
 After the first run, every Format is in the folder, so the source of a stem is the bqd file that
-an earlier run made. For example, `boost-json/canada.bqd` made from `canada.json`.
+an earlier run made. For example, `boost-json-data/canada.bqd` made from `canada.json`.
 
-### Data archive
+Results from before the stem names started with the folder name (for example `boost-json/canada`)
+do not match newer results. Rename the stems before you compare them.
+
+### Data packages
+
+| Package | Content | Get it |
+|---|---|---|
+| `boost-json-data` | the 14 benchmark files of Boost.JSON, unchanged (`canada`, `citm_catalog`, `twitter`, …; 15 MB), with `LICENSE_1_0.txt`; from the Boost release | `scons fetch --benchmark` |
+| `benchmark-data` | the benchmark data archive | unpack the archive into `build/dep/benchmark-data/`, or set `BQ_BENCHMARK_DATA_ROOT` |
 
 The benchmark data archive unpacks as `benchmark-data/`:
 
@@ -70,13 +86,9 @@ The benchmark data archive unpacks as `benchmark-data/`:
 |---|---|
 | `README.md` | the input rule |
 | `*.bqd` | the 7 samples: real 3D asset Documents (`base`, `character-shape`, `graphics`, `mesh1`, `mesh2`, `regular.anim`, `texture-2582528830`) |
-| `boost-json/` | the 14 benchmark files of Boost.JSON, unchanged (`canada`, `citm_catalog`, `twitter`, …; 15 MB), with `LICENSE_1_0.txt` and a `README.md` that names the source: Boost 1.92.0, `libs/json/bench/data/` |
 
-Other third-party data goes into its own sub-folder, with its own license and attribution.
-
-`python build/fetch.py --benchmark` copies the Boost.JSON files into
-`dep/benchmark-data/boost-json/` from the Boost release. It does not overwrite existing files.
-It does not get the samples.
+Other third-party data goes into its own sub-folder or package, with its own license and
+attribution.
 
 ## Formats and rows
 
@@ -147,8 +159,8 @@ The header lines give:
   power source (`AC`, `battery` or `unknown`) and the compiler;
 - the library versions, the Formats, the timing values, the threads, the pinned CPU, the filters
   and `--diagnostics`;
-- the data folder, the number of files made and the conversion time, and the source of each
-  input;
+- the data folders (`# data:`, a comma-separated list), the number of files made and the
+  conversion time, and the source of each input;
 - notes: Formats and libraries that are not in the build, failed conversions, ignored files and
   skipped inputs.
 
@@ -171,7 +183,7 @@ failed shows `# failed: <input>: <message>`.
 | Code | Meaning |
 |---|---|
 | 0 | the run finished and the result file is complete |
-| 1 | no data folder, no input, a data folder that is not writable, or a result file that cannot be written |
+| 1 | no data folder, a `--data` folder that does not exist, no input, a data folder that is not writable, or a result file that cannot be written |
 | 2 | an option error |
 
 ## Related

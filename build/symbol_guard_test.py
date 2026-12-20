@@ -87,7 +87,7 @@ class NmTest(unittest.TestCase):
         self.assertEqual(len(problems), 2)
         self.assertIn('Expat', problems[0])
         self.assertIn('#define XML_SetNewHandler bq_XML_SetNewHandler', problems[0])
-        self.assertIn('dep/expat_rename.h', problems[0])
+        self.assertIn('src/glue/expat_rename.h', problems[0])
         self.assertNotIn('#define', problems[1])
 
 

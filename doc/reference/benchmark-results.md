@@ -32,7 +32,7 @@ The reference is the Barraquito row of the same Format and file: `bq-arena` for 
 writes. These ratios are not the `rel_time` column of the result file (which is relative to
 bqd); they divide the `ns` values of the two rows. The MessagePack and XML files are the Boost.JSON
 files written by Barraquito's Native writers (see
-[`benchmark` reference: Data folder](benchmark.md#data-folder)).
+[`benchmark` reference: Data folders](benchmark.md#data-folders)).
 
 ### JSON
 

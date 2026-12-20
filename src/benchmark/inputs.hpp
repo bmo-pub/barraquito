@@ -4,7 +4,6 @@
 #include <filesystem>
 #include <functional>
 #include <map>
-#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -31,10 +30,12 @@ inline constexpr std::array<format, 9> formats{{
     {"msgpack+lz4", "msgpack.lz4", false},
 }};
 
-// All files of one stem in one folder of the data folder.
+// All files of one stem in one folder of a data folder.
 struct input {
-    // The path of the stem relative to the data folder, with '/' separators.
+    // `<root folder name>/<path of the stem relative to the data folder>`, with '/' separators.
     std::string name;
+    // The data folder that holds the stem.
+    std::filesystem::path root;
     // The source format, or empty when the stem has no source file.
     std::string source;
     std::map<std::string, std::filesystem::path, std::less<>> files;
@@ -42,12 +43,15 @@ struct input {
 
 struct inventory {
     std::vector<input> inputs;
-    // Files of unknown extensions, relative to the data folder; not .md or license files.
+    // Files of unknown extensions, named like stems; not .md, license or hidden files.
     std::vector<std::string> ignored;
 };
 
-// Scans the folder recursively and applies the input rule.
-inventory scan(std::filesystem::path const& folder);
+// Scans each data folder recursively and applies the input rule.
+inventory scan(std::span<std::filesystem::path const> folders);
+
+// `file` of the stem, named like the stem: `<root folder name>/<relative path>`.
+std::string name_in_data(input const& stem, std::filesystem::path const& file);
 
 // A file of a stem that does not exist yet: made from the source of the stem.
 struct missing_file {
@@ -60,10 +64,11 @@ struct missing_file {
 std::vector<missing_file> missing_files(input const& stem,
                                         std::span<std::string_view const> buildable);
 
-// The data folder: `option` (--data) when given, else `data/` next to the program, else
-// `built_in` (dep/benchmark-data of the build). Nothing when none of them is a folder.
-std::optional<std::filesystem::path> find_data_folder(
-    std::optional<std::filesystem::path> const& option, std::filesystem::path const& program,
-    std::filesystem::path const& built_in);
+// The data folders: the `options` (--data) when given, else `data/` next to the program, else the
+// present folders of `built_in` (the benchmark data packages of the build). Empty when none is
+// found. The options are returned also when they are not folders.
+std::vector<std::filesystem::path> find_data_folders(
+    std::span<std::filesystem::path const> options, std::filesystem::path const& program,
+    std::span<std::filesystem::path const> built_in);
 
 } // namespace bq::benchmark

@@ -5,11 +5,9 @@ result-*.txt
 *.log
 .clang-format
 .obsidian
-/dep/*
-!/dep/README.md
-!/dep/rapidyaml.cpp
-!/dep/ryml_private.hpp
-!/dep/expat_config.h
-!/dep/expat_rename.h
+build/dep/
+build/.cache/
+build/intermediate/
+build/tinydep.py
 src/examples/app.out.*
 src/examples/terrain.*

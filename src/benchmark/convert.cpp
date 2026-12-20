@@ -66,14 +66,9 @@ bool write_file(fs::path const& file, bytes const& content) {
     return !error;
 }
 
-std::string name_in_data(fs::path const& file, fs::path const& data) {
-    return file.lexically_relative(data).generic_string();
-}
-
 } // namespace
 
-std::expected<conversion, std::string> convert(inventory const& found, fs::path const& data,
-                                               std::ostream& err) {
+std::expected<conversion, std::string> convert(inventory const& found, std::ostream& err) {
     auto const start = std::chrono::steady_clock::now();
     auto const plan = plan_conversion(found);
     std::set<fs::path> folders;
@@ -95,7 +90,7 @@ std::expected<conversion, std::string> convert(inventory const& found, fs::path 
             document = w.source->read(read_file(source_file));
         } catch (std::exception const& failure) {
             result.failures.push_back(
-                std::format("{}: {}", name_in_data(source_file, data), failure.what()));
+                std::format("{}: {}", name_in_data(*w.in, source_file), failure.what()));
             continue;
         }
         for (auto const& file : w.files) {
@@ -104,7 +99,7 @@ std::expected<conversion, std::string> convert(inventory const& found, fs::path 
                 content = find_measured_format(file.format)->write(document);
             } catch (std::exception const& failure) {
                 result.failures.push_back(
-                    std::format("{}: {}", name_in_data(file.path, data), failure.what()));
+                    std::format("{}: {}", name_in_data(*w.in, file.path), failure.what()));
                 continue;
             }
             if (!write_file(file.path, content)) {

@@ -80,7 +80,7 @@ bson_corpus load_bson_corpus() {
         }
     }
     std::ranges::sort(files);
-    BOOST_TEST_REQUIRE(files.size() == bson_corpus_files, "dep/bson-corpus must be at 4597fe9");
+    BOOST_TEST_REQUIRE(files.size() == bson_corpus_files, "bson-corpus must be at 4597fe9");
     bson_corpus corpus;
     for (auto const& path : files) {
         auto const suite = bq::json.read<bq::doc>(contents(path));
@@ -179,7 +179,7 @@ template <class Check>
 void for_each_bson_file(Check check) {
     auto const names = bson_files();
     BOOST_TEST_REQUIRE(names.size() == json_test_data_files,
-                       "dep/json_test_data must be at v3.2.0");
+                       "json_test_data must be at v3.2.0");
     std::size_t skips_found = 0;
     for (auto const& name : names) {
         if (json_test_data_skipped.contains(name)) {

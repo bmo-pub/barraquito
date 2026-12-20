@@ -384,19 +384,19 @@ BOOST_AUTO_TEST_CASE(rfc8949_appendix_a_tests_read_to_their_decoded_documents_an
                      "rfc8949-appendixA/mt3", "rfc8949-appendixA/mt4", "rfc8949-appendixA/mt5",
                      "rfc8949-appendixA/mt6", "rfc8949-appendixA/mt7-float",
                      "rfc8949-appendixA/mt7-simple", "rfc8949-appendixA/streaming"});
-    BOOST_TEST(count == 81u, "dep/cbor-test-vectors must be at 7e84843");
+    BOOST_TEST(count == 81u, "cbor-test-vectors must be at 7e84843");
 }
 
 BOOST_AUTO_TEST_CASE(rfc8949_good_tests_read_to_their_decoded_documents_and_write_back) {
-    BOOST_TEST(check_files({"rfc8949/good"}) == 88u, "dep/cbor-test-vectors must be at 7e84843");
+    BOOST_TEST(check_files({"rfc8949/good"}) == 88u, "cbor-test-vectors must be at 7e84843");
 }
 
 BOOST_AUTO_TEST_CASE(rfc8949_bad_tests_fail_to_read) {
-    BOOST_TEST(check_files({"rfc8949/bad"}) == 47u, "dep/cbor-test-vectors must be at 7e84843");
+    BOOST_TEST(check_files({"rfc8949/bad"}) == 47u, "cbor-test-vectors must be at 7e84843");
 }
 
 BOOST_AUTO_TEST_CASE(spike_tests_read_to_their_decoded_documents_and_write_back) {
-    BOOST_TEST(check_files({"spike/spike"}) == 1165u, "dep/cbor-test-vectors must be at 7e84843");
+    BOOST_TEST(check_files({"spike/spike"}) == 1165u, "cbor-test-vectors must be at 7e84843");
 }
 
 BOOST_AUTO_TEST_SUITE_END()

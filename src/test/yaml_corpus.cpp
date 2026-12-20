@@ -140,7 +140,7 @@ BOOST_AUTO_TEST_SUITE(yaml_corpus)
 
 BOOST_AUTO_TEST_CASE(error_cases_fail_in_both_profiles) {
     auto const cases = test_cases();
-    BOOST_TEST_REQUIRE(cases.size() == 402u, "dep/yaml-test-suite must be on the data branch");
+    BOOST_TEST_REQUIRE(cases.size() == 402u, "yaml-test-suite must be on the data branch");
     std::size_t checked = 0;
     for (auto const& test : cases) {
         if (!test.has("error") || skipped_cases.contains(test.id)) {
@@ -159,7 +159,7 @@ BOOST_AUTO_TEST_CASE(error_cases_fail_in_both_profiles) {
 // encodings) without a skip-list entry.
 BOOST_AUTO_TEST_CASE(valid_cases_read_in_both_profiles_or_are_unsupported) {
     auto const cases = test_cases();
-    BOOST_TEST_REQUIRE(cases.size() == 402u, "dep/yaml-test-suite must be on the data branch");
+    BOOST_TEST_REQUIRE(cases.size() == 402u, "yaml-test-suite must be on the data branch");
     std::size_t checked = 0;
     for (auto const& test : cases) {
         if (test.has("error") || skipped_cases.contains(test.id)) {
@@ -180,7 +180,7 @@ BOOST_AUTO_TEST_CASE(valid_cases_read_in_both_profiles_or_are_unsupported) {
 // with several fails `unsupported`. Native Forms do not occur in these files.
 BOOST_AUTO_TEST_CASE(single_document_cases_match_their_json) {
     auto const cases = test_cases();
-    BOOST_TEST_REQUIRE(cases.size() == 402u, "dep/yaml-test-suite must be on the data branch");
+    BOOST_TEST_REQUIRE(cases.size() == 402u, "yaml-test-suite must be on the data branch");
     std::size_t checked = 0;
     for (auto const& test : cases) {
         if (test.has("error") || !test.has("in.json") || skipped_cases.contains(test.id)) {

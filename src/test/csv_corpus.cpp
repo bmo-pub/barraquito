@@ -59,7 +59,7 @@ std::vector<std::string> csv_names() {
         }
     }
     std::ranges::sort(names);
-    BOOST_TEST_REQUIRE(names.size() == corpus_files, "dep/csv-spectrum must be at 2.0.0");
+    BOOST_TEST_REQUIRE(names.size() == corpus_files, "csv-spectrum must be at 2.0.0");
     return names;
 }
 

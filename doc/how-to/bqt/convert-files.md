@@ -3,7 +3,7 @@
 Use this guide to change the Format of a file, or to merge several files into one, from the
 command line. The examples use `app.json` and `override.yaml` from `src/examples`.
 
-`bqt` is in `bin/<config>/tool/bqt` after `scons bqt`. See [Build reference](../../reference/build.md).
+`bqt` is in `bin/<build_name>/tool/bqt` after `scons bqt`. See [Build reference](../../reference/build.md).
 
 ## Convert a file
 

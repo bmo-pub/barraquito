@@ -251,4 +251,4 @@ cd build
 scons toolchain=gcc variant=release bqt
 ```
 
-The binary is `bin/<config>/tool/bqt`. See [Build reference](build.md).
+The binary is `bin/<build_name>/tool/bqt`. See [Build reference](build.md).

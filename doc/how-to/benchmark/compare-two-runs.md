@@ -11,6 +11,9 @@ result files, see [Run the benchmark](run-the-benchmark.md).
 2. Compare the `#` header lines of the two result files. The CPU, compiler, library versions,
    timing values, threads and filters must be the same. Only the start time and the conversion
    line can differ.
+3. Make sure that the two files use the same stem names. Results from older builds name the
+   Boost.JSON files `boost-json/<name>` and the samples `<name>`; now they are
+   `boost-json-data/<name>` and `benchmark-data/<name>`. Rename them in the older file first.
 
 ## Compare the rows
 
@@ -29,14 +32,14 @@ result files, see [Run the benchmark](run-the-benchmark.md).
 
    Use `sort -g -k1` to see the largest decreases.
 2. For each row of interest, read the change:
-   - **Parser files** (the `boost-json/` inputs): a change of less than about 11% is noise.
+   - **Parser files** (the `boost-json-data/` inputs): a change of less than about 11% is noise.
    - **Samples**: one sample can change by up to 3× between runs (see
      [Benchmarks: Fresh memory](../../explanation/benchmarks.md#fresh-memory)). Compare the
      geometric mean of a row over all 7 samples, not one sample. This prints the geometric mean
-     of `rel_time` over the inputs that are not in a sub-folder. Run it for each file:
+     of `rel_time` over the inputs directly in `benchmark-data/`. Run it for each file:
 
      ```sh
-     awk '/^#/ || $1 == "input" || $7 == "-" || $1 ~ /\// { next }
+     awk '/^#/ || $1 == "input" || $7 == "-" || $1 !~ /^benchmark-data\/[^\/]*$/ { next }
           { key = $2 " " $3; sum[key] += log($7); n[key]++ }
           END { for (key in sum) printf "%-34s %8.3f\n", key, exp(sum[key] / n[key]) }' \
          result-a.txt | sort

@@ -67,7 +67,7 @@ std::vector<config_file> checked_files() {
             checked.push_back(std::move(file));
         }
     }
-    BOOST_TEST_REQUIRE(!checked.empty(), "dep/UnrealEngine/Engine/Config has no .ini files");
+    BOOST_TEST_REQUIRE(!checked.empty(), "UnrealEngine/Engine/Config has no .ini files");
     BOOST_TEST(skipped_count == skipped.size(), "every skipped file must exist");
     return checked;
 }

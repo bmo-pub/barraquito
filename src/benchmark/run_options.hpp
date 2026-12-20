@@ -8,6 +8,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <vector>
 
 namespace bq::benchmark {
 
@@ -20,7 +21,8 @@ struct sampling {
 inline constexpr sampling quick_timing{.rounds = 3, .min_seconds = 0.05, .warmup_seconds = 0.05};
 
 struct run_options {
-    std::optional<std::filesystem::path> data;
+    // The --data folders, in the order given.
+    std::vector<std::filesystem::path> data;
     // The result file; "-" is standard output. Without it, result-<host>.txt.
     std::optional<std::filesystem::path> out;
     sampling timing;

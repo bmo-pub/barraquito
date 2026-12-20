@@ -134,7 +134,16 @@ plan plan_of(inventory const& found) {
     return result;
 }
 
-void write_header(std::ostream& result, run_options const& options, fs::path const& data,
+std::string folder_list(std::vector<fs::path> const& folders) {
+    std::vector<std::string> names;
+    for (auto const& folder : folders) {
+        names.push_back(folder.string());
+    }
+    return joined(names);
+}
+
+void write_header(std::ostream& result, run_options const& options,
+                  std::vector<fs::path> const& data,
                   inventory const& found, conversion const& made, plan const& work,
                   bool pinned) {
     result << std::format("# benchmark, {}\n", now_text());
@@ -163,11 +172,11 @@ void write_header(std::ostream& result, run_options const& options, fs::path con
         result << "# diagnostics: bq-arena-reuse rows (bq-arena loads into one buffer kept "
                   "between calls)\n";
     }
-    result << std::format("# data: {}\n", data.string());
+    result << std::format("# data: {}\n", folder_list(data));
     result << std::format("# conversion: {} files made in {:.1f} s\n", made.files, made.seconds);
     for (auto const* in : work.measured) {
         result << std::format("# input {}: source {}\n", in->name,
-                              in->files.at(in->source).lexically_relative(data).generic_string());
+                              name_in_data(*in, in->files.at(in->source)));
     }
     if (!not_built.empty()) {
         result << std::format("# note: formats not in this build, no rows and no files: {}\n",
@@ -252,7 +261,8 @@ void measure_all(std::ostream& result, std::ostream& err, plan const& work,
 } // namespace
 
 int run_benchmark(std::span<std::string const> arguments, fs::path const& program,
-                  fs::path const& built_in_data, std::ostream& out, std::ostream& err) {
+                  std::span<fs::path const> built_in_data, std::ostream& out,
+                  std::ostream& err) {
     auto const parsed = parse_command_line(arguments);
     if (!parsed) {
         err << "benchmark: " << parsed.error() << '\n' << usage();
@@ -271,20 +281,24 @@ int run_benchmark(std::span<std::string const> arguments, fs::path const& progra
             return 2;
         }
     }
-    auto const data = find_data_folder(options.data, program, built_in_data);
+    auto const data = find_data_folders(options.data, program, built_in_data);
     std::error_code error;
-    if (!data || !fs::is_directory(*data, error)) {
-        err << "benchmark: no data folder: "
-            << (data ? data->string()
-                     : "use --data=DIR, or put data/ next to the program (" + program.string() + ")")
-            << '\n';
+    if (data.empty()) {
+        err << "benchmark: no data folder: use --data=DIR, or put data/ next to the program ("
+            << program.string() << ")\n";
         return 1;
+    }
+    for (auto const& folder : data) {
+        if (!fs::is_directory(folder, error)) {
+            err << "benchmark: no data folder: " << folder.string() << '\n';
+            return 1;
+        }
     }
     inventory found;
     try {
-        found = scan(*data);
+        found = scan(data);
     } catch (fs::filesystem_error const& failure) {
-        err << "benchmark: cannot scan the data folder: " << failure.what() << '\n';
+        err << "benchmark: cannot scan the data folders: " << failure.what() << '\n';
         return 1;
     }
     if (auto const problem = unmatched(options.inputs, input_names(found), "inputs")) {
@@ -292,7 +306,7 @@ int run_benchmark(std::span<std::string const> arguments, fs::path const& progra
         return 2;
     }
     keep_selected_inputs(found, options.inputs);
-    auto const made = convert(found, *data, err);
+    auto const made = convert(found, err);
     if (!made) {
         err << "benchmark: " << made.error() << '\n';
         return 1;
@@ -300,7 +314,7 @@ int run_benchmark(std::span<std::string const> arguments, fs::path const& progra
     if (made->files > 0) {
         // The source stays the file that the new files were made from.
         auto const before = std::move(found);
-        found = scan(*data);
+        found = scan(data);
         keep_selected_inputs(found, options.inputs);
         for (auto& in : found.inputs) {
             auto const old = std::ranges::find(before.inputs, in.name, &input::name);
@@ -311,7 +325,7 @@ int run_benchmark(std::span<std::string const> arguments, fs::path const& progra
     }
     auto const work = plan_of(found);
     if (work.measured.empty()) {
-        err << "benchmark: no input in the data folder " << data->string() << '\n';
+        err << "benchmark: no input in the data folders " << folder_list(data) << '\n';
         return 1;
     }
 
@@ -335,7 +349,7 @@ int run_benchmark(std::span<std::string const> arguments, fs::path const& progra
     if (options.cpu && !pinned) {
         err << "benchmark: note: cannot pin to cpu " << *options.cpu << ", not pinned\n";
     }
-    write_header(result, options, *data, found, *made, work, pinned);
+    write_header(result, options, data, found, *made, work, pinned);
     measure_all(result, err, work, options);
     bq::set_default_executor(nullptr);
     return result ? 0 : 1;

@@ -17,7 +17,7 @@ The finished program is [`src/examples/config.cpp`](../../src/examples/config.cp
 You need:
 
 - a C++23 compiler: GCC 14, a recent Clang, or a recent MSVC;
-- Python 3 and SCons;
+- Python 3.11 or later and SCons;
 - a copy of the Barraquito source tree.
 
 This tutorial uses GCC on Linux. On another platform, change the compiler commands.
@@ -27,13 +27,13 @@ This tutorial uses GCC on Linux. On another platform, change the compiler comman
 From the root of the Barraquito source tree, get the dependencies and build the library:
 
 ```sh
-python build/fetch.py
 cd build
+scons fetch
 scons toolchain=gcc variant=release library
 cd ..
 ```
 
-`fetch.py` downloads Boost, lz4, rapidyaml and Expat into `dep/`. SCons compiles the library into
+`scons fetch` downloads Boost, lz4, rapidyaml and Expat into `build/dep/`. SCons compiles the library into
 `bin/gcc-release/lib/libbarraquito.a`. The first build takes a few minutes.
 
 Set a variable that points to the source tree. The next steps use it:
@@ -90,7 +90,7 @@ int main() {
 Compile and run it:
 
 ```sh
-g++ -std=c++23 -O2 -I$BQ/src/root -I$BQ/dep/boost config.cpp \
+g++ -std=c++23 -O2 -I$BQ/src/root -I$BQ/build/dep/boost config.cpp \
     $BQ/bin/gcc-release/lib/libbarraquito.a -o config
 ./config
 ```

@@ -22,8 +22,9 @@ po::options_description options_description() {
     constexpr sampling full;
     po::options_description description("Options");
     description.add_options()
-        ("data", po::value<std::string>()->value_name("DIR"),
-         "data folder (default: data/ next to the program, then dep/benchmark-data of the build)")
+        ("data", po::value<std::vector<std::string>>()->composing()->value_name("DIR"),
+         "data folder, may be given more than once (default: data/ next to the program, else the "
+         "benchmark data folders of the build)")
         ("out", po::value<std::string>()->value_name("FILE"),
          "result file, - for standard output (default: result-<host>.txt)")
         ("rounds", po::value<int>()->value_name("N"),
@@ -109,7 +110,9 @@ std::expected<run_options, std::string> parse_command_line(std::span<std::string
         result.timing = quick_timing;
     }
     if (values.count("data")) {
-        result.data = values["data"].as<std::string>();
+        for (auto const& folder : values["data"].as<std::vector<std::string>>()) {
+            result.data.emplace_back(folder);
+        }
     }
     if (values.count("out")) {
         result.out = values["out"].as<std::string>();

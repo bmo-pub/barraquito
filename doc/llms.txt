@@ -51,9 +51,10 @@ rules and the traps, on one page. All paths below are relative to this file.
 ## Reference: tools and build
 
 - [`bqt`](reference/bqt.md): pipeline, option binding, Payload References (`--ref`, `--deref`), payload mode, exit codes
-- [`benchmark`](reference/benchmark.md): the benchmark program's options, data folder, rows, result file columns, exit codes
+- [`benchmark`](reference/benchmark.md): the benchmark program's options, data folders, rows, result file columns, exit codes
 - [Benchmark results](reference/benchmark-results.md): the measured tables on one machine with GCC, Clang and MSVC
 - [Build reference](reference/build.md): SCons variables and targets, output folders, dependencies
+- [Dependencies reference](reference/dependencies.md): third-party packages, their sources, licenses and test notes
 
 ## How-to guides
 

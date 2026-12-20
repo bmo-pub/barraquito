@@ -1,22 +1,124 @@
 import os
 import subprocess
 import sys
+import urllib.request
+from pathlib import Path
+
+
+def configuration_error(*messages):
+    for message in messages:
+        print(f'barraquito: error: {message}')
+    Exit(1)
+
+
+def configuration_note(message):
+    print(f'barraquito: note: {message}')
+
+
+if sys.version_info < (3, 11):
+    configuration_error('the build needs Python 3.11 or later; SCons runs on Python '
+                        f'{sys.version.split()[0]}')
 
 sys.path.insert(0, Dir('#').abspath)
-import deps
-import fetch
 import symbol_guard
 
-for fetch_flag, _ in fetch.FLAGS:
-    AddOption(fetch_flag, dest=f'fetch_{fetch_flag[2:]}', action='store_true')
+TINYDEP_PATH = File('#/tinydep.py').abspath
+TINYDEP_URL = 'https://github.com/bmo-pub/tinydep/releases/latest/download/tinydep.py'
 
-# `scons fetch` runs build/fetch.py, the only step that uses the network.
+
+def fetch_option(flag):
+    return f'fetch_{flag[2:]}'
+
+
+class Group:
+    """The packages of one build/*.toml manifest.
+
+    `label` comes before a package name in the build output. `fetch_flag` is the `scons fetch`
+    option that fetches the group ('' for always); `contents` names the group in that option's
+    help. A group without a fetch flag has `manual_texts`: for each package, how to supply it.
+    """
+
+    def __init__(self, manifest, label, contents='', fetch_flag=None, manual_texts=None):
+        self.manifest = manifest
+        self.label = label
+        self.contents = contents
+        self.fetch_flag = fetch_flag
+        self.manual_texts = manual_texts
+
+    def fetch_command(self):
+        return f'scons fetch {self.fetch_flag}'.strip()
+
+    def is_fetched(self):
+        if self.fetch_flag is None:
+            return False
+        return (not self.fetch_flag or GetOption(fetch_option(self.fetch_flag)) or
+                GetOption('fetch_all'))
+
+
+# In fetch and lookup order. A group's name is its manifest file.
+GROUPS = {group.manifest: group for group in (
+    Group('tinydep.toml', '', fetch_flag=''),
+    Group('tests.toml', 'corpus', 'test corpora', '--tests'),
+    Group('benchmark.toml', 'benchmark baseline', 'benchmark baselines', '--benchmark'),
+    Group('benchmark-data.toml', 'benchmark data', 'benchmark data', '--benchmark'),
+    Group('manual.toml', 'corpus', manual_texts={
+        'UnrealEngine': 'copy the Engine/Config folder of an Unreal Engine install or an Unreal '
+                        'game into build/dep/UnrealEngine/Engine/Config',
+    }),
+)}
+BASELINE = GROUPS['benchmark.toml']
+DATA = GROUPS['benchmark-data.toml']
+
+
+def fetch_flag_help():
+    texts = {}
+    for group in GROUPS.values():
+        if group.fetch_flag:
+            texts.setdefault(group.fetch_flag, []).append(group.contents)
+    flags = [(flag, f'also fetch the {" and ".join(contents)}') for flag, contents in texts.items()]
+    return flags + [
+        ('--all', 'fetch every package that can be fetched'),
+        ('--force', 'also replace build/dep folders without a .tinydep marker (your own copies)'),
+    ]
+
+
+FETCH_FLAG_HELP = fetch_flag_help()
+for fetch_flag, _ in FETCH_FLAG_HELP:
+    AddOption(fetch_flag, dest=fetch_option(fetch_flag), action='store_true')
+
+
+def download_tinydep():
+    print(f'barraquito: downloading {TINYDEP_URL}')
+    try:
+        with urllib.request.urlopen(TINYDEP_URL, timeout=60) as response:
+            script = response.read()
+    except OSError as error:
+        configuration_error(f'cannot download tinydep: {error}')
+    partial = TINYDEP_PATH + '.part'
+    with open(partial, 'wb') as file:
+        file.write(script)
+    os.replace(partial, TINYDEP_PATH)
+
+
+def fetch_manifests():
+    return [File(f'#/{group.manifest}').abspath for group in GROUPS.values() if group.is_fetched()]
+
+
+# `scons fetch` is the only step that uses the network. It never replaces build/tinydep.py; to
+# update it, delete it and fetch.
 if 'fetch' in COMMAND_LINE_TARGETS:
-    fetch_flags = [flag for flag, _ in fetch.FLAGS if GetOption(f'fetch_{flag[2:]}')]
-    fetch_status = subprocess.call([sys.executable, File('#/fetch.py').abspath] + fetch_flags)
+    if not os.path.isfile(TINYDEP_PATH):
+        download_tinydep()
+    fetch_status = subprocess.call([sys.executable, TINYDEP_PATH, '-C', Dir('#').abspath] +
+                                   fetch_manifests() +
+                                   (['--force'] if GetOption('fetch_force') else []))
     if fetch_status or COMMAND_LINE_TARGETS == ['fetch']:
         Exit(fetch_status)
     Alias('fetch', [])
+elif not os.path.isfile(TINYDEP_PATH):
+    configuration_error('build/tinydep.py is missing; run `scons fetch`')
+
+import tinydep
 
 TOOLCHAINS = ('gcc', 'clang', 'clang-libcxx', 'msvc')
 VARIANTS = ('debug', 'release')
@@ -31,6 +133,9 @@ vars.Add(EnumVariable('crt', 'C and C++ runtime: dynamic, or static for a portab
                       'GCC and Clang -static)',
                       'dynamic', allowed_values=('dynamic', 'static')))
 vars.Add(BoolVariable('sanitize', 'Use AddressSanitizer and UBSan in debug builds', True))
+vars.Add('cflags', 'Extra C compiler flags (Expat), after the build flags', '')
+vars.Add('cxxflags', 'Extra C++ compiler flags, after the build flags', '')
+vars.Add('linkflags', 'Extra linker flags, after the build flags', '')
 
 
 class Format:
@@ -94,32 +199,23 @@ shared = probe['link'] == 'shared'
 # The build and output folder: the config, plus `-shared` for the shared library.
 static_crt = probe['crt'] == 'static'
 if static_crt and shared:
-    print('barraquito: error: crt=static needs link=static')
-    Exit(1)
+    configuration_error('crt=static needs link=static')
 build_name = (f'{config}-shared' if shared else config) + ('-static-crt' if static_crt else '')
 # No ABI promise: the soname changes with every version.
 LIBRARY_VERSION = '0.1'
 
-project = Dir('#/..')
-source_root = project.Dir('src/root')
-
-
-if not GetOption('help'):
-    release_note = fetch.daily_check(
-        deps.MANIFEST, File('#/deps.lock').abspath, project.Dir('dep/.cache').abspath,
-        list_releases=lambda repository: fetch.github_releases(repository, timeout=5))
-    if release_note:
-        print(f'barraquito: note: {release_note}')
-
+project_root = Dir('#/..')
+source_root = project_root.Dir('src/root')
+project = tinydep.Project(Dir('#').abspath)
 
 class Use:
-    """How the build uses one manifest entry of build/deps.py.
+    """How the build uses one package of the build/*.toml manifests.
 
-    The entry is used when one of `formats` is built, or always when `formats` is empty. The build
-    uses the folder `subfolder` of the entry. `define` names the macro for a corpus folder (a
-    string literal, forward slashes) or a benchmark baseline (1). Test `sources` build only when the
-    entry is used and found. `skipped` names what the build skips without the entry; None means
-    the entry is required.
+    The package is used when one of `formats` is built, or always when `formats` is empty. The
+    build uses the folder `subfolder` of the package. `define` names the macro for a corpus folder
+    (a string literal, forward slashes) or a benchmark baseline (1). Test `sources` build only when
+    the package is used and found. `skipped` names what the build skips without the package; None
+    means the package is required.
     """
 
     def __init__(self, skipped, formats=(), subfolder='', define=None, sources=()):
@@ -131,7 +227,7 @@ class Use:
 
 
 DEPENDENCY_USES = {
-    'boost': Use(None, ('json',), 'libs/json/bench/data', 'BQ_CORPUS_JSON_BENCH_DATA'),
+    'boost': Use(None),
     'rapidyaml': Use('the YAML library and tests', ('yaml',)),
     'expat': Use('the XML library and tests', ('xml',)),
     'lz4': Use('the bqz library, tests and benchmark rows', ('bqz',)),
@@ -162,33 +258,92 @@ DEPENDENCY_USES = {
                          define='BQ_BENCHMARK_NLOHMANN_JSON'),
     'msgpack': Use('its benchmark rows', subfolder='include', define='BQ_BENCHMARK_MSGPACK'),
     'pugixml': Use('its benchmark rows', subfolder='src', define='BQ_BENCHMARK_PUGIXML'),
+    'boost-json-data': Use('the Boost.JSON data round-trip test and its benchmark inputs',
+                           define='BQ_CORPUS_JSON_BENCH_DATA'),
+    'benchmark-data': Use('its benchmark inputs'),
 }
 
 
-class LocalDependency:
-    """One manifest entry as this build finds and uses it. `path` is set when it is used."""
+def load_packages():
+    paths = sorted(Path(Dir('#').abspath).glob('*.toml'))
+    unknown = [path.name for path in paths if path.name not in GROUPS]
+    if unknown:
+        configuration_error(f'{", ".join(unknown)}: not a known manifest; known: '
+                            f'{", ".join(GROUPS)}')
+    paths.sort(key=lambda path: list(GROUPS).index(path.name))
+    try:
+        loaded = project.load(paths)
+    except tinydep.Error as error:
+        configuration_error(error)
+    return [(package, GROUPS[package.manifest.name]) for package in loaded]
 
-    def __init__(self, entry, location):
-        self.entry = entry
-        self.location = location
-        self.use = DEPENDENCY_USES[entry.name]
-        self.missing_note = deps.missing_note(entry)
+
+def check_packages(packages):
+    """The use table and the manifests list the same packages; boost-json-data and boost share
+    one download."""
+    by_name = {package.name: package for package, _ in packages}
+    errors = [f'{name}: no entry in DEPENDENCY_USES in build/SConstruct'
+              for name in by_name if name not in DEPENDENCY_USES]
+    errors += [f'{name}: in DEPENDENCY_USES but in no build/*.toml manifest'
+               for name in DEPENDENCY_USES if name not in by_name]
+    errors += [f'{package.name}: no manual text for {group.manifest} in build/SConstruct'
+               for package, group in packages
+               if group.manual_texts is not None and package.name not in group.manual_texts]
+    boost, data = by_name.get('boost'), by_name.get('boost-json-data')
+    if boost and data and boost.fetch != data.fetch:
+        errors.append('boost and boost-json-data need the same `fetch` text (one download for both)')
+    if errors:
+        configuration_error(*errors)
+
+
+class Dependency:
+    """One package as this build finds and uses it. `path` is set when it is used."""
+
+    def __init__(self, package, group):
+        self.package = package
+        self.group = group
+        self.use = DEPENDENCY_USES[package.name]
         self.path = None
+        self.missing = None
+        try:
+            self.found = package.locate()
+        except tinydep.NotFoundError as missing:
+            self.found, self.missing = None, missing
+        except tinydep.Error as error:
+            configuration_error(error)
+        if self.found and self.found.stale:
+            configuration_note(f'{package.name}: out of date, run `{group.fetch_command()}`')
+
+    def root(self):
+        return os.path.abspath(self.found.path)
+
+    def missing_note(self):
+        manual_texts = self.group.manual_texts
+        how = (manual_texts[self.package.name] if manual_texts else
+               f'get it with `{self.group.fetch_command()}`')
+        return f'{self.missing}; {how}'
+
+    def print_skipped(self):
+        configuration_note(f'{self.missing_note()}; skipping {self.use.skipped}')
+
+    def describe(self):
+        labelled = f'{self.group.label} {self.package.name}'.strip()
+        return f'{labelled} ({self.path})' + (' [managed]' if self.found.managed else '')
 
     def is_wanted(self, formats):
         return not self.use.formats or bool(formats.intersection(self.use.formats))
 
 
-dependencies = {entry.name: LocalDependency(
-                    entry, deps.locate(entry, project.Dir('dep').abspath, os.environ))
-                for entry in deps.MANIFEST}
+packages = load_packages()
+check_packages(packages)
+dependencies = {package.name: Dependency(package, group) for package, group in packages}
 
+print(f'barraquito: {build_name}')
 boost = dependencies['boost']
-if not boost.location:
-    print(f'barraquito: error: Boost is required; {boost.missing_note}')
-    Exit(1)
-boost_path = boost.path = boost.location.path
-print(f'barraquito: {build_name}, Boost from {boost.location.origin} ({boost_path})')
+if not boost.found:
+    configuration_error(boost.missing_note())
+boost_path = boost.path = boost.root()
+print(f'barraquito: {boost.describe()}')
 
 
 def select_formats():
@@ -199,13 +354,11 @@ def select_formats():
         if format.name not in selected:
             continue
         dependency = dependencies.get(format.dependency)
-        if dependency and not dependency.location:
+        if dependency and not dependency.found:
             if format.name in requested:
-                print(f'barraquito: error: formats={format.name} needs {format.dependency}; '
-                      f'{dependency.missing_note}')
-                Exit(1)
-            print(f'barraquito: note: {dependency.missing_note}; '
-                  f'skipping {dependency.use.skipped}')
+                configuration_error(f'formats={format.name} needs {format.dependency}; '
+                                    f'{dependency.missing_note()}')
+            dependency.print_skipped()
             continue
         built.add(format.name)
     return built
@@ -216,22 +369,17 @@ print('barraquito: formats: ' +
       (', '.join(name for name in FORMAT_NAMES if name in built_formats) or 'none'))
 format_defines = [(format.define, int(format.name in built_formats)) for format in FORMATS]
 
-DEPENDENCY_LABELS = {deps.LIBRARY: '', deps.TESTS: 'corpus ',
-                     deps.BENCHMARK: 'benchmark baseline '}
-
 
 def use_found_dependencies():
-    for name, dependency in dependencies.items():
+    for dependency in dependencies.values():
         if dependency.use.skipped is None or not dependency.is_wanted(built_formats):
             continue
-        if dependency.location:
-            dependency.path = os.path.join(dependency.location.path,
+        if dependency.found:
+            dependency.path = os.path.join(dependency.root(),
                                            *filter(None, [dependency.use.subfolder]))
-            print(f'barraquito: {DEPENDENCY_LABELS[dependency.entry.group]}{name} from '
-                  f'{dependency.location.origin} ({dependency.path})')
+            print(f'barraquito: {dependency.describe()}')
         else:
-            print(f'barraquito: note: {dependency.missing_note}; '
-                  f'skipping {dependency.use.skipped}')
+            dependency.print_skipped()
 
 
 use_found_dependencies()
@@ -242,29 +390,21 @@ lz4_path = dependencies['lz4'].path
 
 def used_in(group):
     return [dependency for dependency in dependencies.values()
-            if dependency.entry.group == group and dependency.path]
+            if dependency.group is group and dependency.path]
 
 
-def corpus_define(define, path):
-    return (define, '\\"{}\\"'.format(path.replace(os.sep, '/')))
+def quoted_path(path):
+    """A string literal for a preprocessor define, with forward slashes."""
+    return '\\"{}\\"'.format(path.replace(os.sep, '/'))
 
 
-def boost_json_data_defines():
-    """The Boost.JSON data in dep/boost (boost filter of build/deps.py), when JSON is built."""
-    if not boost.is_wanted(built_formats):
-        return []
-    data = os.path.join(boost_path, boost.use.subfolder)
-    if not os.path.isdir(data):
-        print(f'barraquito: note: {boost.use.subfolder} not found in {boost_path}; get it with '
-              f'`python build/fetch.py`; skipping the Boost.JSON data round-trip test')
-        return []
-    return [corpus_define(boost.use.define, data)]
-
-
-corpus_defines = [corpus_define(corpus.use.define, corpus.path)
-                  for corpus in used_in(deps.TESTS)] + boost_json_data_defines()
-benchmark_includes = [baseline.path for baseline in used_in(deps.BENCHMARK)]
-benchmark_defines = [(baseline.use.define, 1) for baseline in used_in(deps.BENCHMARK)]
+# A baseline define is 1; every other define names the package folder.
+folder_defines = [(dependency.use.define, quoted_path(dependency.path))
+                  for dependency in dependencies.values()
+                  if dependency.path and dependency.use.define and dependency.group is not BASELINE]
+benchmark_includes = [baseline.path for baseline in used_in(BASELINE)]
+benchmark_defines = [(baseline.use.define, 1) for baseline in used_in(BASELINE)]
+benchmark_data = [data.path for data in used_in(DATA)]
 
 
 def required_formats(source):
@@ -293,6 +433,24 @@ def by_toolchain(msvc, gnu):
 def add_system_include(target_env, path):
     target_env.Append(CXXFLAGS=by_toolchain([f'/external:I{path}', '/external:W0'],
                                             ['-isystem', path]))
+
+
+# The cflags, cxxflags and linkflags variables. The compile flags go after every flag of the
+# command, so they win over the build flags; call again after a Tool() call resets the commands.
+def use_extra_flags(target_env):
+    target_env.SetDefault(BQ_EXTRA_CFLAGS=Split(target_env['cflags']),
+                          BQ_EXTRA_CXXFLAGS=Split(target_env['cxxflags']))
+    if 'BQ_EXTRA_LINKFLAGS' not in target_env:
+        target_env['BQ_EXTRA_LINKFLAGS'] = Split(target_env['linkflags'])
+        target_env.Append(LINKFLAGS=['$BQ_EXTRA_LINKFLAGS'])
+    for command, flags in (('CCCOM', '$BQ_EXTRA_CFLAGS'), ('SHCCCOM', '$BQ_EXTRA_CFLAGS'),
+                           ('CXXCOM', '$BQ_EXTRA_CXXFLAGS'), ('SHCXXCOM', '$BQ_EXTRA_CXXFLAGS')):
+        line = target_env.get(command)
+        if line is None or flags in line:
+            continue
+        if '$_CCCOMCOM' not in line:
+            configuration_error(f'cannot add {flags} to {command}: no $_CCCOMCOM in {line!r}')
+        target_env[command] = line.replace('$_CCCOMCOM', f'$_CCCOMCOM {flags}')
 
 
 def gnu_environment(compiler, tools, libcxx=False):
@@ -344,22 +502,27 @@ elif toolchain == 'clang-libcxx':
     env = gnu_environment('clang++', ['clangxx', 'gnulink', 'ar'], libcxx=True)
 else:
     env = msvc_environment()
+use_extra_flags(env)
 add_system_include(env, boost_path)
 if lz4_path:
     add_system_include(env, os.path.join(lz4_path, 'lib'))
 
 Help('scons fetch options:\n' +
-     ''.join(f'  {flag:<10}{text}\n' for flag, text in fetch.FLAGS) +
+     ''.join(f'  {flag:<13}{text}\n' for flag, text in FETCH_FLAG_HELP) +
      vars.GenerateHelpText(env))
 
-objects = Dir(f'#/{build_name}/obj')
-VariantDir(objects, project.Dir('src'), duplicate=False)
+objects = Dir(f'#/intermediate/{build_name}/obj')
+VariantDir(objects, project_root.Dir('src'), duplicate=False)
 
 
-# The shared library exports only what BQ_PUBLIC_API (bq/detail/config.hpp) marks.
+# The shared library exports only what BQ_PUBLIC_API (bq/detail/config.hpp) marks. The static
+# library is also position-independent, so it can link into a shared object.
 def use_library_visibility(target_env):
-    if shared and toolchain != 'msvc':
-        target_env.Append(CCFLAGS=['-fPIC', '-fvisibility=hidden'])
+    if toolchain == 'msvc':
+        return
+    target_env.Append(CCFLAGS=['-fPIC'])
+    if shared:
+        target_env.Append(CCFLAGS=['-fvisibility=hidden'])
 
 
 def library_object(target_env, source):
@@ -368,28 +531,27 @@ def library_object(target_env, source):
     return target_env.Object(source)
 
 
-rapidyaml_wrapper = project.File('dep/ryml_private.hpp')
+glue = project_root.Dir('src/glue')
+rapidyaml_wrapper = glue.File('ryml_private.hpp')
 
 
-# rapidyaml under the bq_ names of dep/ryml_private.hpp, the only header that includes it.
+# rapidyaml under the bq_ names of src/glue/ryml_private.hpp, the only header that includes it.
 def use_private_rapidyaml(target_env):
     add_system_include(target_env, rapidyaml_path)
-    add_system_include(target_env, project.Dir('dep').abspath)
+    add_system_include(target_env, glue.abspath)
     target_env.Append(CPPDEFINES=[('RYML_USE_ASSERT', 0)])
 
 
 rapidyaml_objects = []
 if rapidyaml_path:
-    dep_objects = Dir(f'#/{build_name}/dep')
-    VariantDir(dep_objects, project.Dir('dep'), duplicate=False)
     rapidyaml_env = env.Clone()
     use_private_rapidyaml(rapidyaml_env)
     use_library_visibility(rapidyaml_env)
-    rapidyaml_objects = library_object(rapidyaml_env, dep_objects.File('rapidyaml.cpp'))
+    rapidyaml_objects = library_object(rapidyaml_env, objects.Dir('glue').File('rapidyaml.cpp'))
     env.Alias('rapidyaml', rapidyaml_objects)
 
 
-# The same platform test as dep/expat_config.h, which keys on _WIN32, __APPLE__ and the BSDs.
+# The same platform test as src/glue/expat_config.h, which keys on _WIN32, __APPLE__ and the BSDs.
 def expat_random_source():
     if sys.platform == 'win32':
         return 'random_rand_s.c'
@@ -398,10 +560,10 @@ def expat_random_source():
     return 'random_getrandom.c'
 
 
-expat_rename = project.File('dep/expat_rename.h')
+expat_rename = glue.File('expat_rename.h')
 
 
-# Expat and the XML .cpp files see Expat's symbols under the bq_ names of dep/expat_rename.h.
+# Expat and the XML .cpp files see Expat's symbols under the bq_ names of src/glue/expat_rename.h.
 def use_private_expat(target_env):
     target_env.Append(CPPDEFINES=['XML_STATIC'])
     target_env.Append(CCFLAGS=by_toolchain([f'/FI{expat_rename.abspath}'],
@@ -420,8 +582,9 @@ if expat_path:
     else:
         expat_env.Tool('gcc' if toolchain == 'gcc' else 'clang')
         expat_env.Append(CFLAGS=['-std=c11', '$BQ_VARIANT_FLAGS'])
-    expat_env.Append(CPPPATH=[project.Dir('dep')])
-    expat_sources_dir = Dir(f'#/{build_name}/expat')
+        use_extra_flags(expat_env)
+    expat_env.Append(CPPPATH=[glue])
+    expat_sources_dir = Dir(f'#/intermediate/{build_name}/expat')
     VariantDir(expat_sources_dir, Dir(expat_path), duplicate=False)
     expat_sources = ('xmlparse.c', 'xmlrole.c', 'xmltok.c', 'xcs.c', expat_random_source())
     expat_objects = [library_object(expat_env, expat_sources_dir.Dir('lib').File(name))
@@ -434,7 +597,7 @@ format_env.Append(CPPDEFINES=format_defines)
 
 library_sources = []
 for directory, _, files in sorted(os.walk(source_root.abspath)):
-    relative = os.path.relpath(directory, project.Dir('src').abspath)
+    relative = os.path.relpath(directory, project_root.Dir('src').abspath)
     library_sources += [objects.Dir(relative).File(name) for name in sorted(files)
                         if name.endswith('.cpp')]
 xml_format = next(format for format in FORMATS if format.name == 'xml')
@@ -462,7 +625,7 @@ if rapidyaml_path:
 library_objects += [library_object(library_env, source)
                     for source in built_sources(library_sources)
                     if not xml_format.owns(source) and not yaml_format.owns(source)]
-library_dir = project.Dir(f'bin/{build_name}/lib')
+library_dir = project_root.Dir(f'bin/{build_name}/lib')
 if not shared:
     library = library_env.StaticLibrary(library_dir.File('barraquito').abspath, library_objects)
     library_libs = dict(LIBS=[library])
@@ -512,7 +675,7 @@ def link_library(program, program_env):
 
 # Boost.ProgramOptions is compiled from the Boost sources and links into the tool and its tests,
 # never into the library.
-program_options_objects = Dir(f'#/{build_name}/boost_program_options')
+program_options_objects = Dir(f'#/intermediate/{build_name}/boost_program_options')
 VariantDir(program_options_objects, Dir(boost_path).Dir('libs/program_options/src'),
            duplicate=False)
 program_options_env = env.Clone()
@@ -521,7 +684,7 @@ if toolchain == 'msvc':
                                        if flag != '/W4']
 program_options_env.Append(CXXFLAGS=by_toolchain(['/W0'], ['-w']))
 program_options_library = program_options_env.StaticLibrary(
-    project.Dir(f'bin/{build_name}/lib').File('boost_program_options').abspath,
+    project_root.Dir(f'bin/{build_name}/lib').File('boost_program_options').abspath,
     [program_options_objects.File(name) for name in sorted(
         os.listdir(os.path.join(boost_path, 'libs/program_options/src'))) if name.endswith('.cpp')])
 env.Alias('boost_program_options', program_options_library)
@@ -531,13 +694,13 @@ tool_env.Append(**library_libs)
 tool_env.Append(LIBS=program_options_library)
 tool_module = tool_env.Object(objects.Dir('tool').File('bqt.cpp'))
 bqt_program = link_library(tool_env.Program(
-    project.Dir(f'bin/{build_name}/tool').File('bqt' + env['PROGSUFFIX']),
+    project_root.Dir(f'bin/{build_name}/tool').File('bqt' + env['PROGSUFFIX']),
     tool_module + [objects.Dir('tool').File('bqt_main.cpp')]), tool_env)
 env.Alias('bqt', bqt_program)
 
 example_env = format_env.Clone()
 example_env.Append(**library_libs)
-example_dir = project.Dir(f'bin/{build_name}/examples')
+example_dir = project_root.Dir(f'bin/{build_name}/examples')
 example_programs = []
 for example_source in built_sources(objects.glob('examples/*.cpp')):
     example_name = os.path.splitext(example_source.name)[0]
@@ -549,8 +712,9 @@ env.Alias('examples', example_programs)
 # benchmark: one program from src/benchmark/*.cpp (doc/explanation/benchmarks.md). Its command
 # line and data folder logic also links into the tests.
 benchmark_env = format_env.Clone()
-benchmark_env.Append(CPPDEFINES=[corpus_define('BQ_BENCHMARK_DATA',
-                                               project.Dir('dep/benchmark-data').abspath)])
+# A comma list of string literals: the present benchmark data folders, in manifest order.
+benchmark_env.Append(CPPDEFINES=[('BQ_BENCHMARK_DATA', ','.join(
+    quoted_path(folder) for folder in benchmark_data))])
 benchmark_env.Append(CPPDEFINES=benchmark_defines + ['MSGPACK_NO_BOOST', 'PUGIXML_HEADER_ONLY'])
 for include in benchmark_includes:
     add_system_include(benchmark_env, include)
@@ -559,11 +723,11 @@ benchmark_logic = [benchmark_env.Object(objects.Dir('benchmark').File(name))
                    for name in benchmark_logic_names]
 
 test_sources = without_missing_corpora(built_sources(objects.glob('test/*.cpp')))
-test_binary = project.Dir(f'bin/{build_name}/test').File('barraquito_test' + env['PROGSUFFIX'])
+test_binary = project_root.Dir(f'bin/{build_name}/test').File('barraquito_test' + env['PROGSUFFIX'])
 test_env = format_env.Clone()
-test_env.Append(CPPDEFINES=corpus_defines)
+test_env.Append(CPPDEFINES=folder_defines)
 if rapidyaml_path:
-    # Some tests use rapidyaml itself, through dep/ryml_private.hpp, as a reference parser.
+    # Some tests use rapidyaml itself, through src/glue/ryml_private.hpp, as a reference parser.
     use_private_rapidyaml(test_env)
 if toolchain == 'msvc':
     # C4702 comes from the optimizer after inlining; tests instantiate codecs that always fail,
@@ -589,7 +753,7 @@ if 'bqd' in built_formats:
     benchmark_sources = [source for source in built_sources(objects.glob('benchmark/*.cpp'))
                          if source.name not in benchmark_logic_names]
     benchmark_program = link_library(benchmark_env.Program(
-        project.Dir(f'bin/{build_name}/benchmark').File('benchmark' + env['PROGSUFFIX']),
+        project_root.Dir(f'bin/{build_name}/benchmark').File('benchmark' + env['PROGSUFFIX']),
         benchmark_logic + [benchmark_env.Object(source) for source in benchmark_sources]),
         benchmark_env)
     env.Alias('benchmark', benchmark_program)

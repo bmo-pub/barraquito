@@ -115,17 +115,17 @@ class BenchmarkSmokeTest(unittest.TestCase):
         self.assertIn('# cpu: ', result)
         self.assertIn('# libraries: ', result)
         self.assertIn(f'# data: {self.data}', result)
-        self.assertIn('# input tiny: source tiny.bqd', result)
-        self.assertIn('# input third-party/nested: source third-party/nested.bqd', result)
-        self.assertIn('# note: ignored files: notes.txt\n', result)
-        self.assertIn('# input third-party/only: source third-party/only.json', result)
+        self.assertIn('# input data/tiny: source data/tiny.bqd', result)
+        self.assertIn('# input data/third-party/nested: source data/third-party/nested.bqd', result)
+        self.assertIn('# note: ignored files: data/notes.txt\n', result)
+        self.assertIn('# input data/third-party/only: source data/third-party/only.json', result)
         measured = self.measured_rows(result)
-        for stem in ('tiny', 'third-party/nested', 'third-party/only'):
+        for stem in ('data/tiny', 'data/third-party/nested', 'data/third-party/only'):
             self.assertIn((stem, 'load', 'bqd:bq-arena'), measured)
             self.assertIn((stem, 'load', 'bqd:bq'), measured)
             self.assertIn((stem, 'save', 'bqd:bq'), measured)
         self.assertNotIn('failed', result)
-        self.assertIn('[1/3] third-party/nested', run.stderr)
+        self.assertIn('[1/3] data/third-party/nested', run.stderr)
 
     def test_the_first_run_makes_every_format_and_measures_it(self):
         result = self.run_to_stdout()
@@ -138,7 +138,7 @@ class BenchmarkSmokeTest(unittest.TestCase):
                 self.assertIn(f'{stem}.{EXTENSIONS[name]}', files)
         self.assertEqual(self.files_made(result), 3 * (len(formats) - 1))
         measured = {(stem, op, row.split(':')[0]) for stem, op, row in self.measured_rows(result)}
-        for stem in ('tiny', 'third-party/nested', 'third-party/only'):
+        for stem in ('data/tiny', 'data/third-party/nested', 'data/third-party/only'):
             for name in formats:
                 self.assertIn((stem, 'load', name), measured)
                 self.assertIn((stem, 'save', name), measured)
@@ -169,8 +169,8 @@ class BenchmarkSmokeTest(unittest.TestCase):
 
         result = self.run_to_stdout()
 
-        self.assertIn('# input events: source events.json', result)
-        self.assertIn('# input numbers: source numbers.json', result)
+        self.assertIn('# input data/events: source data/events.json', result)
+        self.assertIn('# input data/numbers: source data/numbers.json', result)
         self.assertEqual(self.files_made(result), 2 * (len(self.built_formats(result)) - 1))
         self.assertIn('numbers.bqd', self.data_files())
         self.assertNotIn('failed', result)
@@ -194,7 +194,7 @@ class BenchmarkSmokeTest(unittest.TestCase):
             for op, row_formats in (('load', loads), ('save', saves)):
                 for name in row_formats:
                     expected = versioned in present and name in formats
-                    for stem in ('tiny', 'events'):
+                    for stem in ('data/tiny', 'data/events'):
                         self.assertEqual((stem, op, f'{name}:{library}') in measured, expected,
                                          (stem, op, name, library))
         self.assertNotIn('failed', result)
@@ -219,6 +219,23 @@ class BenchmarkSmokeTest(unittest.TestCase):
                       run.stdout)
         self.assertEqual(glob.glob(os.path.join(self.work, 'result-*.txt')), [])
 
+    def test_several_data_options_measure_every_folder_and_name_stems_by_their_root(self):
+        other = os.path.join(self.place, 'more-data')
+        os.makedirs(other)
+        with open(os.path.join(other, 'extra.json'), 'w', encoding='utf-8') as file:
+            file.write('{"y": "2"}')
+
+        result = self.run_to_stdout(f'--data={self.data}', f'--data={other}', '--formats=bqd')
+
+        self.assertIn(f'# data: {self.data}, {other}\n', result)
+        self.assertIn('# input more-data/extra: source more-data/extra.json', result)
+        self.assertIn('# input data/tiny: source data/tiny.bqd', result)
+        self.assertIn('extra.bqd', os.listdir(other))
+        self.assertEqual({stem for stem, _, _ in self.measured_rows(result)},
+                         {'data/tiny', 'data/third-party/nested', 'data/third-party/only',
+                          'more-data/extra'})
+        self.assertNotIn('failed', result)
+
     def test_a_missing_data_folder_stops_with_a_message(self):
         run = self.run_program(*TINY_TIMING, '--data=' + os.path.join(self.place, 'none'))
 
@@ -226,24 +243,24 @@ class BenchmarkSmokeTest(unittest.TestCase):
         self.assertIn('data folder', run.stderr)
 
     def test_filters_keep_only_the_matching_rows_and_the_reference_rows(self):
-        result = self.run_to_stdout('--inputs=tiny', '--formats=bqd,bqz')
+        result = self.run_to_stdout('--inputs=data/tiny', '--formats=bqd,bqz')
 
         measured = self.measured_rows(result)
-        self.assertEqual({stem for stem, _, _ in measured}, {'tiny'})
+        self.assertEqual({stem for stem, _, _ in measured}, {'data/tiny'})
         allowed = {'bqd'} | ({'bqz'} if 'bqz' in self.built_formats(result) else set())
         self.assertEqual({row.split(':')[0] for _, _, row in measured}, allowed)
-        self.assertIn(('tiny', 'load', 'bqd:bq-arena'), measured)
-        self.assertIn(('tiny', 'save', 'bqd:bq'), measured)
+        self.assertIn(('data/tiny', 'load', 'bqd:bq-arena'), measured)
+        self.assertIn(('data/tiny', 'save', 'bqd:bq'), measured)
         self.assertNotIn('failed', result)
 
     def test_reference_rows_run_also_when_filtered_out(self):
-        result = self.run_to_stdout('--inputs=tiny', '--formats=bqd', '--libraries=bq-view')
+        result = self.run_to_stdout('--inputs=data/tiny', '--formats=bqd', '--libraries=bq-view')
 
         self.assertEqual({(op, row) for _, op, row in self.measured_rows(result)},
                          {('load', 'bqd:bq-arena'), ('load', 'bqd:bq-view'), ('save', 'bqd:bq')})
 
     def test_a_library_glob_also_selects_the_rows_with_a_thread_suffix(self):
-        result = self.run_to_stdout('--inputs=tiny', '--formats=bqz', '--libraries=bq',
+        result = self.run_to_stdout('--inputs=data/tiny', '--formats=bqz', '--libraries=bq',
                                     '--threads=2')
         if 'bqz' not in self.built_formats(result):
             self.skipTest('bqz is not built')
@@ -254,7 +271,7 @@ class BenchmarkSmokeTest(unittest.TestCase):
         self.assertNotIn(('load', 'bqz:bq-view/1'), rows)
 
     def test_inputs_also_limit_the_conversion(self):
-        result = self.run_to_stdout('--inputs=third-party/n*')
+        result = self.run_to_stdout('--inputs=data/third-party/n*')
 
         files = self.data_files()
         self.assertEqual(self.files_made(result), len(self.built_formats(result)) - 1)
@@ -262,7 +279,7 @@ class BenchmarkSmokeTest(unittest.TestCase):
         self.assertNotIn('tiny.json', files)
         self.assertNotIn('third-party/only.bqd', files)
         self.assertEqual({stem for stem, _, _ in self.measured_rows(result)},
-                         {'third-party/nested'})
+                         {'data/third-party/nested'})
 
     def test_a_filter_that_matches_nothing_stops_with_a_message_that_names_it(self):
         for option in ('--inputs=tinny', '--formats=bqd,jsn', '--libraries=rapidjsn'):
@@ -279,25 +296,25 @@ class BenchmarkSmokeTest(unittest.TestCase):
     def test_no_load_and_no_save_leave_out_their_groups(self):
         for option, kept in (('--no-load', 'save'), ('--no-save', 'load')):
             with self.subTest(option=option):
-                result = self.run_to_stdout('--inputs=tiny', '--formats=bqd', option)
+                result = self.run_to_stdout('--inputs=data/tiny', '--formats=bqd', option)
 
                 self.assertEqual({op for _, op, _ in self.measured_rows(result)}, {kept})
 
     def test_diagnostics_add_the_arena_reuse_rows(self):
-        plain = self.run_to_stdout('--inputs=tiny', '--formats=bqd,msgpack')
+        plain = self.run_to_stdout('--inputs=data/tiny', '--formats=bqd,msgpack')
         self.assertNotIn('bq-arena-reuse', plain)
 
-        result = self.run_to_stdout('--inputs=tiny', '--formats=bqd,msgpack', '--diagnostics')
+        result = self.run_to_stdout('--inputs=data/tiny', '--formats=bqd,msgpack', '--diagnostics')
 
         measured = self.measured_rows(result)
-        self.assertIn(('tiny', 'load', 'bqd:bq-arena-reuse'), measured)
+        self.assertIn(('data/tiny', 'load', 'bqd:bq-arena-reuse'), measured)
         if 'msgpack' in self.built_formats(result):
-            self.assertIn(('tiny', 'load', 'msgpack:bq-arena-reuse'), measured)
+            self.assertIn(('data/tiny', 'load', 'msgpack:bq-arena-reuse'), measured)
         self.assertIn('# diagnostics: ', result)
         self.assertNotIn('failed', result)
 
     def test_cpu_pins_the_measuring_thread(self):
-        result = self.run_to_stdout('--inputs=tiny', '--formats=bqd', '--cpu=0')
+        result = self.run_to_stdout('--inputs=data/tiny', '--formats=bqd', '--cpu=0')
 
         self.assertIn('# pinned cpu: 0\n', result)
 

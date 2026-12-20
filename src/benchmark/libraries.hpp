@@ -1,7 +1,7 @@
 #pragma once
 
 // The third-party libraries (baselines). Each adapter builds only with its format and, for the
-// optional ones, its dependency in dep/ (group benchmark of build/deps.py).
+// optional ones, its package in build/benchmark.toml.
 
 #include "rows.hpp"
 

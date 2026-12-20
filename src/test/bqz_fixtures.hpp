@@ -78,7 +78,7 @@ inline constexpr std::string_view bqd_error_inputs[] = {
     "7b 7d 62", "7e 61 0a 62", "7b 7d 0a 80",
 };
 
-// Made with lz4 1.11.1 (`dep/lz4/programs/lz4 -q`). small.bqd = `bq::bqd.write` of
+// Made with lz4 1.11.1 (`lz4 -q`, the tool in the lz4 sources). small.bqd = `bq::bqd.write` of
 // `small_document()` (83 bytes, stored by lz4); big.bqd = `bq::bqd.write` of `big_document()`.
 // lz4 small.bqd
 inline constexpr std::string_view default_flags =

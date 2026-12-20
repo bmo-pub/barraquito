@@ -1,0 +1,36 @@
+# Library packages. Install: scons fetch
+
+# 1.92.0, BSL-1.0
+[boost]
+fetch = "curl -fLO https://github.com/boostorg/boost/releases/download/boost-1.92.0/boost-1.92.0-b2-nodocs.tar.xz"
+sha256 = "ea7b982002cc9dfbe59b0b217b206f470dc75f3de0bb2973d844118934d82411"
+unpack = true
+copy = { "/*/boost" = "/boost", "/*/libs/program_options/src" = "/libs/program_options/src", "/*/LICENSE_1_0.txt" = "/LICENSE_1_0.txt" }
+probe = "boost/version.hpp"
+override = "BQ_BOOST_ROOT"
+
+# 2.11.0, MIT
+[expat]
+fetch = "curl -fLO https://github.com/libexpat/libexpat/releases/download/R_2_11_0/expat-2.11.0.tar.gz"
+sha256 = "b3e3fcbb629e4d357a9cc0af5b146b85959bcf1cefe87e529d2c0a9234be737f"
+unpack = true
+copy = { "/*/lib" = "/lib", "/*/COPYING" = "/COPYING" }
+probe = "lib/xmlparse.c"
+override = "BQ_EXPAT_ROOT"
+
+# 1.11.1, BSD-2-Clause (lib/)
+[lz4]
+fetch = "curl -fLO https://github.com/lz4/lz4/releases/download/v1.11.1/lz4-1.11.1.tar.gz"
+sha256 = "683fed08a844ad012196381e40badf80c0bbe4962959761416d41c9e67d77ec7"
+unpack = true
+copy = { "/*/lib" = "/lib", "/*/LICENSE" = "/LICENSE" }
+probe = "lib/lz4.c"
+override = "BQ_LZ4_ROOT"
+
+# 0.16.0, MIT
+[rapidyaml]
+fetch = "curl -fLO https://github.com/biojppm/rapidyaml/releases/download/v0.16.0/rapidyaml.v0.16.0.singlehdr.hpp"
+sha256 = "0d0b8076174cf62f034406b03529fda542ebc9a17506d3bd6d949aedc4bfa6ab"
+copy = { "/*.hpp" = "/ryml_all.hpp" }
+probe = "ryml_all.hpp"
+override = "BQ_RYML_ROOT"

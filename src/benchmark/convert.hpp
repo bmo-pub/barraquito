@@ -20,7 +20,6 @@ struct conversion {
 // Makes every missing file of a measured format (missing_files) from the source of its input,
 // one file at a time, through the Document. Progress goes to `err`. A folder that needs a file
 // and is not writable is an error, and nothing is made.
-std::expected<conversion, std::string> convert(inventory const& found,
-                                               std::filesystem::path const& data, std::ostream& err);
+std::expected<conversion, std::string> convert(inventory const& found, std::ostream& err);
 
 } // namespace bq::benchmark

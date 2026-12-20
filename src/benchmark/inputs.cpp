@@ -39,10 +39,12 @@ std::string lowercase(std::string text) {
     return text;
 }
 
-bool is_documentation(std::string const& file_name) {
+// Not benchmark data: documentation, licences and hidden files such as the `.tinydep` marker.
+bool is_documentation_or_hidden(std::string const& file_name) {
     auto const name = lowercase(file_name);
-    return name.ends_with(".md") || name.starts_with("license") || name.starts_with("licence") ||
-           name.starts_with("copying") || name.starts_with("notice");
+    return name.starts_with('.') || name.ends_with(".md") || name.starts_with("license") ||
+           name.starts_with("licence") || name.starts_with("copying") ||
+           name.starts_with("notice");
 }
 
 std::string source_of(input const& stem) {
@@ -54,29 +56,47 @@ std::string source_of(input const& stem) {
     return {};
 }
 
+// The last folder name of `folder`, also for `.` or a trailing separator.
+fs::path root_name(fs::path const& folder) {
+    std::error_code error;
+    auto absolute = fs::absolute(folder, error).lexically_normal();
+    if (!absolute.has_filename()) {
+        absolute = absolute.parent_path();
+    }
+    return absolute.filename();
+}
+
+// `<root folder name>/<path of file relative to folder>`.
+fs::path name_under(fs::path const& folder, fs::path const& file) {
+    return root_name(folder) / file.lexically_relative(folder);
+}
+
 } // namespace
 
-inventory scan(fs::path const& folder) {
+inventory scan(std::span<fs::path const> folders) {
     std::map<std::string, input> stems;
     inventory result;
-    for (auto const& entry : fs::recursive_directory_iterator(folder)) {
-        if (!entry.is_regular_file()) {
-            continue;
+    for (auto const& folder : folders) {
+        for (auto const& entry : fs::recursive_directory_iterator(folder)) {
+            if (!entry.is_regular_file()) {
+                continue;
+            }
+            auto const file_name = entry.path().filename().string();
+            if (is_documentation_or_hidden(file_name)) {
+                continue;
+            }
+            auto const relative = name_under(folder, entry.path());
+            auto const split_name = split(file_name);
+            if (!split_name) {
+                result.ignored.push_back(relative.generic_string());
+                continue;
+            }
+            auto const name = (relative.parent_path() / split_name->stem).generic_string();
+            auto& stem = stems[name];
+            stem.name = name;
+            stem.root = folder;
+            stem.files.emplace(std::string(split_name->kind->name), entry.path());
         }
-        auto const file_name = entry.path().filename().string();
-        auto const relative = entry.path().lexically_relative(folder);
-        if (is_documentation(file_name)) {
-            continue;
-        }
-        auto const split_name = split(file_name);
-        if (!split_name) {
-            result.ignored.push_back(relative.generic_string());
-            continue;
-        }
-        auto const name = (relative.parent_path() / split_name->stem).generic_string();
-        auto& stem = stems[name];
-        stem.name = name;
-        stem.files.emplace(std::string(split_name->kind->name), entry.path());
     }
     for (auto& [name, stem] : stems) {
         stem.source = source_of(stem);
@@ -84,6 +104,10 @@ inventory scan(fs::path const& folder) {
     }
     std::ranges::sort(result.ignored);
     return result;
+}
+
+std::string name_in_data(input const& stem, fs::path const& file) {
+    return name_under(stem.root, file).generic_string();
 }
 
 std::vector<missing_file> missing_files(input const& stem,
@@ -103,18 +127,24 @@ std::vector<missing_file> missing_files(input const& stem,
     return result;
 }
 
-std::optional<fs::path> find_data_folder(std::optional<fs::path> const& option,
-                                         fs::path const& program, fs::path const& built_in) {
-    if (option) {
-        return option;
+std::vector<fs::path> find_data_folders(std::span<fs::path const> options,
+                                        fs::path const& program,
+                                        std::span<fs::path const> built_in) {
+    if (!options.empty()) {
+        return {options.begin(), options.end()};
     }
     std::error_code error;
-    for (auto const& candidate : {program.parent_path() / "data", built_in}) {
-        if (!candidate.empty() && fs::is_directory(candidate, error)) {
-            return candidate;
+    if (auto const next_to_program = program.parent_path() / "data";
+        fs::is_directory(next_to_program, error)) {
+        return {next_to_program};
+    }
+    std::vector<fs::path> result;
+    for (auto const& folder : built_in) {
+        if (!folder.empty() && fs::is_directory(folder, error)) {
+            result.push_back(folder);
         }
     }
-    return std::nullopt;
+    return result;
 }
 
 } // namespace bq::benchmark

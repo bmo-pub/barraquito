@@ -1,6 +1,7 @@
 #include "run.hpp"
 
 #include <filesystem>
+#include <initializer_list>
 #include <iostream>
 #include <string>
 #include <system_error>
@@ -36,6 +37,8 @@ std::filesystem::path program_path(char const* argv0) {
 
 int main(int argc, char** argv) {
     std::vector<std::string> const arguments(argv + (argc > 0 ? 1 : 0), argv + argc);
+    std::initializer_list<char const*> const built_in_names{BQ_BENCHMARK_DATA};
+    std::vector<std::filesystem::path> const built_in(built_in_names.begin(), built_in_names.end());
     return bq::benchmark::run_benchmark(arguments, program_path(argc > 0 ? argv[0] : nullptr),
-                                        BQ_BENCHMARK_DATA, std::cout, std::cerr);
+                                        built_in, std::cout, std::cerr);
 }

@@ -109,11 +109,12 @@ std::vector<std::string> missing_baselines() {
     };
     known const all[] = {
         {"boost.json", missing(BQ_FORMAT_JSON, "json", true, "")},
-        {"rapidjson", missing(BQ_FORMAT_JSON, "json", BQ_BENCHMARK_RAPIDJSON, "dep/rapidjson")},
+        {"rapidjson", missing(BQ_FORMAT_JSON, "json", BQ_BENCHMARK_RAPIDJSON, "package rapidjson")},
         {"nlohmann",
-         missing(BQ_FORMAT_JSON, "json", BQ_BENCHMARK_NLOHMANN_JSON, "dep/nlohmann_json")},
-        {"msgpack-cxx", missing(BQ_FORMAT_MSGPACK, "msgpack", BQ_BENCHMARK_MSGPACK, "dep/msgpack")},
-        {"pugixml", missing(BQ_FORMAT_XML, "xml", BQ_BENCHMARK_PUGIXML, "dep/pugixml")},
+         missing(BQ_FORMAT_JSON, "json", BQ_BENCHMARK_NLOHMANN_JSON, "package nlohmann_json")},
+        {"msgpack-cxx",
+         missing(BQ_FORMAT_MSGPACK, "msgpack", BQ_BENCHMARK_MSGPACK, "package msgpack")},
+        {"pugixml", missing(BQ_FORMAT_XML, "xml", BQ_BENCHMARK_PUGIXML, "package pugixml")},
     };
     std::vector<std::string> result;
     for (auto const& one : all) {

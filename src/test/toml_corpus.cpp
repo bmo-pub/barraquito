@@ -94,7 +94,7 @@ std::vector<std::string> checked_cases(std::string_view folder, std::size_t list
             listed.push_back(file);
         }
     }
-    BOOST_TEST_REQUIRE(listed.size() == listed_count, "dep/toml-test must be at 96fd088");
+    BOOST_TEST_REQUIRE(listed.size() == listed_count, "toml-test must be at 96fd088");
     std::vector<std::string> checked;
     std::ranges::copy_if(listed, std::back_inserter(checked),
                          [&](auto const& file) { return !skipped.contains(file); });

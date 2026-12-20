@@ -1,0 +1,15 @@
+# Benchmark data folders. Install: scons fetch --benchmark
+
+# 1.92.0 (Boost.JSON benchmark data), BSL-1.0
+[boost-json-data]
+fetch = "curl -fLO https://github.com/boostorg/boost/releases/download/boost-1.92.0/boost-1.92.0-b2-nodocs.tar.xz"
+sha256 = "ea7b982002cc9dfbe59b0b217b206f470dc75f3de0bb2973d844118934d82411"
+unpack = true
+copy = { "/*/libs/json/bench/data" = "/", "/*/LICENSE_1_0.txt" = "/LICENSE_1_0.txt" }
+probe = "canada.json"
+override = "BQ_BOOST_JSON_DATA_ROOT"
+
+# User samples (archive not published yet), see doc/reference/benchmark.md
+[benchmark-data]
+probe = "README.md"
+override = "BQ_BENCHMARK_DATA_ROOT"

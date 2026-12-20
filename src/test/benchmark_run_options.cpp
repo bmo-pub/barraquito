@@ -33,7 +33,7 @@ BOOST_AUTO_TEST_CASE(no_arguments_give_the_full_timing_and_no_folder_or_file) {
     BOOST_TEST(options.timing.min_seconds == 0.15);
     BOOST_TEST(options.timing.warmup_seconds == 0.1);
     BOOST_TEST(!options.quick);
-    BOOST_TEST(!options.data);
+    BOOST_TEST(options.data.empty());
     BOOST_TEST(!options.out);
     BOOST_TEST(options.threads >= 1u);
 }
@@ -58,9 +58,17 @@ BOOST_AUTO_TEST_CASE(explicit_timing_values_override_quick) {
 BOOST_AUTO_TEST_CASE(data_out_and_threads_take_values) {
     auto const options = parsed({"--data=samples", "--out", "-", "--threads=3"});
 
-    BOOST_TEST(options.data.value_or("") == std::filesystem::path("samples"));
+    std::vector<std::filesystem::path> const data{"samples"};
+    BOOST_TEST(options.data == data, boost::test_tools::per_element());
     BOOST_TEST(options.out.value_or("") == std::filesystem::path("-"));
     BOOST_TEST(options.threads == 3u);
+}
+
+BOOST_AUTO_TEST_CASE(data_can_be_given_more_than_once) {
+    auto const options = parsed({"--data=samples", "--data", "boost-json-data"});
+
+    std::vector<std::filesystem::path> const data{"samples", "boost-json-data"};
+    BOOST_TEST(options.data == data, boost::test_tools::per_element());
 }
 
 BOOST_AUTO_TEST_CASE(an_unknown_option_is_an_error_that_names_it) {

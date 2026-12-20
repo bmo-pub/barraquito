@@ -104,7 +104,7 @@ void check_json_equivalence(std::filesystem::path const& path, std::string_view 
 template <class Check>
 void for_each_file(Check check) {
     auto const names = ubjson_files();
-    BOOST_TEST_REQUIRE(names.size() == corpus_files, "dep/json_test_data must be at v3.2.0");
+    BOOST_TEST_REQUIRE(names.size() == corpus_files, "json_test_data must be at v3.2.0");
     std::size_t skips_found = 0;
     for (auto const& name : names) {
         if (skipped.contains(name)) {

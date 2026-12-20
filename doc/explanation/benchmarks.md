@@ -201,6 +201,6 @@ loads. They show the cost of the mapping (see
 - [Benchmark results](../reference/benchmark-results.md): all tables and the machine
 - [Run the benchmark](../how-to/benchmark/run-the-benchmark.md)
 - [Compare two benchmark runs](../how-to/benchmark/compare-two-runs.md)
-- [`benchmark` reference](../reference/benchmark.md): options, data folder, rows, result file
+- [`benchmark` reference](../reference/benchmark.md): options, data folders, rows, result file
 - [Memory and performance](memory-and-performance.md): why arenas and views are fast
 - [The bqd and bqz Formats](bqd-and-bqz.md): the layout that makes loads fast

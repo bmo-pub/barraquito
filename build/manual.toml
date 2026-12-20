@@ -1,0 +1,6 @@
+# Packages that you supply yourself. SConstruct prints how.
+
+# 5.8.0 (CL 55116800), Unreal Engine EULA (not redistributed)
+[UnrealEngine]
+probe = "Engine/Config/BaseEngine.ini"
+override = "BQ_UNREAL_ENGINE_ROOT"

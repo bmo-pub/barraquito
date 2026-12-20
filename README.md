@@ -22,11 +22,11 @@ auto const positions = mesh.as<std::span<vec3 const>>("Streams/Vertices/Position
 
 ## Build
 
-You need a C++23 compiler (GCC, Clang or MSVC), Python 3 and SCons.
+You need a C++23 compiler (GCC, Clang or MSVC), Python 3.11 or later and SCons.
 
 ```sh
-python build/fetch.py                       # once: get the dependencies into dep/
 cd build
+scons fetch                                 # once: get the dependencies into build/dep/
 scons toolchain=gcc variant=release         # the tests and bqt
 scons toolchain=gcc variant=release examples
 ```
@@ -51,4 +51,4 @@ Start at [the documentation home](doc/README.md) or with
 
 Barraquito is available under the [MIT License](LICENSE). Its dependencies have their own licenses:
 Boost (BSL-1.0), Expat (MIT), rapidyaml (MIT) and lz4 (BSD-2-Clause). See
-[Dependencies](dep/README.md).
+[Dependencies reference](doc/reference/dependencies.md).

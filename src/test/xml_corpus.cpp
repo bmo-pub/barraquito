@@ -24,8 +24,8 @@
 namespace {
 
 // W3C XML Conformance Test Suite 20130923, https://www.w3.org/XML/Test/, xmlts20130923.tar.gz
-// unpacked into dep/xmlts. Mixed Sun, OASIS, IBM, NIST and Edinburgh copyrights: no corpus text
-// is copied into the repository or into inline tests.
+// installed into build/dep/xmlts. Mixed Sun, OASIS, IBM, NIST and Edinburgh copyrights: no corpus
+// text is copied into the repository or into inline tests.
 std::filesystem::path const suite_root = std::filesystem::path(BQ_CORPUS_XMLTS) / "xmlconf";
 
 // XML 1.0 Fifth Edition, TYPE="valid", ENTITIES="none", OUTPUT in the first canonical form.
@@ -145,7 +145,7 @@ std::vector<conformance_test> selected() {
             collect_tests(read_catalog(suite_root / catalog->second), base, tests);
         }
     }
-    BOOST_TEST_REQUIRE(tests.size() == selected_tests, "dep/xmlts must be xmlts20130923");
+    BOOST_TEST_REQUIRE(tests.size() == selected_tests, "xmlts must be xmlts20130923");
     return tests;
 }
 

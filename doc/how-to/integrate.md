@@ -16,11 +16,26 @@ Use this guide to add Barraquito to the build of your program. There are three w
   symbols do not clash with your own copies.
 - There is no install target, no pkg-config file and no CMake config file.
 
-Get the dependencies into `dep/` once:
+Get the dependencies into `build/dep/` once. You need Python 3.11 or later and SCons:
 
 ```sh
-python build/fetch.py
+cd build
+scons fetch
 ```
+
+If your project uses [tinydep](https://github.com/bmo-pub/tinydep), it can install Barraquito as a
+package. Add an entry like this to your manifest; the `deploy` command fetches Barraquito's own
+dependencies into its `build/dep/`:
+
+```toml
+[barraquito]
+fetch = "git clone --depth 1 --branch <tag> https://github.com/bmo-pub/barraquito ."
+probe = "build/SConstruct"
+deploy = "scons -C build fetch"
+```
+
+Then build with `scons -C <package folder>/build ...` from your build. Use only
+`bin/<build_name>/` and `src/root/` of the package; the other folders can change.
 
 ## Compile the sources in your build
 
@@ -29,10 +44,10 @@ Compile every `.cpp` file under `src/root` with C++23, plus the private dependen
 | Sources | Include paths and defines |
 |---|---|
 | all `src/root/**/*.cpp` | `src/root`, Boost; `BQ_FORMAT_<NAME>=1` or `0` for each Format (`BQD`, `BQZ`, `JSON`, `YAML`, `TOML`, `UE_INI`, `XML`, `CBOR`, `MSGPACK`, `BSON`, `UBJSON`, `CSV`); `registry.cpp` uses them |
-| `src/root/bq/format/bqz/*.cpp` | also `dep/lz4/lib` (`lz4.cpp` compiles lz4 and xxHash into itself) |
-| `src/root/bq/format/xml/*.cpp` | also `dep/expat/lib`; `XML_STATIC`; force-include `dep/expat_rename.h` |
-| Expat, as C: `dep/expat/lib/xmlparse.c`, `xmlrole.c`, `xmltok.c`, `xcs.c`, and `random_getrandom.c` (Linux), `random_arc4random_buf.c` (macOS, BSD) or `random_rand_s.c` (Windows) | `dep` (for `expat_config.h`); `XML_STATIC`; force-include `dep/expat_rename.h` |
-| `src/root/bq/format/yaml/*.cpp` and `dep/rapidyaml.cpp` | also `dep` and `dep/rapidyaml`; `RYML_USE_ASSERT=0` |
+| `src/root/bq/format/bqz/*.cpp` | also `build/dep/lz4/lib` (`lz4.cpp` compiles lz4 and xxHash into itself) |
+| `src/root/bq/format/xml/*.cpp` | also `build/dep/expat/lib`; `XML_STATIC`; force-include `src/glue/expat_rename.h` |
+| Expat, as C: `build/dep/expat/lib/xmlparse.c`, `xmlrole.c`, `xmltok.c`, `xcs.c`, and `random_getrandom.c` (Linux), `random_arc4random_buf.c` (macOS, BSD) or `random_rand_s.c` (Windows) | `src/glue` (for `expat_config.h`); `XML_STATIC`; force-include `src/glue/expat_rename.h` |
+| `src/root/bq/format/yaml/*.cpp` and `src/glue/rapidyaml.cpp` | also `src/glue` and `build/dep/rapidyaml`; `RYML_USE_ASSERT=0` |
 
 - To leave out a Format, do not compile its sources and set its `BQ_FORMAT_<NAME>` to `0`.
 - With MSVC, also define `BOOST_ALL_NO_LIB`.
@@ -52,7 +67,7 @@ Compile every `.cpp` file under `src/root` with C++23, plus the private dependen
    dependencies, so you link nothing else:
 
    ```sh
-   g++ -std=c++23 -O2 -I$BQ/src/root -I$BQ/dep/boost main.cpp $BQ/bin/gcc-release/lib/libbarraquito.a
+   g++ -std=c++23 -O2 -I$BQ/src/root -I$BQ/build/dep/boost main.cpp $BQ/bin/gcc-release/lib/libbarraquito.a
    ```
 
 Use the same toolchain and standard library as the library build. With MSVC, also use the same
@@ -68,7 +83,7 @@ runtime: `/MD` for `msvc-release`, `/MDd` for `msvc-debug`.
    ```
 
 2. Define `BQ_SHARED_LINK` when you compile code that includes Barraquito headers.
-3. Link the library in `bin/<config>-shared/lib`: `libbarraquito.so.0.1` on Linux,
+3. Link the library in `bin/<build_name>-shared/lib`: `libbarraquito.so.0.1` on Linux,
    `barraquito.dll` with its import library `barraquito.lib` on Windows.
 
 There is no ABI promise. The Linux soname changes with every version; rebuild your program on each

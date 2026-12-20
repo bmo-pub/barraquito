@@ -1,0 +1,91 @@
+# Test corpora. Install: scons fetch --tests
+
+# 96fd088 (main, after v2.2.0), MIT
+[toml-test]
+fetch = "curl -fLO https://github.com/toml-lang/toml-test/archive/96fd088448ec0f4d9f061c730ed7854399c46faf.tar.gz"
+sha256 = "ff1b1ad5d50d9650789ff90552bb79bada60a040bfca1ce6d7a8a8271518c982"
+unpack = true
+copy = { "/*/tests" = "/tests", "/*/LICENSE" = "/LICENSE" }
+probe = "tests/files-toml-1.1.0"
+override = "BQ_TOML_TEST_ROOT"
+
+# 7e84843, BSD-2-Clause
+[cbor-test-vectors]
+fetch = "curl -fLO https://github.com/cbor-wg/cbor-test-vectors/archive/7e84843b646676a715d4da21c719f263e4c43440.tar.gz"
+sha256 = "e644b4343f2ddc2dd269862a0e69eda64d9fedfdc1633246bcd339093afbaa10"
+unpack = true
+copy = { "/*/tests" = "/tests", "/*/LICENSE" = "/LICENSE" }
+probe = "tests/spike/spike.cbor"
+override = "BQ_CBOR_TEST_VECTORS_ROOT"
+
+# e04f6ed, MIT
+[msgpack-test-suite]
+fetch = "curl -fLO https://github.com/kawanet/msgpack-test-suite/archive/e04f6edeaae589c768d6b70fcce80aa786b7800e.tar.gz"
+sha256 = "88d0c5f7bde72802239970540ec4a528a2de48e48f1d26338e792d8fe77f8679"
+unpack = true
+copy = { "/*/dist" = "/dist", "/*/LICENSE" = "/LICENSE" }
+probe = "dist/msgpack-test-suite.json"
+override = "BQ_MSGPACK_TEST_SUITE_ROOT"
+
+# 1ef36fa, MIT
+[JSONTestSuite]
+fetch = "curl -fLO https://github.com/nst/JSONTestSuite/archive/1ef36fa01286573e846ac449e8683f8833c5b26a.tar.gz"
+sha256 = "32ab2fb37cc26679dbd9164dbb7053bcef10134643d53cb0cef45de7680dcdcc"
+unpack = true
+copy = { "/*/test_parsing" = "/test_parsing", "/*/LICENSE" = "/LICENSE" }
+probe = "test_parsing/y_structure_lonely_null.json"
+override = "BQ_JSON_TEST_SUITE_ROOT"
+
+# ceb24d4, MIT
+[json5-tests]
+fetch = "curl -fLO https://github.com/json5/json5-tests/archive/ceb24d4080137d70833f86c25659c1331b80a387.tar.gz"
+sha256 = "30d041035ce29dc4f01d1836b7885c89689fc1bdee4c384bc2bc113c737c0a28"
+unpack = true
+copy = { "/*" = "/" }
+probe = "arrays/empty-array.json"
+override = "BQ_JSON5_TESTS_ROOT"
+
+# a015e5b (v3.2.0), no license (fetch only)
+[json_test_data]
+fetch = "curl -fLO https://github.com/nlohmann/json_test_data/archive/a015e5be2d5dfffcf98d00d9df39c9285efc7887.tar.gz"
+sha256 = "3964a930466749b0ef38aaa2a4c9d79490937263ac26024ae6315596f6d1afab"
+unpack = true
+copy = { "/*" = "/" }
+probe = "json_nlohmann_tests/all_unicode.json"
+override = "BQ_JSON_TEST_DATA_ROOT"
+
+# 4597fe9, CC BY-NC-SA 3.0 (fetch only)
+[bson-corpus]
+fetch = "curl -fLO https://github.com/mongodb/specifications/archive/4597fe9d19640643419df4c216403787a31f81e4.tar.gz"
+sha256 = "046e3a758fab1bcb2bd1996ce6dcc2ad5238a0a50ce6b1d560c67b69b1b14adc"
+unpack = true
+copy = { "/*/source/bson-corpus" = "/source/bson-corpus", "/*/LICENSE.md" = "/LICENSE.md" }
+probe = "source/bson-corpus/tests/array.json"
+override = "BQ_BSON_CORPUS_ROOT"
+
+# d30e80f (2.0.0), BSD-2-Clause
+[csv-spectrum]
+fetch = "curl -fLO https://github.com/max-mapper/csv-spectrum/archive/d30e80f8b99d2eecb3778f1d7b9ed1cb425502ec.tar.gz"
+sha256 = "5b8ddb407b11fc44cf363041a5372c003adc801f13078a279ba726e81850a7ed"
+unpack = true
+copy = { "/*" = "/" }
+probe = "csvs/comma_in_quotes.csv"
+override = "BQ_CSV_SPECTRUM_ROOT"
+
+# 6ad3d2c (data-2022-01-17), MIT
+[yaml-test-suite]
+fetch = "curl -fLO https://github.com/yaml/yaml-test-suite/archive/6ad3d2c62885d82fc349026c136ef560838fdf3d.tar.gz"
+sha256 = "797af50e3f9321f9fd40f8457f8f12f56108c1580653456dca2064cd3c298a8a"
+unpack = true
+copy = { "/*" = "/" }
+probe = "229Q/in.yaml"
+override = "BQ_YAML_TEST_SUITE_ROOT"
+
+# 20130923, W3C XML Conformance Test Suite, mixed licenses (fetch only)
+[xmlts]
+fetch = "curl -fLO https://www.w3.org/XML/Test/xmlts20130923.tar.gz"
+sha256 = "9b61db9f5dbffa545f4b8d78422167083a8568c59bd1129f94138f936cf6fc1f"
+unpack = true
+copy = { "/xmlconf" = "/xmlconf" }
+probe = "xmlconf/xmlconf.xml"
+override = "BQ_XMLTS_ROOT"

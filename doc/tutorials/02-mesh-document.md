@@ -181,7 +181,7 @@ promise: the Payload does not remember it.
 Compile and run:
 
 ```sh
-g++ -std=c++23 -O2 -I$BQ/src/root -I$BQ/dep/boost mesh_write.cpp \
+g++ -std=c++23 -O2 -I$BQ/src/root -I$BQ/build/dep/boost mesh_write.cpp \
     $BQ/bin/gcc-release/lib/libbarraquito.a -o mesh_write
 ./mesh_write
 ```

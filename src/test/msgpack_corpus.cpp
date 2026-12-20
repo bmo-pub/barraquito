@@ -142,8 +142,8 @@ BOOST_AUTO_TEST_SUITE(msgpack_corpus)
 
 BOOST_AUTO_TEST_CASE(native_reads_every_encoding_of_a_value_to_one_document_that_round_trips) {
     auto const values = load();
-    BOOST_TEST_REQUIRE(values.size() == 85u, "dep/msgpack-test-suite must be at e04f6ed");
-    BOOST_TEST_REQUIRE(encodings_in(values) == 233u, "dep/msgpack-test-suite must be at e04f6ed");
+    BOOST_TEST_REQUIRE(values.size() == 85u, "msgpack-test-suite must be at e04f6ed");
+    BOOST_TEST_REQUIRE(encodings_in(values) == 233u, "msgpack-test-suite must be at e04f6ed");
     std::size_t skips_found = 0;
     for (auto const& value : values) {
         auto const same_document = !native_skipped.contains(value.name);
@@ -157,7 +157,7 @@ BOOST_AUTO_TEST_CASE(native_reads_every_encoding_of_a_value_to_one_document_that
 
 BOOST_AUTO_TEST_CASE(interop_reads_every_encoding_and_writes_its_expected_bytes) {
     auto const values = load();
-    BOOST_TEST_REQUIRE(values.size() == 85u, "dep/msgpack-test-suite must be at e04f6ed");
+    BOOST_TEST_REQUIRE(values.size() == 85u, "msgpack-test-suite must be at e04f6ed");
     for (auto const& value : values) {
         BOOST_TEST_CONTEXT(value.name) {
             check_interop(value);

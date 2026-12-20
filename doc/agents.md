@@ -13,9 +13,9 @@ Numbers and Booleans are stored as decimal text (`8080`, `true`); binary data is
 ## Build and link
 
 ```sh
-python build/fetch.py                                        # once: dependencies into dep/
-cd build && scons -j16 toolchain=gcc variant=release library  # also: bqt, examples, test
-g++ -std=c++23 -I$BQ/src/root -I$BQ/dep/boost main.cpp $BQ/bin/gcc-release/lib/libbarraquito.a
+cd build && scons fetch                                       # once: dependencies into build/dep/
+scons -j16 toolchain=gcc variant=release library              # also: bqt, examples, test
+g++ -std=c++23 -I$BQ/src/root -I$BQ/build/dep/boost main.cpp $BQ/bin/gcc-release/lib/libbarraquito.a
 ```
 
 - The static library contains lz4, Expat and rapidyaml. Link nothing else.

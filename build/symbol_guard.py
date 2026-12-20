@@ -123,7 +123,7 @@ def problem(symbol, expat_names):
     message = (f'barraquito: error: the library exports {symbol.shown}, '
                'which is not under bq::, bq_ or bq_c4::')
     if symbol.name in expat_names:
-        message += ('; it comes from Expat, so add this line to dep/expat_rename.h:\n'
+        message += ('; it comes from Expat, so add this line to src/glue/expat_rename.h:\n'
                     f'#define {symbol.name} bq_{symbol.name}')
     return message
 
