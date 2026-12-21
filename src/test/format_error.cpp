@@ -1,9 +1,13 @@
 #include <bq/format/error.hpp>
 
+#include "format_support.hpp"
+
 #include <boost/test/unit_test.hpp>
 
+#include <array>
 #include <string_view>
 #include <system_error>
+#include <utility>
 
 namespace fake {
 
@@ -23,7 +27,7 @@ constexpr bq::format::error_info describe(fake_errc code) noexcept {
 }
 
 std::error_category const& category(fake_errc) noexcept {
-    static bq::format::detail::error_category<fake_errc> const instance("bq.fake");
+    static bq::format::detail::described_category<fake_errc> const instance("bq.fake");
     return instance;
 }
 
@@ -129,6 +133,30 @@ BOOST_AUTO_TEST_CASE(text_read_and_write_errors_extend_the_shared_error) {
     bq::format::write_error const write{{code, 2}, &tree};
     BOOST_TEST((write == bq::format::write_error{{code, 2}, &tree}));
     BOOST_TEST((write != bq::format::write_error{{code, 2}}));
+}
+
+BOOST_AUTO_TEST_CASE(each_shared_condition_has_its_enumerator_spelling_as_name) {
+    using bq::format::errc;
+    constexpr std::array<std::pair<errc, std::string_view>, 8> expected{{
+        {errc::syntax, "syntax"},
+        {errc::depth_limit, "depth_limit"},
+        {errc::entry_limit, "entry_limit"},
+        {errc::invalid_text, "invalid_text"},
+        {errc::unsupported, "unsupported"},
+        {errc::invalid_value, "invalid_value"},
+        {errc::sink_full, "sink_full"},
+        {errc::size_limit, "size_limit"},
+    }};
+    bq::test::check_error_names(expected);
+}
+
+BOOST_AUTO_TEST_CASE(a_code_of_another_category_has_no_name) {
+    BOOST_TEST(bq::format::error_name(std::make_error_code(std::errc::io_error)).empty());
+    BOOST_TEST(bq::format::error_name(std::error_code{}).empty());
+}
+
+BOOST_AUTO_TEST_CASE(the_shared_condition_category_is_a_barraquito_category) {
+    bq::test::check_barraquito_categories<bq::format::errc>();
 }
 
 BOOST_AUTO_TEST_SUITE_END()

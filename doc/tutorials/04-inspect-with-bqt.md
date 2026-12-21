@@ -19,9 +19,9 @@ Complete [Tutorial 2](02-mesh-document.md). The directory `~/bq-tutorial` must h
 Build `bqt` and put it on your `PATH`:
 
 ```sh
-cd $BQ/build
+cd $BQ_ROOT/build
 scons toolchain=gcc variant=release bqt
-export PATH=$BQ/bin/gcc-release/tool:$PATH
+export PATH=$BQ_ROOT/bin/gcc-release/tool:$PATH
 cd ~/bq-tutorial
 ```
 

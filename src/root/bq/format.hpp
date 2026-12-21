@@ -54,19 +54,19 @@ enum class errc {
 constexpr error_info describe(errc code) noexcept {
     switch (code) {
     case errc::unknown_format:
-        return {"unknown format"};
+        return {"unknown format", {}, "unknown_format"};
     case errc::unknown_profile:
-        return {"unknown profile"};
+        return {"unknown profile", {}, "unknown_profile"};
     case errc::profile_mismatch:
-        return {"profile belongs to another format"};
+        return {"profile belongs to another format", {}, "profile_mismatch"};
     case errc::undetected_format:
-        return {"format not detected"};
+        return {"format not detected", {}, "undetected_format"};
     case errc::unknown_setting:
-        return {"unknown setting"};
+        return {"unknown setting", {}, "unknown_setting"};
     case errc::invalid_setting:
-        return {"invalid setting"};
+        return {"invalid setting", {}, "invalid_setting"};
     case errc::unsupported_tree:
-        return {"unsupported tree type"};
+        return {"unsupported tree type", {}, "unsupported_tree"};
     }
     return {};
 }

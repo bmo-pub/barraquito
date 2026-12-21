@@ -15,10 +15,12 @@ Numbers and Booleans are stored as decimal text (`8080`, `true`); binary data is
 ```sh
 cd build && scons fetch                                       # once: dependencies into build/dep/
 scons -j16 toolchain=gcc variant=release library              # also: bqt, examples, test
-g++ -std=c++23 -I$BQ/src/root -I$BQ/build/dep/boost main.cpp $BQ/bin/gcc-release/lib/libbarraquito.a
+g++ -std=c++23 -I$BQ_ROOT/src/root -I$BOOST_ROOT main.cpp $BQ_ROOT/bin/gcc-release/lib/libbarraquito.a
 ```
 
 - The static library contains lz4, Expat and rapidyaml. Link nothing else.
+- `BQ_ROOT` is the source tree. `BOOST_ROOT` is the Boost folder the library was built with
+  (`build/dep/boost` after `scons fetch`, or `BQ_BOOST_ROOT`).
 - Compile with the Boost headers the library was built with. An undefined symbol
   `bq_boost_<number>` at link time means a Boost version mismatch.
 - Shared library: `link=shared`, and define `BQ_SHARED_LINK` in your code.
@@ -45,9 +47,11 @@ g++ -std=c++23 -I$BQ/src/root -I$BQ/build/dep/boost main.cpp $BQ/bin/gcc-release
   `"port/~2bq:t"_loc`, `"~1Script~1Engine.Engine"_loc`.
 - For Keys from data, compose typed Segments: `bq::single(key) / bq::nth("item"sv, 0)`.
   `bq::single` fails with `ambiguous` when the Key repeats; use `bq::nth` for repeated Keys.
+  When the number of Segments is known only at run time, use `bq::dynamic_path<std::string_view>`.
 - To add a new Entry, use `bq::append(key)` or `bq::prepend(key)` in `doc[...]` or `put`. Locator
   text has no form for this.
-- `at` throws `bq::resolution_error` (`missing`, `ambiguous`, `out_of_range`); `find` returns a
+- `at` throws `bq::resolution_error` (`missing`, `ambiguous`, `out_of_range`, and
+  `creation_not_allowed` at an `append` or `prepend` in a `bq::dynamic_path`); `find` returns a
   pointer; `doc[path]` creates missing Entries and keeps them if a later step fails.
   See [Paths](reference/api/path.md).
 

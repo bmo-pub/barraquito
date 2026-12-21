@@ -67,8 +67,11 @@ Compile every `.cpp` file under `src/root` with C++23, plus the private dependen
    dependencies, so you link nothing else:
 
    ```sh
-   g++ -std=c++23 -O2 -I$BQ/src/root -I$BQ/build/dep/boost main.cpp $BQ/bin/gcc-release/lib/libbarraquito.a
+   g++ -std=c++23 -O2 -I$BQ_ROOT/src/root -I$BOOST_ROOT main.cpp $BQ_ROOT/bin/gcc-release/lib/libbarraquito.a
    ```
+
+   `BQ_ROOT` is the Barraquito source tree. `BOOST_ROOT` is the Boost folder that the library was
+   built with: `build/dep/boost` after `scons fetch`, or the folder in `BQ_BOOST_ROOT`.
 
 Use the same toolchain and standard library as the library build. With MSVC, also use the same
 runtime: `/MD` for `msvc-release`, `/MDd` for `msvc-debug`.

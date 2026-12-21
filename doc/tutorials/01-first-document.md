@@ -36,10 +36,12 @@ cd ..
 `scons fetch` downloads Boost, lz4, rapidyaml and Expat into `build/dep/`. SCons compiles the library into
 `bin/gcc-release/lib/libbarraquito.a`. The first build takes a few minutes.
 
-Set a variable that points to the source tree. The next steps use it:
+Set two variables: one points to the source tree, and one to the Boost headers that the library
+was built with. The next steps use them:
 
 ```sh
-export BQ=$PWD
+export BQ_ROOT=$PWD
+export BOOST_ROOT=$BQ_ROOT/build/dep/boost
 ```
 
 ## Step 2: Make the input files
@@ -90,8 +92,8 @@ int main() {
 Compile and run it:
 
 ```sh
-g++ -std=c++23 -O2 -I$BQ/src/root -I$BQ/build/dep/boost config.cpp \
-    $BQ/bin/gcc-release/lib/libbarraquito.a -o config
+g++ -std=c++23 -O2 -I$BQ_ROOT/src/root -I$BOOST_ROOT config.cpp \
+    $BQ_ROOT/bin/gcc-release/lib/libbarraquito.a -o config
 ./config
 ```
 

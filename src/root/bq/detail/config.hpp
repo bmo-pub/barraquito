@@ -32,8 +32,9 @@
 #define BQ_PUBLIC_API
 #endif
 
-// A class template that users can also instantiate, such as `format::detail::error_category`. On
-// Windows, dllimport on the template breaks the instantiations of users, so it marks nothing there.
+// A class template that users can also instantiate, such as
+// `format::detail::described_category`. On Windows, dllimport on the template breaks the
+// instantiations of users, so it marks nothing there.
 #if !defined(_WIN32) && (defined(BQ_SHARED_BUILD) || defined(BQ_SHARED_LINK))
 #define BQ_PUBLIC_TEMPLATE __attribute__((visibility("default")))
 #else

@@ -7,8 +7,10 @@
 
 #include <boost/test/unit_test.hpp>
 
+#include <array>
 #include <string_view>
 #include <system_error>
+#include <utility>
 
 namespace {
 
@@ -89,6 +91,40 @@ BOOST_AUTO_TEST_CASE(each_write_code_has_a_message_and_its_condition) {
     std::error_code const option = write_errc::invalid_option;
     BOOST_TEST(bq::test::matches_only(option, condition::invalid_value));
     BOOST_TEST(option.message() == "invalid option value");
+}
+
+BOOST_AUTO_TEST_CASE(each_read_code_has_its_enumerator_spelling_as_name) {
+    using bq::format::bqz::read_errc;
+    constexpr std::array<std::pair<read_errc, std::string_view>, 12> expected{{
+        {read_errc::syntax, "syntax"},
+        {read_errc::unexpected_end, "unexpected_end"},
+        {read_errc::trailing_data, "trailing_data"},
+        {read_errc::depth_limit, "depth_limit"},
+        {read_errc::entry_limit, "entry_limit"},
+        {read_errc::truncated_frame, "truncated_frame"},
+        {read_errc::bad_frame, "bad_frame"},
+        {read_errc::bad_block, "bad_block"},
+        {read_errc::checksum_mismatch, "checksum_mismatch"},
+        {read_errc::size_mismatch, "size_mismatch"},
+        {read_errc::unsupported_frame, "unsupported_frame"},
+        {read_errc::size_limit, "size_limit"},
+    }};
+    bq::test::check_error_names(expected);
+}
+
+BOOST_AUTO_TEST_CASE(each_write_code_has_its_enumerator_spelling_as_name) {
+    using bq::format::bqz::write_errc;
+    constexpr std::array<std::pair<write_errc, std::string_view>, 3> expected{{
+        {write_errc::sink_full, "sink_full"},
+        {write_errc::invalid_value, "invalid_value"},
+        {write_errc::invalid_option, "invalid_option"},
+    }};
+    bq::test::check_error_names(expected);
+}
+
+BOOST_AUTO_TEST_CASE(categories_are_barraquito_categories) {
+    bq::test::check_barraquito_categories<bq::format::bqz::read_errc,
+                                          bq::format::bqz::write_errc>();
 }
 
 BOOST_AUTO_TEST_SUITE_END()

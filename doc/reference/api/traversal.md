@@ -97,6 +97,63 @@ bq::traversal::pre(t, [&](auto const& node) { assert(&t.at(node.to_path()) == &n
   siblings, so the cost is linear in their number.
 - For other Children, `to_path()` does not compile.
 
+### Dynamic Paths
+
+`bq::traversal::walk_path<Segment>` also accepts `Segment = std::variant<...>` of Segments
+(`single_segment<Key>`, `any_segment<Key>`, `nth_segment`, `nth_key_segment<Key>`,
+`append_segment`, `prepend_segment`). Use it when the Segments of a Path are known only at run
+time, for example from a binding.
+
+`bq::dynamic_path<Key>` is the variant `walk_path` over all standard Segments with key type `Key`.
+Its Segment type is `bq::dynamic_segment<Key>`:
+
+```cpp
+std::variant<bq::single_segment<Key>, bq::any_segment<Key>, bq::nth_segment,
+             bq::nth_key_segment<Key>, bq::append_segment<Key>, bq::append_segment<>,
+             bq::prepend_segment<Key>, bq::prepend_segment<>>
+```
+
+```cpp
+bq::dynamic_path<std::string_view> const p({bq::single("net"sv), bq::append("port"sv)});
+t.put(p, 80);                      // creates "port" at the end of "net"
+t.find(p);                         // nullptr: creation_not_allowed
+```
+
+Use `std::string_view` as `Key` for literal keys: the factories make `bq::single("a")` a
+`single_segment<std::string_view>`.
+
+```cpp
+using segment = std::variant<bq::single_segment<std::string_view>, bq::nth_segment>;
+bq::traversal::walk_path<segment> const p({bq::single("item"sv), bq::nth(1)});
+auto const& v = t.at(p);
+```
+
+The equal typed Path of a dynamic Path is the typed Path with the same Segments, for example
+`bq::single("item") / bq::nth(1)` for the Path above.
+
+- Each level resolves its active alternative with the same Resolution as that Segment in a typed
+  Path. `at`, `find` and `erase` give the same result as the equal typed Path.
+- On a miss, `at` throws `bq::resolution_error` with the same reason and logical depth as the
+  equal typed Path (`missing`, `ambiguous`, `out_of_range`).
+- `t[p]`, `put(p, …)` and `t(p, …)` create Entries as the equal typed Path. They create at `append`
+  and `prepend` alternatives. They create at `single` and `any` alternatives on a miss. Errors
+  (for example `exists`) and partial creation are the same.
+- `at`, `find`, `erase` and `as` do not create. When they reach an `append` or `prepend`
+  alternative, `at` throws `bq::resolution_error` with `creation_not_allowed` at the logical depth
+  of that level. `find` returns `nullptr` (or the fallback), and `erase` returns `false`.
+- For `at`, `find`, `erase` and `as`, the Path compiles only for Children where every selecting
+  alternative resolves. These operations accept creating alternatives for all Children, so
+  `bq::dynamic_path` works on a const Tree and on `bq::doc_view`. For example, a variant with
+  `nth_key_segment` does not compile on `std::vector` Children.
+- For `t[p]`, `put(p, …)` and `t(p, …)`, every alternative must also create in the Children, as in
+  a typed Path. For example, a variant with `prepend_segment<Key>` does not compile in `t[p]` on
+  `std::map` Children.
+- It composes with other Segments: `p / bq::single("v")` and `bq::single("a") / p`. Error depths
+  count the levels of all earlier Segments, as in a typed Path.
+- A dynamic Path works with `bq::doc` and `bq::pmr::doc`. It works with `bq::doc_view` for read
+  operations.
+- Locators are not alternatives.
+
 ### `to_locator(bool shortest = false)`
 
 Locator text of the same Path: components `key#i` joined by `/`, for example `item#1/v#0`. Keys

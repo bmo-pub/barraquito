@@ -17,7 +17,7 @@
 
 namespace bq {
 
-enum class resolution_errc { missing, ambiguous, out_of_range, exists };
+enum class resolution_errc { missing, ambiguous, out_of_range, exists, creation_not_allowed };
 
 namespace detail {
 
@@ -42,7 +42,8 @@ public:
 
 private:
     static std::string message(detail::resolution_failure failure) {
-        constexpr char const* names[] = {"missing", "ambiguous", "out_of_range", "exists"};
+        constexpr char const* names[] = {"missing", "ambiguous", "out_of_range", "exists",
+                                         "creation_not_allowed"};
         return std::string("bq::resolution_error: ") + names[static_cast<int>(failure.reason)] +
                " at depth " + std::to_string(failure.depth);
     }

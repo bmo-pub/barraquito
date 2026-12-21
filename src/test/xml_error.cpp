@@ -12,6 +12,7 @@
 #include <string_view>
 #include <system_error>
 #include <type_traits>
+#include <utility>
 
 namespace {
 
@@ -80,6 +81,37 @@ BOOST_AUTO_TEST_CASE(a_failed_write_reports_its_code_and_offset) {
     BOOST_TEST((result.error().code == bq::format::xml::write_errc::sink_full));
     BOOST_TEST(result.error().offset == 5u);
     BOOST_TEST(result.error().tree == nullptr);
+}
+
+BOOST_AUTO_TEST_CASE(each_read_code_has_its_enumerator_spelling_as_name) {
+    using bq::format::xml::read_errc;
+    constexpr std::array<std::pair<read_errc, std::string_view>, 8> expected{{
+        {read_errc::syntax, "syntax"},
+        {read_errc::unexpected_end, "unexpected_end"},
+        {read_errc::depth_limit, "depth_limit"},
+        {read_errc::entry_limit, "entry_limit"},
+        {read_errc::invalid_text, "invalid_text"},
+        {read_errc::unsupported_encoding, "unsupported_encoding"},
+        {read_errc::unsupported_entity, "unsupported_entity"},
+        {read_errc::entity_limit, "entity_limit"},
+    }};
+    bq::test::check_error_names(expected);
+}
+
+BOOST_AUTO_TEST_CASE(each_write_code_has_its_enumerator_spelling_as_name) {
+    using bq::format::xml::write_errc;
+    constexpr std::array<std::pair<write_errc, std::string_view>, 4> expected{{
+        {write_errc::sink_full, "sink_full"},
+        {write_errc::invalid_value, "invalid_value"},
+        {write_errc::invalid_text, "invalid_text"},
+        {write_errc::invalid_option, "invalid_option"},
+    }};
+    bq::test::check_error_names(expected);
+}
+
+BOOST_AUTO_TEST_CASE(categories_are_barraquito_categories) {
+    bq::test::check_barraquito_categories<bq::format::xml::read_errc,
+                                          bq::format::xml::write_errc>();
 }
 
 BOOST_AUTO_TEST_SUITE_END()

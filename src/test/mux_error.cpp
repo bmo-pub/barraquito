@@ -16,6 +16,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <utility>
 
 namespace {
 
@@ -272,6 +273,24 @@ BOOST_AUTO_TEST_CASE(an_ios_base_failure_propagates_unchanged) {
     in.exceptions(std::ios_base::failbit);
 
     BOOST_CHECK_THROW(bq::mux.read(in, user_throwing), std::ios_base::failure);
+}
+
+BOOST_AUTO_TEST_CASE(each_multiplexer_code_has_its_enumerator_spelling_as_name) {
+    using bq::format::mux::errc;
+    constexpr std::array<std::pair<errc, std::string_view>, 7> expected{{
+        {errc::unknown_format, "unknown_format"},
+        {errc::unknown_profile, "unknown_profile"},
+        {errc::profile_mismatch, "profile_mismatch"},
+        {errc::undetected_format, "undetected_format"},
+        {errc::unknown_setting, "unknown_setting"},
+        {errc::invalid_setting, "invalid_setting"},
+        {errc::unsupported_tree, "unsupported_tree"},
+    }};
+    bq::test::check_error_names(expected);
+}
+
+BOOST_AUTO_TEST_CASE(categories_are_barraquito_categories) {
+    bq::test::check_barraquito_categories<bq::format::mux::errc>();
 }
 
 BOOST_AUTO_TEST_SUITE_END()

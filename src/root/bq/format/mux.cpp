@@ -84,7 +84,7 @@ std::string describe_failure(mux::error const& failure) {
 } // namespace
 
 std::error_category const& mux::category(errc) noexcept {
-    static format::detail::error_category<errc> const instance("bq.mux");
+    static format::detail::described_category<errc> const instance("bq.mux");
     return instance;
 }
 

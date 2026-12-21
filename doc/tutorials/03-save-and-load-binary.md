@@ -53,8 +53,8 @@ int main() {
 Compile and run:
 
 ```sh
-g++ -std=c++23 -O2 -I$BQ/src/root -I$BQ/build/dep/boost mesh_read.cpp \
-    $BQ/bin/gcc-release/lib/libbarraquito.a -o mesh_read
+g++ -std=c++23 -O2 -I$BQ_ROOT/src/root -I$BOOST_ROOT mesh_read.cpp \
+    $BQ_ROOT/bin/gcc-release/lib/libbarraquito.a -o mesh_read
 ./mesh_read
 ```
 

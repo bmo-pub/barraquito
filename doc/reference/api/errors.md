@@ -32,7 +32,7 @@ An index of the errors that Barraquito reports. Each row links to the page with 
 
 | Enum | Values |
 |---|---|
-| `bq::resolution_errc` | `missing`, `ambiguous`, `out_of_range`, `exists` |
+| `bq::resolution_errc` | `missing`, `ambiguous`, `out_of_range`, `exists`, `creation_not_allowed` |
 | `bq::conversion_reason` | `incompatible_size`, `insufficient_alignment`, `invalid_text`, `out_of_range`, `missing_field`, `invalid_structure` |
 | `bq::merge_errc` | `repeated_source_key`, `ambiguous_destination` |
 | `bq::flexarray_cast_errc` | `incompatible_size`, `insufficient_alignment` |
@@ -44,6 +44,27 @@ An index of the errors that Barraquito reports. Each row links to the page with 
 Format error codes (`bq::format::<name>::read_errc` and `write_errc`) are on each Format's page.
 Compare a Format code with a condition through `std::error_code`:
 `error.code == bq::format::errc::depth_limit`.
+
+## Error names
+
+Every Format code (`read_errc`, `write_errc`, `bq::format::yaml::dereference_errc`), every
+`bq::format::mux::errc` code and every `bq::format::errc` condition has a stable name: the
+spelling of its enumerator. The category name and the error name together identify the error, for example
+`"bq.json.read"` and `"unexpected_end"`. Use them where an error must be identified by text, for
+example in a language binding.
+
+| Declaration | Details |
+|---|---|
+| `std::string_view bq::format::error_name(std::error_code code) noexcept` | the name of `code`; an empty string for an unknown value or a category that is not Barraquito's |
+| `class bq::format::error_category : public std::error_category` | the base of every Barraquito error category; `virtual std::string_view error_name(int value) const noexcept` returns the name, or an empty string for an unknown value |
+
+```cpp
+std::string_view const name = bq::format::error_name(error.code); // "unexpected_end"
+bool const barraquito_error =
+    dynamic_cast<bq::format::error_category const*>(&error.code.category()) != nullptr;
+```
+
+Names are API: a renamed enumerator is a breaking change.
 
 ## Error policies
 

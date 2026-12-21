@@ -24,21 +24,21 @@ enum class write_errc { sink_full = 1, invalid_value, invalid_text, invalid_opti
 constexpr error_info describe(read_errc code) noexcept {
     switch (code) {
     case read_errc::syntax:
-        return {"input is not well-formed XML", errc::syntax};
+        return {"input is not well-formed XML", errc::syntax, "syntax"};
     case read_errc::unexpected_end:
-        return {"input ends before the document is complete", errc::syntax};
+        return {"input ends before the document is complete", errc::syntax, "unexpected_end"};
     case read_errc::depth_limit:
-        return {"max_depth exceeded", errc::depth_limit};
+        return {"max_depth exceeded", errc::depth_limit, "depth_limit"};
     case read_errc::entry_limit:
-        return {"max_entries exceeded", errc::entry_limit};
+        return {"max_entries exceeded", errc::entry_limit, "entry_limit"};
     case read_errc::invalid_text:
-        return {"input is not well-formed UTF-8", errc::invalid_text};
+        return {"input is not well-formed UTF-8", errc::invalid_text, "invalid_text"};
     case read_errc::unsupported_encoding:
-        return {"input encoding is not supported", errc::unsupported};
+        return {"input encoding is not supported", errc::unsupported, "unsupported_encoding"};
     case read_errc::unsupported_entity:
-        return {"external or skipped entity reference", errc::unsupported};
+        return {"external or skipped entity reference", errc::unsupported, "unsupported_entity"};
     case read_errc::entity_limit:
-        return {"entity expansion exceeds the amplification limit"};
+        return {"entity expansion exceeds the amplification limit", {}, "entity_limit"};
     }
     return {};
 }
@@ -46,13 +46,13 @@ constexpr error_info describe(read_errc code) noexcept {
 constexpr error_info describe(write_errc code) noexcept {
     switch (code) {
     case write_errc::sink_full:
-        return {"output is full", errc::sink_full};
+        return {"output is full", errc::sink_full, "sink_full"};
     case write_errc::invalid_value:
-        return {"value cannot be written as XML", errc::invalid_value};
+        return {"value cannot be written as XML", errc::invalid_value, "invalid_value"};
     case write_errc::invalid_text:
-        return {"text is not well-formed UTF-8", errc::invalid_text};
+        return {"text is not well-formed UTF-8", errc::invalid_text, "invalid_text"};
     case write_errc::invalid_option:
-        return {"invalid option value", errc::invalid_value};
+        return {"invalid option value", errc::invalid_value, "invalid_option"};
     }
     return {};
 }

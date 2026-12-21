@@ -15,13 +15,13 @@ enum class write_errc { sink_full = 1, invalid_value, invalid_option };
 constexpr error_info describe(read_errc code) noexcept {
     switch (code) {
     case read_errc::unexpected_end:
-        return {"input ends inside a quoted field", errc::syntax};
+        return {"input ends inside a quoted field", errc::syntax, "unexpected_end"};
     case read_errc::unsupported_encoding:
-        return {"input is UTF-16 or UTF-32", errc::unsupported};
+        return {"input is UTF-16 or UTF-32", errc::unsupported, "unsupported_encoding"};
     case read_errc::entry_limit:
-        return {"max_entries exceeded", errc::entry_limit};
+        return {"max_entries exceeded", errc::entry_limit, "entry_limit"};
     case read_errc::invalid_option:
-        return {"invalid option value", errc::invalid_value};
+        return {"invalid option value", errc::invalid_value, "invalid_option"};
     }
     return {};
 }
@@ -29,11 +29,11 @@ constexpr error_info describe(read_errc code) noexcept {
 constexpr error_info describe(write_errc code) noexcept {
     switch (code) {
     case write_errc::sink_full:
-        return {"output is full", errc::sink_full};
+        return {"output is full", errc::sink_full, "sink_full"};
     case write_errc::invalid_value:
-        return {"value cannot be written as CSV", errc::invalid_value};
+        return {"value cannot be written as CSV", errc::invalid_value, "invalid_value"};
     case write_errc::invalid_option:
-        return {"invalid option value", errc::invalid_value};
+        return {"invalid option value", errc::invalid_value, "invalid_option"};
     }
     return {};
 }

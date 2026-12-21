@@ -41,9 +41,12 @@ concept inserts_in = requires(Segment const& segment, Children& children,
 };
 
 template <class Segment, class Children>
-concept subscripts_in =
+inline constexpr bool segment_subscripts_in =
     creates_in<Segment, Children> || (resolves_in<Segment, Children> &&
                                       (!creates_on_miss<Segment> || inserts_in<Segment, Children>));
+
+template <class Segment, class Children>
+concept subscripts_in = segment_subscripts_in<Segment, Children>;
 
 template <class Segments, class Children>
 inline constexpr bool subscripts_all_in = false;
@@ -120,24 +123,32 @@ constexpr auto resolve(Tree& root, std::tuple<Segments...> const& p) {
                         return true;
                     } else {
                         auto& children = current->children();
-                        auto const selected = segment.select(children);
-                        if (!selected) {
+                        if constexpr (!selects_in<std::remove_cvref_t<decltype(segment)>,
+                                                  std::remove_reference_t<decltype(children)>>) {
                             if constexpr (Mode == resolution_mode::read) {
-                                failure = {depth(), selected.error()};
+                                failure = {depth(), resolution_errc::creation_not_allowed};
                             }
                             return false;
-                        }
-                        if constexpr (Mode == resolution_mode::erase) {
-                            if constexpr (I + 1 == sizeof...(Segments)) {
-                                if (next == no_component) {
-                                    children.erase(*selected);
-                                    erased = true;
-                                    return true;
+                        } else {
+                            auto const selected = segment.select(children);
+                            if (!selected) {
+                                if constexpr (Mode == resolution_mode::read) {
+                                    failure = {depth(), selected.error()};
+                                }
+                                return false;
+                            }
+                            if constexpr (Mode == resolution_mode::erase) {
+                                if constexpr (I + 1 == sizeof...(Segments)) {
+                                    if (next == no_component) {
+                                        children.erase(*selected);
+                                        erased = true;
+                                        return true;
+                                    }
                                 }
                             }
+                            current = &entry_tree<Tree>(*selected);
+                            return true;
                         }
-                        current = &entry_tree<Tree>(*selected);
-                        return true;
                     }
                 });
         };

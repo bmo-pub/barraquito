@@ -11,6 +11,7 @@
 #include <boost/test/unit_test.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -19,7 +20,9 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <type_traits>
+#include <utility>
 
 namespace {
 
@@ -256,6 +259,32 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(payload_alloc_sizes_the_payload_and_returns_its_by
     std::memcpy(data, "hello", 5);
     BOOST_TEST(root.payload().size() == 5u);
     BOOST_TEST(std::memcmp(root.payload().data(), "hello", 5) == 0);
+}
+
+BOOST_AUTO_TEST_CASE(each_read_code_has_its_enumerator_spelling_as_name) {
+    using bq::format::bqd::read_errc;
+    constexpr std::array<std::pair<read_errc, std::string_view>, 5> expected{{
+        {read_errc::syntax, "syntax"},
+        {read_errc::unexpected_end, "unexpected_end"},
+        {read_errc::trailing_data, "trailing_data"},
+        {read_errc::depth_limit, "depth_limit"},
+        {read_errc::entry_limit, "entry_limit"},
+    }};
+    bq::test::check_error_names(expected);
+}
+
+BOOST_AUTO_TEST_CASE(each_write_code_has_its_enumerator_spelling_as_name) {
+    using bq::format::bqd::write_errc;
+    constexpr std::array<std::pair<write_errc, std::string_view>, 2> expected{{
+        {write_errc::sink_full, "sink_full"},
+        {write_errc::invalid_value, "invalid_value"},
+    }};
+    bq::test::check_error_names(expected);
+}
+
+BOOST_AUTO_TEST_CASE(categories_are_barraquito_categories) {
+    bq::test::check_barraquito_categories<bq::format::bqd::read_errc,
+                                          bq::format::bqd::write_errc>();
 }
 
 BOOST_AUTO_TEST_SUITE_END()

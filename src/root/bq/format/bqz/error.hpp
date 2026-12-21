@@ -48,19 +48,19 @@ constexpr error_info describe(read_errc code) noexcept {
     case read_errc::entry_limit:
         return bqd::describe(static_cast<bqd::read_errc>(code));
     case read_errc::truncated_frame:
-        return {"truncated LZ4 frame", errc::syntax};
+        return {"truncated LZ4 frame", errc::syntax, "truncated_frame"};
     case read_errc::bad_frame:
-        return {"bad LZ4 frame", errc::syntax};
+        return {"bad LZ4 frame", errc::syntax, "bad_frame"};
     case read_errc::bad_block:
-        return {"bad LZ4 block", errc::syntax};
+        return {"bad LZ4 block", errc::syntax, "bad_block"};
     case read_errc::checksum_mismatch:
-        return {"LZ4 checksum mismatch", errc::syntax};
+        return {"LZ4 checksum mismatch", errc::syntax, "checksum_mismatch"};
     case read_errc::size_mismatch:
-        return {"LZ4 content size mismatch", errc::syntax};
+        return {"LZ4 content size mismatch", errc::syntax, "size_mismatch"};
     case read_errc::unsupported_frame:
-        return {"unsupported LZ4 frame", errc::unsupported};
+        return {"unsupported LZ4 frame", errc::unsupported, "unsupported_frame"};
     case read_errc::size_limit:
-        return {"max_size exceeded", errc::size_limit};
+        return {"max_size exceeded", errc::size_limit, "size_limit"};
     }
     return {};
 }
@@ -68,11 +68,11 @@ constexpr error_info describe(read_errc code) noexcept {
 constexpr error_info describe(write_errc code) noexcept {
     switch (code) {
     case write_errc::sink_full:
-        return {"output is full", errc::sink_full};
+        return {"output is full", errc::sink_full, "sink_full"};
     case write_errc::invalid_value:
-        return {"value cannot be written as bqz", errc::invalid_value};
+        return {"value cannot be written as bqz", errc::invalid_value, "invalid_value"};
     case write_errc::invalid_option:
-        return {"invalid option value", errc::invalid_value};
+        return {"invalid option value", errc::invalid_value, "invalid_option"};
     }
     return {};
 }

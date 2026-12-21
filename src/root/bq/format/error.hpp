@@ -22,11 +22,23 @@ enum class errc {
     size_limit
 };
 
-// An empty message means an unknown value; `errc{}` means no shared condition.
+// An empty message means an unknown value; `errc{}` means no shared condition. The name is the
+// enumerator spelling.
 struct error_info {
     std::string_view message;
     errc condition{};
+    std::string_view name{};
 };
+
+class BQ_PUBLIC_API error_category : public std::error_category {
+public:
+    ~error_category() override;
+
+    // The enumerator spelling of the value, or an empty string for an unknown value.
+    virtual std::string_view error_name(int value) const noexcept = 0;
+};
+
+BQ_PUBLIC_API std::string_view error_name(std::error_code code) noexcept;
 
 BQ_PUBLIC_API std::error_category const& category(errc) noexcept;
 
@@ -58,9 +70,9 @@ concept described = requires(E e) {
 };
 
 template <described E>
-class BQ_PUBLIC_TEMPLATE error_category final : public std::error_category {
+class BQ_PUBLIC_TEMPLATE described_category final : public format::error_category {
 public:
-    constexpr explicit error_category(char const* name) noexcept : name_(name) {}
+    constexpr explicit described_category(char const* name) noexcept : name_(name) {}
 
     char const* name() const noexcept override { return name_; }
 
@@ -75,6 +87,11 @@ public:
             return {value, *this};
         }
         return info.condition;
+    }
+
+    std::string_view error_name(int value) const noexcept override {
+        auto const info = describe(static_cast<E>(value));
+        return info.message.empty() ? std::string_view() : info.name;
     }
 
 private:

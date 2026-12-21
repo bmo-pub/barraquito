@@ -15,7 +15,7 @@ enum class write_errc { sink_full = 1, invalid_value, invalid_text };
 constexpr error_info describe(read_errc code) noexcept {
     switch (code) {
     case read_errc::entry_limit:
-        return {"max_entries exceeded", errc::entry_limit};
+        return {"max_entries exceeded", errc::entry_limit, "entry_limit"};
     }
     return {};
 }
@@ -23,11 +23,11 @@ constexpr error_info describe(read_errc code) noexcept {
 constexpr error_info describe(write_errc code) noexcept {
     switch (code) {
     case write_errc::sink_full:
-        return {"output is full", errc::sink_full};
+        return {"output is full", errc::sink_full, "sink_full"};
     case write_errc::invalid_value:
-        return {"value cannot be written as Unreal INI", errc::invalid_value};
+        return {"value cannot be written as Unreal INI", errc::invalid_value, "invalid_value"};
     case write_errc::invalid_text:
-        return {"text is not valid UTF-8", errc::invalid_text};
+        return {"text is not valid UTF-8", errc::invalid_text, "invalid_text"};
     }
     return {};
 }

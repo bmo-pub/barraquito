@@ -3,6 +3,8 @@
 #include <bq/detail/children.hpp>
 #include <bq/detail/segment_base.hpp>
 #include <bq/functional.hpp>
+#include <bq/segment/any.hpp>
+#include <bq/segment/create.hpp>
 #include <bq/segment/locator.hpp>
 #include <bq/segment/nth.hpp>
 #include <bq/segment/single.hpp>
@@ -18,6 +20,7 @@
 #include <string>
 #include <type_traits>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace bq::traversal {
@@ -142,6 +145,35 @@ struct walker {
     }
 };
 
+template <class Segment, class Children>
+inline constexpr bool walk_segment_resolves_in = bq::detail::selects_in<Segment, Children>;
+
+template <class... Alternatives, class Children>
+inline constexpr bool walk_segment_resolves_in<std::variant<Alternatives...>, Children> =
+    ((bq::detail::selects_in<Alternatives, Children> ||
+      bq::detail::is_creating_segment<Alternatives>) &&
+     ...);
+
+template <class Segment, class Children>
+inline constexpr bool walk_segment_subscripts_in = true;
+
+template <class... Alternatives, class Children>
+inline constexpr bool walk_segment_subscripts_in<std::variant<Alternatives...>, Children> =
+    (bq::detail::subscripts_in<Alternatives, Children> && ...);
+
+template <class Segment, class Visit>
+constexpr bool visit_walk_segment(Segment const& segment, std::size_t level, std::size_t next,
+                                  Visit& visit) {
+    return visit(segment, level, next);
+}
+
+template <class... Alternatives, class Visit>
+constexpr bool visit_walk_segment(std::variant<Alternatives...> const& segment, std::size_t level,
+                                  std::size_t next, Visit& visit) {
+    return std::visit(
+        [&](auto const& alternative) -> bool { return visit(alternative, level, next); }, segment);
+}
+
 } // namespace bq::detail::traversal
 
 namespace bq::traversal {
@@ -155,13 +187,14 @@ private:
     friend struct bq::detail::segment_access;
 
     template <class, class Children>
-    static constexpr bool resolves_in = bq::detail::selects_in<Segment, Children>;
+    static constexpr bool resolves_in =
+        bq::detail::traversal::walk_segment_resolves_in<Segment, Children>;
 
     template <class Visit>
     constexpr bool for_each_component(std::size_t offset, Visit&& visit) const {
         for (auto level = offset; level < segments_.size(); ++level) {
             auto const next = level + 1 == segments_.size() ? bq::detail::no_component : level + 1;
-            if (!visit(segments_[level], level, next)) {
+            if (!bq::detail::traversal::visit_walk_segment(segments_[level], level, next, visit)) {
                 return false;
             }
         }
@@ -335,3 +368,24 @@ template <class T, class Pre, class Post>
 void pre_post(T&&, Pre&&, Post&&) = delete;
 
 } // namespace bq::traversal
+
+namespace bq::detail {
+
+template <class Segment, class Children>
+inline constexpr bool segment_subscripts_in<bq::traversal::walk_path<Segment>, Children> =
+    resolves_in<bq::traversal::walk_path<Segment>, Children> &&
+    traversal::walk_segment_subscripts_in<Segment, Children>;
+
+} // namespace bq::detail
+
+namespace bq {
+
+template <class Key>
+using dynamic_segment =
+    std::variant<single_segment<Key>, any_segment<Key>, nth_segment, nth_key_segment<Key>,
+                 append_segment<Key>, append_segment<>, prepend_segment<Key>, prepend_segment<>>;
+
+template <class Key>
+using dynamic_path = traversal::walk_path<dynamic_segment<Key>>;
+
+} // namespace bq

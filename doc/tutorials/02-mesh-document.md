@@ -17,8 +17,8 @@ The finished programs are [`src/examples/mesh.hpp`](../../src/examples/mesh.hpp)
 
 ## Before you start
 
-Complete [Tutorial 1](01-first-document.md). You need the built library and the `BQ` variable from
-it. Work in the same directory, `~/bq-tutorial`.
+Complete [Tutorial 1](01-first-document.md). You need the built library and the `BQ_ROOT` and
+`BOOST_ROOT` variables from it. Work in the same directory, `~/bq-tutorial`.
 
 ## The data model
 
@@ -181,8 +181,8 @@ promise: the Payload does not remember it.
 Compile and run:
 
 ```sh
-g++ -std=c++23 -O2 -I$BQ/src/root -I$BQ/build/dep/boost mesh_write.cpp \
-    $BQ/bin/gcc-release/lib/libbarraquito.a -o mesh_write
+g++ -std=c++23 -O2 -I$BQ_ROOT/src/root -I$BOOST_ROOT mesh_write.cpp \
+    $BQ_ROOT/bin/gcc-release/lib/libbarraquito.a -o mesh_write
 ./mesh_write
 ```
 

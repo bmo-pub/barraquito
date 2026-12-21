@@ -55,7 +55,8 @@ order.
   `bq::ordered_multimap`, `bq::ordered_map`). `std::map`, `std::unordered_map` and `flat_map`
   control the order themselves.
 - `append` and `prepend` are creating Segments: they are valid only in `t[p]`. In `at`, `find` and
-  `erase` they do not compile.
+  `erase` they do not compile in a typed Path. In a dynamic Path (`bq::dynamic_path`), these
+  operations fail at run time with `creation_not_allowed`.
 
 ## Paths
 
@@ -68,7 +69,9 @@ order.
   `bq::self / p` and `p / bq::self` have the same Segments as `p`: `p / bq::self` leads where `p`
   leads, not back to the starting Tree.
 - Paths and Segments are `constexpr` and can be named constants.
-- The Path type is `bq::path<Segments...>`; its length is fixed at compile time.
+- The Path type is `bq::path<Segments...>`; its length is fixed at compile time. For Paths
+  built at run time, use `bq::dynamic_path<Key>` or a variant `walk_path`; see
+  [Traversal](traversal.md#dynamic-paths).
 
 ## `at` and `find`
 
@@ -114,16 +117,18 @@ default-constructible Payload unless the Path is empty (an empty Path creates no
   throws, the new Entry keeps a value-initialised Tree.
 - `t[p]` can throw `bq::resolution_error` (`ambiguous`, `out_of_range`, `missing`, `exists`), unlike
   `std::map::operator[]`.
+- Through a `bq::dynamic_path`, `t[p]`, `put(p, …)` and `t(p, …)` create as the equal typed Path,
+  with the same errors, logical depths and partial creation.
 
 ## `erase`
 
 `bool t.erase(p)` removes the one Entry selected by the last Segment and returns `true`. On a miss
-at any depth (`missing`, `ambiguous`, `out_of_range`) it returns `false` and does not throw. With
-`any(k)` and duplicates it removes one of them (which one is unspecified). To remove every Entry
-with a key, use `children().erase(k)`. It does not compile on a const tree, or with an empty
-Path: the receiving Tree has no owning Entry. A Path whose length is known only at run time and
-is empty (the root's [`to_path()`](traversal.md#to_path)) erases nothing and returns `false`.
-`t.erase(p / bq::self)` is `t.erase(p)`.
+at any depth (`missing`, `ambiguous`, `out_of_range`, `creation_not_allowed`) it returns `false` and
+does not throw. With `any(k)` and duplicates it removes one of them (which one is unspecified). To
+remove every Entry with a key, use `children().erase(k)`. It does not compile on a const tree, or
+with an empty Path: the receiving Tree has no owning Entry. A Path whose length is known only at run
+time and is empty (the root's [`to_path()`](traversal.md#to_path)) erases nothing and returns
+`false`. `t.erase(p / bq::self)` is `t.erase(p)`.
 
 ## References and copies
 
@@ -240,6 +245,9 @@ Derived from `std::out_of_range`. `depth()` is the number of levels resolved bef
 - `out_of_range`: the index is outside `[-n, n)`, where `n` is the number of Children (`nth(i)`) or
   of Entries with the key (`nth(k, i)`).
 - `exists`: `append(k)` or `prepend(k)` in unique-key Children that already have the key.
+- `creation_not_allowed`: a non-creating operation (`at`, `find`, `erase`, `as`) reached an
+  `append` or `prepend` alternative of a dynamic Path (`bq::dynamic_path`). `find` returns
+  `nullptr` and `erase` returns `false`.
 
 It holds no keys, because keys may not be printable.
 

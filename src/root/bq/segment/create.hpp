@@ -41,6 +41,12 @@ private:
     BQ_NO_UNIQUE_ADDRESS Key key_{};
 };
 
+template <class Segment>
+inline constexpr bool is_creating_segment = false;
+
+template <class Key, children_end End>
+inline constexpr bool is_creating_segment<creating_segment<Key, End>> = true;
+
 } // namespace detail
 
 template <class Key = detail::no_key>

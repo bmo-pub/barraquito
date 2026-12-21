@@ -20,6 +20,7 @@
 #include <ios>
 #include <iterator>
 #include <memory_resource>
+#include <set>
 #include <span>
 #include <streambuf>
 #include <string>
@@ -108,6 +109,28 @@ private:
     int syncs_ = 0;
 };
 
+// Checks that each code has its expected name, that the names are unique, and that value 99 has
+// no name.
+template <class E, std::size_t N>
+void check_error_names(std::array<std::pair<E, std::string_view>, N> const& expected) {
+    std::set<std::string_view> names;
+    for (auto const& [code, name] : expected) {
+        auto const named = bq::format::error_name(
+            std::error_code(static_cast<int>(code), bq::format::category<E>()));
+        BOOST_TEST(named == name);
+        names.insert(named);
+    }
+    BOOST_TEST(names.size() == expected.size());
+    BOOST_TEST(bq::format::error_name(std::error_code(99, bq::format::category<E>())).empty());
+}
+
+template <class... E>
+void check_barraquito_categories() {
+    for (auto const* category : {&bq::format::category<E>()...}) {
+        BOOST_TEST(dynamic_cast<bq::format::error_category const*>(category) != nullptr);
+    }
+}
+
 } // namespace bq::test
 
 // A backend that records its calls and writes `output_text` to the sink.
@@ -157,12 +180,12 @@ constexpr bq::format::error_info describe(read_errc code) noexcept {
 }
 
 inline std::error_category const& category(read_errc) noexcept {
-    static bq::format::detail::error_category<read_errc> const instance("bq.fake.read");
+    static bq::format::detail::described_category<read_errc> const instance("bq.fake.read");
     return instance;
 }
 
 inline std::error_category const& category(write_errc) noexcept {
-    static bq::format::detail::error_category<write_errc> const instance("bq.fake.write");
+    static bq::format::detail::described_category<write_errc> const instance("bq.fake.write");
     return instance;
 }
 

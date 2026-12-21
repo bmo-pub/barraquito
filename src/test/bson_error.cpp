@@ -10,6 +10,7 @@
 #include <string_view>
 #include <system_error>
 #include <type_traits>
+#include <utility>
 
 namespace {
 
@@ -50,6 +51,33 @@ BOOST_AUTO_TEST_CASE(each_write_code_maps_to_its_condition) {
     BOOST_TEST(matches_only(write_errc::invalid_text, condition::invalid_text));
     BOOST_TEST(
         matches_none(std::error_code(99, bq::format::category<bq::format::bson::write_errc>())));
+}
+
+BOOST_AUTO_TEST_CASE(each_read_code_has_its_enumerator_spelling_as_name) {
+    using bq::format::bson::read_errc;
+    constexpr std::array<std::pair<read_errc, std::string_view>, 5> expected{{
+        {read_errc::syntax, "syntax"},
+        {read_errc::unexpected_end, "unexpected_end"},
+        {read_errc::trailing_data, "trailing_data"},
+        {read_errc::depth_limit, "depth_limit"},
+        {read_errc::entry_limit, "entry_limit"},
+    }};
+    bq::test::check_error_names(expected);
+}
+
+BOOST_AUTO_TEST_CASE(each_write_code_has_its_enumerator_spelling_as_name) {
+    using bq::format::bson::write_errc;
+    constexpr std::array<std::pair<write_errc, std::string_view>, 3> expected{{
+        {write_errc::sink_full, "sink_full"},
+        {write_errc::invalid_value, "invalid_value"},
+        {write_errc::invalid_text, "invalid_text"},
+    }};
+    bq::test::check_error_names(expected);
+}
+
+BOOST_AUTO_TEST_CASE(categories_are_barraquito_categories) {
+    bq::test::check_barraquito_categories<bq::format::bson::read_errc,
+                                          bq::format::bson::write_errc>();
 }
 
 BOOST_AUTO_TEST_SUITE_END()
